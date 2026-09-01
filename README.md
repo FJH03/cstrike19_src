@@ -1,4 +1,5 @@
 # Leaked CSGO 2019
+To successfully build the project, download the `libs` and `thirdparty` folders from the [“Releases”](https://github.com/dreadcraftteam/cstrike19_src/releases/tag/Libraries) section and unzip them into the `src` directory.
 
 ## 730 (11 March 2019 – 21:50:44 UTC)
 * 731 (Assets)  - `8269807393781859603`
