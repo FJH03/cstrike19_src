@@ -17,6 +17,7 @@
 #include "weapon_parse.h"
 #include "baseviewmodel_shared.h"
 #include "weapon_proficiency.h"
+#include "attribute_manager.h"	// [CSGO2019] CAttributeContainer / IHasAttributes (weapon econ item view)
 
 #if defined( CLIENT_DLL )
 #undef CBaseCombatWeapon
@@ -221,7 +222,7 @@ COMPILE_TIME_ASSERT( kWeaponHud_Select_count <= 256 ); // GameEvent currently us
 // Purpose: Client side rep of CBaseTFCombatWeapon 
 //-----------------------------------------------------------------------------
 // Hacky
-class CBaseCombatWeapon : public BASECOMBATWEAPON_DERIVED_FROM
+class CBaseCombatWeapon : public BASECOMBATWEAPON_DERIVED_FROM, public IHasAttributes
 {
 public:
 	DECLARE_CLASS( CBaseCombatWeapon, BASECOMBATWEAPON_DERIVED_FROM );
@@ -230,6 +231,19 @@ public:
 
 							CBaseCombatWeapon();
 	virtual 				~CBaseCombatWeapon();
+
+	// [CSGO2019] Restored weapon econ item view. The partner depot source dropped the
+	// attribute container and stubbed GetEconItemView() out to return NULL, which left every
+	// weapon with no item definition: GetWpnData() fell back to a null weapon info (crash
+	// when USE_WEAPON_DATA_CACHE is enabled, dummy data otherwise) and weapons never got
+	// their models/scripts. IHasAttributes lets the item generation code (and the network
+	// recv table) hand the weapon its CEconItemView again.
+	virtual CAttributeManager	*GetAttributeManager( void ) OVERRIDE { return m_AttributeManager.Get(); }
+	virtual CAttributeContainer	*GetAttributeContainer( void ) OVERRIDE { return m_AttributeManager.Get(); }
+	const CAttributeContainer	*GetAttributeContainer( void ) const { return m_AttributeManager.Get(); }
+	virtual CBaseEntity			*GetAttributeOwner( void ) OVERRIDE;
+	virtual CAttributeList		*GetAttributeList( void ) OVERRIDE { return m_AttributeManager.GetItem()->GetAttributeList(); }
+	virtual void				ReapplyProvision( void ) OVERRIDE;
 
 	const CEconItemView*	GetEconItemView( void ) const;
 	CEconItemView*			GetEconItemView( void );
@@ -609,6 +623,11 @@ private:
 	CNetworkVar( CBaseCombatCharacterHandle, m_hOwner );				// Player carrying this weapon
 public:
 	// Networked fields
+	// [CSGO2019] Econ item view of this weapon (item definition index, paint kit, attributes).
+	CNetworkVarEmbedded( CAttributeContainer, m_AttributeManager );
+	// Bookkeeping for attribute provision (see ReapplyProvision).
+	CHandle< CBaseEntity >	m_hOldProvidee;
+
 	CNetworkVar( int, m_nViewModelIndex );
 	// Weapon firing
 	CNetworkVar( float, m_flNextPrimaryAttack );						// soonest time ItemPostFrame will call PrimaryAttack

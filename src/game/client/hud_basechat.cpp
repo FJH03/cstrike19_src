@@ -31,6 +31,11 @@
 #include "gameui_interface.h"
 #include "hltvreplaysystem.h"
 
+#if defined ( CSTRIKE15 ) && defined ( PANORAMA_ENABLE )
+#include "hud_element_helper.h"
+#include "panorama/hud/csgo_hudvoicestatus.h"
+#endif
+
 #ifndef NO_STEAM
 #include "steam/steam_api.h"
 #endif
@@ -114,14 +119,41 @@ uint64 Helper_GlobalChat_UMID()
 
 // [jason] Forward Printf messages to Panorama or to the Scaleform voicestatus panel
 #if defined ( CSTRIKE15 )
+#if defined ( PANORAMA_ENABLE )
+// Reconstructed from the official build-730 client_panorama.dll:
+//   narrow version  (inlined into ChatPrintf, sub_102A8EC0 tail) calls
+//                   CCSGO_HudVoiceStatus::PushNotice( text, clientid )
+//   wide version    (sub_102A52E0) converts to UTF-8 first, then the same PushNotice call
 inline void CS15ForwardStatusMsg( const char* text, int clientid )
 {
-	/* Removed for partner depot */
+	if ( GameUI().IsPanoramaEnabled() )
+	{
+		CCSGO_HudVoiceStatus *pVoiceStatus = GET_HUDELEMENT( CCSGO_HudVoiceStatus );
+		if ( pVoiceStatus )
+		{
+			pVoiceStatus->PushNotice( text, clientid );
+		}
+		return;
+	}
 }
 inline void CS15ForwardStatusMsg( const wchar_t* text, int clientid )
 {
-	/* Removed for partner depot */
+	if ( GameUI().IsPanoramaEnabled() )
+	{
+		char szUtf8[ ALERT_NOTICE_TEXT_MAX ];
+		V_UnicodeToUTF8( text, szUtf8, sizeof( szUtf8 ) );
+		CS15ForwardStatusMsg( szUtf8, clientid );
+		return;
+	}
 }
+#else
+inline void CS15ForwardStatusMsg( const char* text, int clientid )
+{
+}
+inline void CS15ForwardStatusMsg( const wchar_t* text, int clientid )
+{
+}
+#endif // PANORAMA_ENABLE
 #endif // CSTRIKE15
 
 

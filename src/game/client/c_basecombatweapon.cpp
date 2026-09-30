@@ -109,6 +109,13 @@ void C_BaseCombatWeapon::OnDataChanged( DataUpdateType_t updateType )
 
 	BaseClass::OnDataChanged( updateType );
 
+	// [CSGO2019] Weapons own an econ item view now (DT_BaseCombatWeapon.m_AttributeManager);
+	// let the container handle network-updated attributes (provision parity etc.).
+	if ( CAttributeContainer *pAttributeContainer = GetAttributeContainer() )
+	{
+		pAttributeContainer->OnDataChanged( updateType );
+	}
+
 	// let the world model know we're updating, in case it wants to as well
 	CBaseWeaponWorldModel *pWeaponWorldModel = GetWeaponWorldModel();
 	if ( pWeaponWorldModel )

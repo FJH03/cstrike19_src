@@ -1,0 +1,68 @@
+# ---------------------------------------------------------------------------
+#  Build outputs / scratch files - everything below is regenerable
+# ---------------------------------------------------------------------------
+
+# logs and scratch dumps
+*.log
+*.err
+build_*.log
+build_*.err
+check_*.log
+check_*.err
+_dl_*.log
+_qr_*.log
+_cdb*
+_qr*.png
+_screen*.png
+_newdat_test.*
+_include.txt
+_utf8_files.txt
+_probe_*.cpp
+_host*
+_lt_*
+_run*
+_symcache/
+_dumps/
+_vctargets/
+_vc14/
+qr_render.ps1
+# web research scratch (github trees, pbin dumps)
+_pbin/
+_pbin_x/
+_pbin_extract.ps1
+_dump_official_api.ps1
+_scan_strings.ps1
+src/hammer/Hammer___Win32_Release/
+src/vscript/languages/squirrel/vsquirrel/init_nut.h
+
+# VPC / MSBuild generated projects (regenerate with src/CreateSolution.bat)
+src/*.sln
+src/**/_vpc_/
+src/**/*.vcxproj
+src/**/*.vcxproj.filters
+src/**/*.vcxproj.user
+src/**/*.vpc_cache
+src/**/*.vpc_crc
+
+# build intermediates and outputs
+src/**/generated_proto*/
+src/tier0/valveetwproviderEvents*
+src/**/Release*/
+src/**/Debug*/
+src/**/*.obj
+src/**/*.pdb
+src/**/*.ilk
+src/**/*.exp
+src/**/*.iobj
+src/**/*.ipdb
+src/**/*.tlog
+src/**/*.recipe
+src/**/*.bsc
+src/**/*.sbr
+src/**/*.map
+src/**/*.resources
+src/**/*.FileListAbsolute.txt
+
+# post-build drop folder (game/bin, game/csgo/bin, ...)
+/game/
+_ida_work/

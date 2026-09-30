@@ -1,0 +1,76 @@
+//========= Copyright (C) Valve Corporation, All rights reserved. ============//
+//
+// Panorama UI component exposing the local player's persona / GC state.
+// JS global object: MyPersonaAPI
+//
+// API surface reconstructed from official build 730 client_panorama.dll
+// (see _official_api_730/SPEC_MyPersona.md and impl/MyPersonaAPI.c).
+// Methods marked [TODO RE] are placeholders pending reverse-engineering.
+//
+//=============================================================================//
+
+#ifndef UICOMPONENT_MYPERSONA_H
+#define UICOMPONENT_MYPERSONA_H
+#ifdef _WIN32
+#pragma once
+#endif
+
+#include "uicomponent_common.h"
+
+class CUiComponent_MyPersona : public CUiComponentGlobalInstanceHelper< CUiComponent_MyPersona >
+{
+	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_MyPersona );
+
+public:
+	const char *GetXuid();											// [RE] local XUID as string
+	const char *GetName();											// [RE] local persona name
+	const char *GetFriendCode();									// [TODO RE]
+	bool IsConnectedToGC();											// route-A: always true (no GC client in this build)
+	const char *GetLauncherType();									// [RE] "steam" / "perfectworld"
+	const char *GetLicenseType();									// "purchased" in this (GC-less) build
+	void ActionBuyLicense();										// [TODO RE]
+	void RequestAccountPrivacySettings();							// [TODO RE]
+	bool IsInventoryValid();										// true while the item schema is loaded
+	int IsVacBanned();												// [TODO RE]
+	int GetCompetitiveRank();										// [TODO RE]
+	int GetCompetitiveWins();										// [TODO RE]
+	const char *GetCompetitiveRankType();							// [TODO RE]
+	int GetCommendations( const char *szType );						// [TODO RE]
+	void HintLoadPipRanks( const char *szTypes );					// [TODO RE]
+	int GetPipRankCount( const char *szType );						// [TODO RE]
+	int GetPipRankWins( const char *szType );						// [TODO RE]
+	int GetMyMedalRankByType( const char *szType );					// [TODO RE]
+	const char *GetMyMedalAdditionalInfo( const char *szType );		// [TODO RE]
+	int GetMyDisplayItemDefCount();									// [TODO RE]
+	uint16 GetMyDisplayItemDefByIndex( int idx );					// [TODO RE]
+	uint16 GetMyDisplayItemDefFeatured();							// [TODO RE]
+	int GetMyClanCount();											// [TODO RE]
+	uint64 GetMyClanIdByIndex( int idx );							// [TODO RE]
+	uint32 GetMyClanId32BitByIndex( int idx );						// [TODO RE]
+	const char *GetMyClanTagById( const char *szClanId );			// [TODO RE]
+	void GetMyClanTagByIdCensored( const v8::FunctionCallbackInfo< v8::Value > &args );	// [TODO RE]
+	const char *GetMyClanNameById( const char *szClanId );			// [TODO RE]
+	void GetMyClanUsersById( const v8::FunctionCallbackInfo< v8::Value > &args );		// [TODO RE]
+	int GetMyOfficialTeamID();										// [TODO RE]
+	const char *GetMyOfficialTeamName();							// [TODO RE]
+	const char *GetMyOfficialTeamTag();								// [TODO RE]
+	const char *GetMyOfficialTeamFlag();							// [TODO RE]
+	const char *GetMyOfficialTournamentName();						// [TODO RE]
+	int GetCurrentXp();												// [TODO RE]
+	int GetCurrentLevel();											// [TODO RE]
+	bool HasPrestige();												// [TODO RE]
+	int GetXpPerLevel();											// [TODO RE]
+	const char *GetActiveXpBonuses();								// [TODO RE]
+	const char *GetClientLogonFatalError();							// [TODO RE]
+	int GetTimePlayedTrackingState();								// [TODO RE]
+	int GetTimePlayedConsecutively();								// [TODO RE]
+	const char *GetMyNotifications();								// [TODO RE]
+	void ActionAcknowledgeNotifications();							// [TODO RE]
+	const char *GetElevatedState();									// [TODO RE]
+	int GetElevatedTime( const char *szParam );						// [TODO RE]
+	void ActionElevate( bool bTakeover );							// [TODO RE]
+	void ActionClientAuthKeyCode( uint32 nEventId, const char *szAction );	// [TODO RE]
+	const char *GetClientAuthKeyCode( uint32 nEventId );					// [TODO RE]
+};
+
+#endif // UICOMPONENT_MYPERSONA_H

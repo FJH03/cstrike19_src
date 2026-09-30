@@ -1,0 +1,22 @@
+//
+// UI component functions exposed to Panorama JS as CompetitiveMatchAPI
+// (matches official build 730 client_panorama.dll; see _official_api_730/SPEC_CompetitiveMatch.md)
+//
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, HasOngoingMatch, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionReconnectToOngoingMatch, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionAbandonOngoingMatch, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionMatchmaking, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetCooldownSecondsRemaining, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetCooldownType, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetCooldownReason, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionAcknowledgePenalty, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamNameByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamTagByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamFlagByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamNameByID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamTagByID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentTeamFlagByID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentStageCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTournamentStageNameByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetScrimmageRankFromPips, "" )

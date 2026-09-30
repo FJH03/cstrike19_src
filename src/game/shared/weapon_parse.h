@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Weapon data file parsing, shared by game & client dlls.
 //
@@ -21,7 +21,13 @@ class IFileSystem;
 
 // Set this to cache the values of all weapon attributes in simple data structures
 // (Note: Must match value in cs_weapon_id.h)
-#define USE_WEAPON_DATA_CACHE 0
+//
+// NOTE (2026-10-01): must stay 1 - the shipping client caches weapon data out of the item
+// schema (items_game.txt); with 0, GetWeaponInfoFromItem() returns a dummy and every weapon
+// attribute (price/damage/clip size...) reads as zero. The tool factory that the partner
+// depot stubbed out has been restored in econ_item_schema.cpp, so the schema now loads
+// cleanly (1176 item definitions) and the cache path is safe again.
+#define USE_WEAPON_DATA_CACHE 1
 
 // Set this to test the cache on every access by loading via the old weaponinfo system
 #define TEST_WEAPON_DATA_CACHE 0

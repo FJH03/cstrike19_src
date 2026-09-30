@@ -1,0 +1,21 @@
+//
+// UI component functions exposed to Panorama JS as MatchDraftAPI
+// Generated from _official_api_730/api_spec.json (17 functions).
+//
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraft, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEventID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetStageID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetMapsCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetMapCurIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetFirstVetoTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryActiveIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntriesCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryType, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryMap, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryMapChoiceTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryCTTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraftEntryCTChoiceTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, UploadFirstVetoTeamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, UploadDraftEntryMap, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, UploadDraftEntryCTTeamID, "" )

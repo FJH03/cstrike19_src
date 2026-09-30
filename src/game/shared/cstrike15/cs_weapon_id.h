@@ -1,4 +1,4 @@
-//========= Copyright © 2017, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 2017, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Simple constants/data types for supporting CSWeaponID
 //          cpp is shared in cs_weapon_parse.cpp
@@ -13,7 +13,7 @@
 
 #include "econ_item_constants.h"
 
-#define USE_WEAPON_DATA_CACHE 0 // must match value in weapon_parse.h
+#define USE_WEAPON_DATA_CACHE 1 // must match value in weapon_parse.h
 #if USE_WEAPON_DATA_CACHE
 class CWeaponData;
 class CCSWeaponData;

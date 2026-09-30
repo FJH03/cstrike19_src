@@ -1,0 +1,26 @@
+//
+// UI component functions exposed to Panorama JS as LeaderboardsAPI
+// Generated from _official_api_730/api_spec.json (22 functions).
+//
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetState, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, HowManyMinutesAgoCached, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, Refresh, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryXuidByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryScoreByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryGlobalPctByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryDetailsHandleByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryScoreByXuid, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryGlobalPctByXuid, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEntryDetailsHandleByXuid, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsQuestID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsScore, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchEntryStat, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsAccountEntriesCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsAccountEntryByIndexSteamID, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsAccountEntryByIndexStat, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchScoreboardStatsCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchScoreboardStatNameByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchScoreboardStatValueByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchScoreboardStatScoreByIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDetailsMatchScoreboardStatScoreTotal, "" )

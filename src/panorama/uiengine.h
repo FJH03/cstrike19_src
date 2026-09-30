@@ -523,6 +523,13 @@ public:
 	// Helper to spew exceptions to console
 	virtual void OutputJSExceptionToConsole( v8::TryCatch &try_catch, IUIPanel *pPanelContext ) OVERRIDE;
 
+	// [CSGO2019] Total number of JS exceptions reported so far. The shipped layouts disagree about
+	// the order of their <scripts> includes (panorama/layout/mainmenu.xml lists its own script
+	// before common/characteranims.js, friendslist.xml/playercard.xml list dependencies first),
+	// so CUIPanel::BApplyLayoutFile uses this to notice that a script bailed out early and re-runs
+	// the include set once - see the comment there.
+	int GetJSExceptionCount() const { return m_nJSExceptionCount; }
+
 	// Add a function template to global namespace, by default this is really panorama., but you can specify to make it really global as well
 	virtual void AddGlobalV8FunctionTemplate( const char *pchJSFuncName, v8::Handle< v8::FunctionTemplate > *pFunc, bool bTrueGlobal = false ) OVERRIDE;
 	
@@ -1073,6 +1080,9 @@ protected:
 
 	CUtlRBTree< int, int, CDefLess< int > > m_treeScheduledJSHandles;
 	uint m_unNextScheduledJSHandle;
+
+	// [CSGO2019] see GetJSExceptionCount()
+	int m_nJSExceptionCount;
 
 	IUIFileSystem *m_pFileSystem;
 	struct JSONWebAPIRequestInFlight_t

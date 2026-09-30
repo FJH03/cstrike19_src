@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:		Player for HL1.
 //
@@ -1513,6 +1513,13 @@ void CCSPlayer::SetCSSpawnLocation( Vector position, QAngle angle )
 void CCSPlayer::Spawn()
 {
 	DeleteParachute();
+
+	// [CSGO2019] Route-A loadout sync: this build has no GC, so the client keeps the player's
+	// equipped items locally (see the csgo2019_loadout_set command below). The client may have
+	// equipped them before this server even existed (main menu), so ask for a report and let it
+	// re-send every slot it has a choice for.
+	if ( engine )
+		engine->ClientCommand( edict(), "csgo2019_loadout_report" );
 
 	m_bIsSpawnRappelling = false;
 	m_vecSpawnRappellingRopeOrigin = vec3_origin;
@@ -13877,6 +13884,78 @@ static void BuyRandom( void )
 
 static ConCommand buyrandom( "buyrandom", BuyRandom, "Buy random primary and secondary. Primarily for deathmatch where cost is not an issue.", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS );
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] Route-A loadout sync.
+//
+// The live game learns a player's equipped items from the GC's shared object cache; this
+// build has no GC at all (see AGENTS 6.14), which is why the server used to keep handing out
+// the slot's schema *default* weapon even after the client equipped something else (M4A1-S
+// in the wheel, M4A4 in hand). The loadout UI therefore reports its choice directly, and we
+// store it exactly the way CCSEquipItemInLoadout() does on the client: as the slot's
+// "default equipped definition", which is what GetItemInLoadout() falls back to when the slot
+// holds a stock item.
+//
+// NOTE: a shipped build must validate this against the GC - a client command can be forged.
+//-----------------------------------------------------------------------------
+CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadout slot sub position> <itemid>", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
+{
+	CCSPlayer *pPlayer = ToCSPlayer( UTIL_GetCommandClient() );
+	if ( !pPlayer || args.ArgC() < 4 )
+		return;
+
+	extern const char *g_szLoadoutStringsSubPositions[];
+
+	const char *szTeam = args.Arg( 1 );
+	const char *szSlotName = args.Arg( 2 );
+
+	int nTeam = -1;
+	if ( !V_stricmp( szTeam, "t" ) )
+		nTeam = TEAM_TERRORIST;
+	else if ( !V_stricmp( szTeam, "ct" ) )
+		nTeam = TEAM_CT;
+	else if ( !V_stricmp( szTeam, "noteam" ) )
+		nTeam = 0;
+
+	if ( nTeam < 0 )
+		return;
+
+	int nSlot = -1;
+	for ( int i = 0; i < LOADOUT_POSITION_COUNT; ++i )
+	{
+		if ( !V_stricmp( g_szLoadoutStringsSubPositions[ i ], szSlotName ) )
+		{
+			nSlot = i;
+			break;
+		}
+	}
+
+	if ( nSlot < 0 )
+		return;
+
+	const itemid_t unItemID = Q_atoui64( args.Arg( 3 ) );
+
+	CCSPlayerInventory *pInventory = pPlayer->Inventory();
+	if ( !pInventory )
+		return;
+
+	// Stock items are addressed by their combined def+paint ("faux") id; real inventory items
+	// would need the GC, which this build does not have.
+	item_definition_index_t nDefIndex = 0;
+	if ( CombinedItemIdIsDefIndexAndPaint( unItemID ) )
+	{
+		nDefIndex = CombinedItemIdGetDefIndex( unItemID );
+	}
+	else if ( const CEconItemView *pItem = pInventory->GetInventoryItemByItemID( unItemID ) )
+	{
+		if ( pItem->GetItemDefinition() )
+			nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
+	}
+
+	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
+
+	Msg( "[loadout sync] player %d: team %s slot %s -> def %u (default equipped definition updated)\n", pPlayer->entindex(), szTeam, szSlotName, nDefIndex );
+}
+
 
 
 void CCSPlayer::BuyRandom( void )
@@ -14042,7 +14121,44 @@ void CCSPlayer::StockPlayerAmmo( CBaseCombatWeapon *pNewWeapon )
 
 void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTeam, bool bMustBeTeamSpecific, CUtlVector< const CEconItemView* > &matchingWeapons )
 {
-	/** Removed for partner depot **/
+	// [CSGO2019] Restored: this was a "Removed for partner depot" stub. Without it
+	// GiveNamedItem() never finds the item the player actually has equipped in that slot,
+	// so it falls through to schema item generation and - when that fails (offline listen
+	// server without GC/inventory) - to CreateEntityByName(), which spawns a weapon with an
+	// empty econ item view (definition index 0). Such a weapon has no weapon data at all and
+	// crashes as soon as weapon code touches GetWpnData() (CBaseCombatWeapon::GetWorldModel).
+	if ( !pchName || !pchName[0] )
+		return;
+
+	CCSPlayerInventory *pInventory = Inventory();
+	if ( !pInventory )
+		return;
+
+	for ( int iSlot = 0; iSlot < LOADOUT_POSITION_COUNT; ++iSlot )
+	{
+		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, iSlot );
+		if ( !pItem || !pItem->IsValid() )
+			continue;
+
+		const GameItemDefinition_t *pItemDef = pItem->GetStaticData();
+		if ( !pItemDef )
+			continue;
+
+		// Callers pass either the definition name ("weapon_knife_t") or the item class
+		// ("weapon_knife", "weapon_glock"), so accept both. Note that these differ for the
+		// team knives: definition "weapon_knife_t" has item_class "weapon_knife".
+		const char *pszDefName = pItemDef->GetDefinitionName();
+		const char *pszClassName = pItemDef->GetItemClass();
+
+		if ( ( !pszDefName || V_stricmp( pszDefName, pchName ) ) &&
+			 ( !pszClassName || V_stricmp( pszClassName, pchName ) ) )
+			continue;
+
+		if ( bMustBeTeamSpecific && !pItemDef->CanBeUsedByTeam( nTeam ) )
+			continue;
+
+		matchingWeapons.AddToTail( pItem );
+	}
 }
 
 CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/, const CEconItemView *pScriptItem /*= NULL*/, bool bForce /*= false*/, const Vector *vecSpawnOriginOverride /*= NULL*/ )
@@ -14114,7 +14230,36 @@ CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/
 			V_strcmp( pchName, "weapon_tmp" ) &&
 			V_strcmp( pchName, "weapon_usp" ) )
 		{
-			pItem = CreateEntityByName( pchName );
+			// [CSGO2019] Offline/no-GC builds can end up here (item generation needs the
+			// schema and a matching definition). Create the entity from the schema's item
+			// class - which may differ from the requested name (e.g. the definition
+			// "weapon_knife_t" has item_class "weapon_knife" and there is no
+			// "weapon_knife_t" entity class) - and then give it a valid econ item view.
+			// A weapon whose econ item view is empty (definition index 0) has no weapon
+			// data and crashes on the first GetWpnData() call (GetWorldModel during Spawn).
+			const CEconItemDefinition *pFallbackDef = GetItemSchema() ? GetItemSchema()->GetItemDefinitionByName( pchName ) : NULL;
+
+			if ( pFallbackDef )
+			{
+				pItem = CreateEntityByName( pFallbackDef->GetItemClass() );
+			}
+			if ( pItem == NULL )
+			{
+				pItem = CreateEntityByName( pchName );
+			}
+
+			if ( pItem && pFallbackDef )
+			{
+				IHasAttributes *pItemInterface = dynamic_cast< IHasAttributes * >( pItem );
+				if ( pItemInterface )
+				{
+					CEconItemView *pItemView = pItemInterface->GetAttributeContainer()->GetItem();
+					if ( pItemView && !pItemView->IsValid() )
+					{
+						pItemView->Init( pFallbackDef->GetDefinitionIndex(), AE_USE_SCRIPT_VALUE, AE_USE_SCRIPT_VALUE, 0 );
+					}
+				}
+			}
 		}
 
 		if ( pItem == NULL )

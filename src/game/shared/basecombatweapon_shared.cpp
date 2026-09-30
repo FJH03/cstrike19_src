@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -701,6 +701,11 @@ void CBaseCombatWeapon::Spawn( void )
 	const CEconItemView* pEconItemView = GetEconItemView();
 	if ( pEconItemView && pEconItemView->IsValid() )
 	{
+		// [CSGO2019] Bind the weapon's attribute container to this entity before anything
+		// hooks attributes off the item definition (weapon scripts/models/ammo).
+		m_AttributeManager.InitializeAttributes( this );
+		m_AttributeManager.SetProviderType( PROVIDER_WEAPON );
+
 		// During spawn on the client we haven't received any network fields yet.
 		// In that case, we don't know what weapon we are yet, and we have no data
 		// about these fields.
@@ -888,7 +893,6 @@ const char* CBaseCombatWeapon::GetWeaponName( void ) const
 //-----------------------------------------------------------------------------
 const FileWeaponInfo_t &CBaseCombatWeapon::GetWpnData( void ) const
 {
-	extern const FileWeaponInfo_t* Helper_GetNullWeaponInfo();
 	const FileWeaponInfo_t* result = GetWeaponInfoFromItem( GetEconItemView() );
 	if ( result )
 		return *result;
@@ -896,8 +900,18 @@ const FileWeaponInfo_t &CBaseCombatWeapon::GetWpnData( void ) const
 	// A bunch of code assumes this always succeeds.  Stop that code from blowing up.
 	Assert( false );
 #if USE_WEAPON_DATA_CACHE
-	return *( g_pWeaponSystem->GetWeaponData( 0 ) );
+	// [CSGO2019] Item definition 0 is the schema's hidden "default" placeholder and is not a
+	// weapon, so the cached lookup can return NULL here. Fall back to a static, zero
+	// initialized weapon info instead of dereferencing that NULL (this used to crash the
+	// server on the first weapon spawn, when the weapon had no econ item view at all).
+	const auto *pDefaultWeaponData = g_pWeaponSystem->GetWeaponData( 0 );
+	if ( pDefaultWeaponData )
+		return *pDefaultWeaponData;
+
+	static CWeaponData s_NullWeaponData( ( item_definition_index_t )( ~0 ) );
+	return s_NullWeaponData;
 #else
+	extern const FileWeaponInfo_t* Helper_GetNullWeaponInfo();
 	return *Helper_GetNullWeaponInfo();
 #endif
 }
@@ -3361,6 +3375,9 @@ void RecvProxy_State( const CRecvProxyData *pData, void *pStruct, void *pOut )
 
 BEGIN_NETWORK_TABLE(CBaseCombatWeapon, DT_BaseCombatWeapon)
 #if !defined( CLIENT_DLL )
+	// [CSGO2019] Network the weapon's econ item view (definition index / attributes) so the
+	// client can look up the same weapon data and generate skins.
+	SendPropDataTable( SENDINFO_DT( m_AttributeManager ), &REFERENCE_SEND_TABLE(DT_AttributeContainer) ),
 	SendPropDataTable("LocalWeaponData", 0, &REFERENCE_SEND_TABLE(DT_LocalWeaponData), SendProxy_SendLocalWeaponDataTable ),
 	SendPropDataTable("LocalActiveWeaponData", 0, &REFERENCE_SEND_TABLE(DT_LocalActiveWeaponData), SendProxy_SendActiveLocalWeaponDataTable ),
 	SendPropModelIndex( SENDINFO(m_iViewModelIndex) ),
@@ -3376,6 +3393,7 @@ BEGIN_NETWORK_TABLE(CBaseCombatWeapon, DT_BaseCombatWeapon)
 	SendPropEHandle( SENDINFO(m_hWeaponWorldModel) ),
 	SendPropInt( SENDINFO( m_iNumEmptyAttacks ), 8 ),
 #else
+	RecvPropDataTable( RECVINFO_DT( m_AttributeManager ), 0, &REFERENCE_RECV_TABLE(DT_AttributeContainer) ),
 	RecvPropDataTable("LocalWeaponData", 0, 0, &REFERENCE_RECV_TABLE(DT_LocalWeaponData)),
 	RecvPropDataTable("LocalActiveWeaponData", 0, 0, &REFERENCE_RECV_TABLE(DT_LocalActiveWeaponData)),
 	RecvPropInt( RECVINFO(m_iViewModelIndex)),
@@ -3410,12 +3428,41 @@ END_NETWORK_TABLE()
 
 const CEconItemView* CBaseCombatWeapon::GetEconItemView( void ) const
 {
-	return nullptr;
+	return m_AttributeManager.GetItem();
 }
 
 CEconItemView* CBaseCombatWeapon::GetEconItemView( void )
 {
-	return nullptr;
+	return m_AttributeManager.GetItem();
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: [CSGO2019] IHasAttributes implementation for weapons
+//-----------------------------------------------------------------------------
+CBaseEntity *CBaseCombatWeapon::GetAttributeOwner( void )
+{
+	return GetOwner();
+}
+
+void CBaseCombatWeapon::ReapplyProvision( void )
+{
+	CBaseEntity *pNewOwner = GetOwner();
+	if ( pNewOwner == m_hOldProvidee.Get() )
+		return;
+
+	// Remove ourselves from the old providee's list
+	if ( m_hOldProvidee.Get() && GetAttributeManager() )
+	{
+		GetAttributeManager()->StopProvidingTo( m_hOldProvidee.Get() );
+	}
+
+	// Add ourselves to our new owner's provider list
+	if ( pNewOwner && GetAttributeManager() )
+	{
+		GetAttributeManager()->ProvideTo( pNewOwner );
+	}
+
+	m_hOldProvidee = pNewOwner;
 }
 
 int CBaseCombatWeapon::GetReserveAmmoCount( AmmoPosition_t nAmmoPosition, CBaseCombatCharacter * pForcedOwner/* = NULL*/  )

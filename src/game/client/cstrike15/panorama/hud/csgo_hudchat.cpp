@@ -177,7 +177,34 @@ bool CCSGO_HudChat::BRedirectingChatToPartyChannel() const
 
 void CCSGO_HudChat::SendChatMessage()
 {
-	/* removed for partner depot */
+	// Reconstructed from the official build-730 client_panorama.dll (sub_1049CD60).
+	// The official send path formats  say "text" / say_team "text"  and issues it
+	// through engine->ClientCmd():
+	//
+	//   if ( m_iMode == MM_SAY || m_iMode == MM_SAY_TEAM )
+	//   {
+	//       IMatchSession *pSession = g_pMatchFramework->GetMatchSession();
+	//       if ( BRedirectingChatToPartyChannel() && pSession &&
+	//            pSession->GetSessionSettings()->GetInt( "members/numPlayers", 0 ) > 1 )
+	//           ... party-channel message (requires the absent GC backend) ...
+	//       else
+	//           engine->ClientCmd( "%s \"%s\"", ..., m_pTextEntry->GetText() );
+	//   }
+	//
+	// The party-channel branch is intentionally collapsed into the say path: this
+	// build has no GC backend, so a party message would never reach anybody.
+	if ( m_iMode == MM_SAY || m_iMode == MM_SAY_TEAM )
+	{
+		const char *pszText = m_pTextEntry->PchGetText();
+		if ( pszText && pszText[ 0 ] )
+		{
+			char szCommand[ 512 ];
+			V_snprintf( szCommand, sizeof( szCommand ), "%s \"%s\"",
+				( m_iMode == MM_SAY_TEAM ) ? "say_team" : "say", pszText );
+			engine->ClientCmd( szCommand );
+		}
+	}
+
 	m_pTextEntry->SetText( "" );
 
 	m_iMode = MM_NONE;

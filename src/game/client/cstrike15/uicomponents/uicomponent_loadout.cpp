@@ -1,0 +1,268 @@
+//========= Copyright (C) Valve Corporation, All rights reserved. ============//
+//
+// Panorama UI component CUiComponent_Loadout -- generated from _official_api_730/api_spec.json.
+// JS global object: LoadoutAPI
+//
+//=============================================================================//
+
+#include "cbase.h"
+
+#include "uicomponent_loadout.h"
+#include "panorama/csgo_panorama_script_bindings.h"
+#include "cdll_client_int.h"
+#include "cstrike15_item_inventory.h"
+#include "cs_weapon_parse.h"
+#include "cs_weapon_cache.h"
+
+// memdbgon must be the last include file in a .cpp file!!!
+#include <tier0/memdbgon.h>
+
+SF_COMPONENT_API_DEF_BEGIN( CUiComponent_Loadout )
+SF_COMPONENT_API_DEF_END( CUiComponent_Loadout )
+
+PANORAMA_COMPONENT_API_DEF_BEGIN( CUiComponent_Loadout )
+#define UI_COMPONENT_FUNCTIONLIST_ELEMENT( returntype, fnname, argNames, description ) PANORAMA_COMPONENT_FUNCTION_API_DEF_DOC( returntype, fnname, CUiComponent_Loadout, argNames, description )
+#define UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( returntype, fnname, description ) PANORAMA_COMPONENT_FUNCTION_RAW_API_DEF_DOC( returntype, fnname, CUiComponent_Loadout, description )
+#include "uicomponent_loadout.functions.inc"
+PANORAMA_COMPONENT_API_DEF_END( CUiComponent_Loadout )
+
+UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_Loadout, Loadout, "Loadout (generated placeholders)" )
+
+CUiComponent_Loadout::CUiComponent_Loadout()
+{
+}
+
+CUiComponent_Loadout::~CUiComponent_Loadout()
+{
+}
+
+//////////////////////////////////////////////////////////////////////////
+// [CSGO2019] LoadoutAPI -- Route-A implementation.
+//
+// Official semantics (client_panorama.dll build 730, see _official_api_730/impl and
+// SPEC_Loadout.md; the JS callbacks are sub_10551760 / sub_10551000 / sub_10551180 /
+// sub_105512F0 / sub_10551460 / sub_105515E0):
+//   * team strings: "t" -> 2, "ct" -> 3, "noteam" -> 0 (sub_10550390)
+//   * slot strings: looked up in the loadout position table, i.e. exactly the names
+//     g_szLoadoutStringsSubPositions[] holds ("rifle1", "flair0", "musickit", ...)
+//     (sub_105502F0)
+//   * item ids are handed to JS as "%llu" strings; base items report their combined
+//     def+paint ("faux") id because their real item id is 0.
+//////////////////////////////////////////////////////////////////////////
+// Defined in the shared schema code (cstrike15_item_schema.cpp); declared here the same way
+// csgo_loadout.cpp does it.
+extern const char *g_szLoadoutStringsSubPositions[];
+
+namespace
+{
+	int Helper_LoadoutTeamFromString( const char *szTeam )
+	{
+		if ( !szTeam || !*szTeam )
+			return -1;
+		if ( !V_stricmp( szTeam, "t" ) )
+			return TEAM_TERRORIST;
+		if ( !V_stricmp( szTeam, "ct" ) )
+			return TEAM_CT;
+		if ( !V_stricmp( szTeam, "noteam" ) )
+			return 0;
+
+		DevWarning( "LoadoutAPI called with an improper team string: %s\n", szTeam );
+		return -1;
+	}
+
+	int Helper_LoadoutPositionFromString( const char *szSlot )
+	{
+		if ( !szSlot || !*szSlot )
+			return -1;
+
+		for ( int i = 0; i < LOADOUT_POSITION_COUNT; ++i )
+		{
+			if ( !V_stricmp( g_szLoadoutStringsSubPositions[ i ], szSlot ) )
+				return i;
+		}
+
+		return -1;
+	}
+
+	const char *Helper_FormatItemID( itemid_t unItemID )
+	{
+		static char s_szItemID[ 32 ];
+		V_snprintf( s_szItemID, sizeof( s_szItemID ), "%llu", unItemID );
+		return s_szItemID;
+	}
+
+	itemid_t Helper_GetItemViewID( const CEconItemView *pItem )
+	{
+		if ( !pItem )
+			return 0;
+
+		return pItem->GetItemID() ? pItem->GetItemID() : pItem->GetFauxItemIDFromDefinitionIndex();
+	}
+
+	const char *Helper_LoadoutTeamToString( int nTeam )
+	{
+		if ( nTeam == 0 )
+			return "noteam";
+		if ( nTeam == TEAM_TERRORIST )
+			return "t";
+		if ( nTeam == TEAM_CT )
+			return "ct";
+
+		return NULL;
+	}
+
+	// [CSGO2019] Route-A: report one slot's locally stored choice to the server (see the
+	// csgo2019_loadout_set command in the server's cs_player.cpp).
+	void Helper_SendLoadoutSlotToServer( const char *szTeam, int nTeam, int nSlot )
+	{
+		if ( !engine || !CSInventoryManager() )
+			return;
+
+		CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+		if ( !pInventory )
+			return;
+
+		const CEconItemView *pItem = pInventory->FindDefaultEquippedDefinitionItemBySlot( nTeam, nSlot );
+		if ( !pItem || !pItem->GetItemDefinition() )
+			return;
+
+		const item_definition_index_t nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
+		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %llu", szTeam, g_szLoadoutStringsSubPositions[ nSlot ],
+									CombinedItemIdMakeFromDefIndexAndPaint( nDefIndex, 0 ) )
+							   .Get() );
+	}
+
+	void Helper_SendWholeLoadoutToServer()
+	{
+		if ( !CSInventoryManager() )
+			return;
+
+		for ( int nTeam = 0; nTeam < LOADOUT_COUNT; ++nTeam )
+		{
+			const char *szTeam = Helper_LoadoutTeamToString( nTeam );
+			if ( !szTeam )
+				continue;
+
+			for ( int nSlot = 0; nSlot < LOADOUT_POSITION_COUNT; ++nSlot )
+				Helper_SendLoadoutSlotToServer( szTeam, nTeam, nSlot );
+		}
+	}
+}
+
+// The server asks for this on (re)spawn - see CCSPlayer::Spawn().
+CON_COMMAND( csgo2019_loadout_report, "Report the locally stored loadout to the server (Route-A sync)." )
+{
+	Helper_SendWholeLoadoutToServer();
+}
+
+// team + slot -> the item id currently equipped in that loadout slot ("" when empty)
+const char * CUiComponent_Loadout::GetItemID( const char *szTeam, const char *szSlot )
+{
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	const int nSlot = Helper_LoadoutPositionFromString( szSlot );
+	if ( nTeam < 0 || nSlot < 0 || !CSInventoryManager() )
+		return "";
+
+	const CEconItemView *pItem = CSInventoryManager()->GetLocalCSInventory()->GetItemInLoadout( nTeam, nSlot );
+	if ( !pItem || !pItem->IsValid() )
+		return "";
+
+	return Helper_FormatItemID( Helper_GetItemViewID( pItem ) );
+}
+
+// team + slot -> the stock ("base") item of that slot, as def+paint id
+const char * CUiComponent_Loadout::GetDefaultItem( const char *szTeam, const char *szSlot )
+{
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	const int nSlot = Helper_LoadoutPositionFromString( szSlot );
+	if ( nTeam < 0 || nSlot < 0 || !CSInventoryManager() )
+		return "";
+
+	const CEconItemView *pBaseItem = CSInventoryManager()->GetBaseItemForTeam( nTeam, nSlot );
+	if ( !pBaseItem || !pBaseItem->IsValid() )
+		return "";
+
+	return Helper_FormatItemID( Helper_GetItemViewID( pBaseItem ) );
+}
+
+bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szItemID, const char *szSlot )
+{
+	if ( !szTeam || !*szTeam || !szItemID || !*szItemID || !szSlot || !*szSlot )
+		return false;
+
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	const int nSlot = Helper_LoadoutPositionFromString( szSlot );
+	if ( nTeam < 0 || nSlot < 0 || !CSInventoryManager() )
+		return false;
+
+	// bSwap = true mirrors the official call.
+	const itemid_t unItemID = Q_atoui64( szItemID );
+	const bool bEquipped = CSInventoryManager()->EquipItemInLoadout( nTeam, nSlot, unItemID, true );
+
+	if ( bEquipped && engine )
+	{
+		// [CSGO2019] Route-A: the server cannot learn about the choice through the GC (there is
+		// none in this build), so hand it over directly - otherwise the buy menu shows the
+		// equipped weapon while the server keeps giving the slot's schema default.
+		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %s", szTeam, szSlot, szItemID ).Get() );
+	}
+
+	return bEquipped;
+}
+
+bool CUiComponent_Loadout::CleanupDuplicateBaseItems( const char *szTeam )
+{
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	if ( nTeam < 0 || !CSInventoryManager() )
+		return false;
+
+	return CSInventoryManager()->CleanupDuplicateBaseItems( nTeam );
+}
+
+// Buy-menu price of the weapon sitting in that loadout slot (used by item tooltips).
+int CUiComponent_Loadout::GetItemGamePrice( const char *szTeam, const char *szSlot )
+{
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	const int nSlot = Helper_LoadoutPositionFromString( szSlot );
+	if ( nTeam < 0 || nSlot < 0 || !CSInventoryManager() )
+		return 0;
+
+	const CEconItemView *pItem = CSInventoryManager()->GetLocalCSInventory()->GetItemInLoadout( nTeam, nSlot );
+	if ( !pItem || !pItem->IsValid() )
+		return 0;
+
+	const CCSWeaponInfo *pWeaponInfo = GetWeaponInfoFromItem( pItem );
+	return pWeaponInfo ? pWeaponInfo->GetWeaponPrice( pItem ) : 0;
+}
+
+bool CUiComponent_Loadout::IsLoadoutAllowed(  )
+{
+	// Official (sub_10550200): "GC client missing || GC connected". This build has no GC
+	// client at all (see AGENTS 6.14) and the loadout is served from the local schema and
+	// local base items, so it is always editable.
+	return GetItemSchema() != NULL && CSInventoryManager() != NULL && CSInventoryManager()->GetLocalCSInventory() != NULL;
+}
+
+// [TODO RE]
+float CUiComponent_Loadout::GetSprayCooldownSetting(  )
+{
+	return 0.0f; // [TODO RE]
+}
+
+// [TODO RE]
+float CUiComponent_Loadout::GetSprayCooldownRemaining(  )
+{
+	return 0.0f; // [TODO RE]
+}
+
+// [TODO RE]
+const char * CUiComponent_Loadout::GetSprayApplicationError(  )
+{
+	return ""; // [TODO RE]
+}
+
+// [TODO RE]
+void CUiComponent_Loadout::ActionSpray( int arg0 )
+{
+	// [TODO RE] placeholder body
+}

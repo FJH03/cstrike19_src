@@ -162,3 +162,11 @@ UI_COMPONENT_FUNCTION_IMPL( CUiComponent_GameInterface, SetSettingString )
 	char const *szSettingValue = pui->Params_GetArgAsString( obj, 1 );
 	SetSettingString( szSettingKey, szSettingValue );
 }
+// Events consumed by Panorama JS but owned by subsystems that have not been
+// reconstructed yet (store UI / loading screen). Registered here so
+// RegisterForUnhandledEvent() does not throw and abort the calling script.
+// [TODO] move them to the store / loading screen components once implemented.
+DECLARE_PANORAMA_EVENT0( QueueConnectToServer );
+DEFINE_PANORAMA_EVENT( QueueConnectToServer );
+DECLARE_PANORAMA_EVENT0( ShowStoreStatusPanel );
+DEFINE_PANORAMA_EVENT( ShowStoreStatusPanel );

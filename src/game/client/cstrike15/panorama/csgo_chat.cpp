@@ -13,10 +13,11 @@
 #include "clientsteamcontext.h"
 #include "c_cs_playerresource.h"
 #include "gameui_interface.h"
+#include "gameui_util.h"
 #include "matchmaking/mm_helpers.h"
-// #include "uicomponents/uicomponent_friendslist.h"
-// #include "uicomponents/uicomponent_gametypes.h"
-// #include "uicomponents/uicomponent_lobby.h"
+#include "uicomponents/uicomponent_friendslist.h"
+#include "uicomponents/uicomponent_gametypes.h"
+#include "uicomponents/uicomponent_lobby.h"
 
 #ifdef PANORAMA_ENABLE
 #include "panorama/hud/csgo_hudvoicestatus.h"
@@ -24,6 +25,60 @@
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
+
+//////////////////////////////////////////////////////////////////////////
+//
+// Helpers missing from the leaked source (reconstructed).
+// They build UCS2 (UTF-16) text for the in-game chat print.
+//
+//////////////////////////////////////////////////////////////////////////
+
+static void Helper_TextToSafeUCS2Buffer( const char *szText, CUtlBuffer &bufOut )
+{
+	wchar_t wszText[ 2048 ] = { 0 };
+	wchar_t wszSafe[ 2048 ] = { 0 };
+
+	g_pVGuiLocalize->ConvertANSIToUnicode( szText ? szText : "", wszText, sizeof( wszText ) );
+	GameUI_MakeStringSafe( wszText, wszSafe, sizeof( wszSafe ) );
+
+	bufOut.Clear();
+	bufOut.Put( wszSafe, ( int )( ( V_wcslen( wszSafe ) + 1 ) * sizeof( wchar_t ) ) );
+}
+
+void Helper_ProcessPersonaNameForChat( XUID xuid, CUtlBuffer &bufOut, const char *szSpeculativeName = NULL )
+{
+	const char *szName = ( szSpeculativeName && *szSpeculativeName ) ? szSpeculativeName : NULL;
+	if ( !szName && xuid )
+	{
+		szName = CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( xuid );
+	}
+
+	Helper_TextToSafeUCS2Buffer( szName ? szName : "", bufOut );
+}
+
+void Helper_ProcessMessageForChat( const char *szMessage, CUtlBuffer &bufOut )
+{
+	Helper_TextToSafeUCS2Buffer( szMessage, bufOut );
+}
+
+void Helper_SendLobbyChat( const char *szMessage )
+{
+	if ( !szMessage || !*szMessage || !g_pMatchFramework )
+		return;
+
+	IMatchSession *pSession = g_pMatchFramework->GetMatchSession();
+	if ( !pSession )
+		return;
+
+	char bufCensored[ 1024 ];
+	V_strcpy_safe( bufCensored, szMessage );
+	g_BannedWords.CensorBannedWordsInplace( bufCensored );
+
+	KeyValues *pCommand = new KeyValues( "Command::Game::Chat" );
+	pCommand->SetString( "chat", bufCensored );
+	pSession->Command( pCommand );
+	pCommand->deleteThis();
+}
 
 REGISTER_PANEL2D_FACTORY( CCSGO_Chat, CSGOChat );
 

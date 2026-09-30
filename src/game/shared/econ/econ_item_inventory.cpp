@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2003, Valve LLC, All rights reserved. ============
+﻿//========= Copyright � 1996-2003, Valve LLC, All rights reserved. ============
 //
 // Purpose: 
 //
@@ -1190,10 +1190,299 @@ CPlayerInventory::CPlayerInventory( void )
 }
 
 #ifdef CLIENT_DLL
+
+// [CSGO2019] Route-A inventory view.
+//
+// The official client builds this tree from the *shipped* scripts/inventory_structure.txt (see
+// _official_api_730\impl\InventoryViewBuilder_730.c). The file's own root is "inventory" and it
+// marks a nested "inventory_structure" key as the "required root name"; every child key below
+// it becomes a tier and a child called "_metadata" is that node's metadata block (skipped).
+//
+// The shipped file describes groups (any / inv_group_equipment / inv_graphic_art /
+// inv_container_and_tools / inv_display_slot) and uses the placeholder tier
+// "<GroupEquipmentSlot>", which the client expands into one child per item slot ("rifle",
+// "secondary", ...) - that is what the loadout UI addresses (csgo_loadout.cpp / loadout.js pass
+// "inv_group_equipment" plus a class name or a "rifle1"-style filter).
+//
+// Items normally arrive from the GC's shared object cache; this build has no GC client at all
+// (AGENTS 6.14), so the schema's stock items are attached below instead, using the same group
+// and leaf names as the data file.
+CPlayerInventory::CClientInventoryViewTier *CPlayerInventory::CClientInventoryViewTier::m_pClientInventoryView = NULL;
+
+// Set once the schema's stock items have been attached (see GetClientInventoryView()).
+static bool s_bLocalItemsAttached = false;
+
+bool CPlayerInventory::CClientInventoryViewTier::CClientInventoryViewLess::RecursiveLess( const CEconItemView * const pItem1, const CEconItemView * const pItem2, int nSortPriority )
+{
+	// [CSGO2019] The official comparator sorts by the requested inventory sort method; the
+	// source for that was removed with the rest of the view code. Keep a deterministic order
+	// (definition index, then pointer) so the map stays stable and the UI does not care.
+	if ( pItem1 == pItem2 )
+		return false;
+	if ( !pItem1 )
+		return true;
+	if ( !pItem2 )
+		return false;
+
+	const item_definition_index_t nDef1 = pItem1->GetItemDefinition() ? pItem1->GetItemDefinition()->GetDefinitionIndex() : 0;
+	const item_definition_index_t nDef2 = pItem2->GetItemDefinition() ? pItem2->GetItemDefinition()->GetDefinitionIndex() : 0;
+	if ( nDef1 != nDef2 )
+		return nDef1 < nDef2;
+
+	return pItem1 < pItem2;
+}
+
+//-----------------------------------------------------------------------------
+// Recursively turn a KeyValues node into tiers (official sub_105FD270 semantics).
+//-----------------------------------------------------------------------------
+static void Helper_BuildInventoryTierFromKV( KeyValues *pKV, CPlayerInventory::CClientInventoryViewTier *pParent, int nDepth )
+{
+	if ( !pKV || !pParent )
+		return;
+
+	for ( KeyValues *pChild = pKV->GetFirstSubKey(); pChild; pChild = pChild->GetNextKey() )
+	{
+		// "_metadata" describes the parent node; it is not a child tier.
+		if ( !V_stricmp( pChild->GetName(), "_metadata" ) )
+			continue;
+
+		CPlayerInventory::CClientInventoryViewTier *pTier = new CPlayerInventory::CClientInventoryViewTier();
+		pTier->m_nDepth = ( CPlayerInventory::CClientInventoryViewTier::ViewDepth_t )nDepth;
+		pTier->m_pParent = pParent;
+		pTier->m_strName = pChild->GetName();
+		pTier->m_strLocalizationToken = pChild->GetString( "loc_token", pChild->GetName() );
+
+		if ( KeyValues *pMetadata = pChild->FindKey( "_metadata" ) )
+		{
+			for ( KeyValues *pEntry = pMetadata->GetFirstSubKey(); pEntry; pEntry = pEntry->GetNextKey() )
+				pTier->m_kvMetaData.SetString( pEntry->GetName(), pEntry->GetString() );
+		}
+
+		pParent->m_vecChildren.AddToTail( pTier );
+		Helper_BuildInventoryTierFromKV( pChild, pTier, nDepth + 1 );
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Expand the shipped file's "<GroupEquipmentSlot>" placeholder tier into one child per item
+// slot (the official client does the same at load time - it is how "rifle", "secondary", ...
+// come to exist even though the data file only spells the placeholder out).
+//-----------------------------------------------------------------------------
+static void Helper_ExpandGroupEquipmentSlotTiers( CPlayerInventory::CClientInventoryViewTier *pTier )
+{
+	if ( !pTier )
+		return;
+
+	FOR_EACH_VEC( pTier->m_vecChildren, i )
+	{
+		CPlayerInventory::CClientInventoryViewTier *pChild = pTier->m_vecChildren[ i ];
+		if ( !pChild )
+			continue;
+
+		if ( V_stricmp( pChild->GetName(), "<GroupEquipmentSlot>" ) )
+		{
+			Helper_ExpandGroupEquipmentSlotTiers( pChild );
+			continue;
+		}
+
+		CUtlVector< CUtlString > vecSlots;
+		if ( CEconItemSchema *pSchema = GetItemSchema() )
+		{
+			const CEconItemSchema::ItemDefinitionMap_t &mapDefs = pSchema->GetItemDefinitionMap();
+			FOR_EACH_MAP_FAST( mapDefs, iDef )
+			{
+				const CEconItemDefinition *pDef = mapDefs[ iDef ];
+				KeyValues *pKV = pDef ? pDef->GetRawDefinition() : NULL;
+				if ( !pKV || ( !pKV->GetBool( "default_slot_item" ) && !pKV->GetBool( "baseitem" ) ) || pKV->GetBool( "hidden" ) )
+					continue;
+
+				const char *szSlot = pKV->GetString( "item_slot", NULL );
+				if ( !szSlot || !*szSlot )
+					continue;
+
+				bool bKnown = false;
+				FOR_EACH_VEC( vecSlots, iSlot )
+				{
+					if ( !V_stricmp( vecSlots[ iSlot ].String(), szSlot ) )
+					{
+						bKnown = true;
+						break;
+					}
+				}
+				if ( !bKnown )
+					vecSlots.AddToTail( szSlot );
+			}
+		}
+
+		FOR_EACH_VEC( vecSlots, iSlot )
+		{
+			// The data file spells some slots out explicitly (e.g. "musickit" next to the
+			// placeholder) - keep those instead of creating a duplicate.
+			if ( pTier->Find( vecSlots[ iSlot ].String() ) )
+				continue;
+
+			CPlayerInventory::CClientInventoryViewTier *pNewTier = new CPlayerInventory::CClientInventoryViewTier();
+			pNewTier->m_nDepth = pChild->m_nDepth;
+			pNewTier->m_pParent = pChild->m_pParent;
+			pNewTier->m_strName = vecSlots[ iSlot ];
+			pNewTier->m_strLocalizationToken = pChild->m_strLocalizationToken;
+
+			// Copy the template's metadata ("nameprefix" "LoadoutSlot_") so the labels resolve
+			// to #LoadoutSlot_<slot>.
+			for ( KeyValues *pEntry = pChild->m_kvMetaData.GetFirstSubKey(); pEntry; pEntry = pEntry->GetNextKey() )
+				pNewTier->m_kvMetaData.SetString( pEntry->GetName(), pEntry->GetString() );
+
+			pTier->m_vecChildren.AddToTail( pNewTier );
+		}
+
+		// Drop the placeholder itself - but only once we know the slots: the view is built before
+		// CEconItemSystem::Init() has parsed the schema, so the first pass usually sees none and
+		// has to be retried (see GetClientInventoryView()).
+		if ( vecSlots.Count() > 0 )
+		{
+			pTier->m_vecChildren.Remove( i );
+			--i;
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Attach the schema's stock items to the tiers the shipped data file defines.
+//
+// [CSGO2019] The schema flags stock items in two ways: the slot's default weapon carries
+// "default_slot_item" (and usually "baseitem"), while the alternatives that share its equip
+// slot ("item_shares_equip_slot", e.g. M4A1-S / USP-S / CZ75-Auto / R8 / MP5-SD) only carry
+// "baseitem". Every player owns both, so attach the union.
+//
+// Placement follows the official groups: weapons/knives/grenades/equipment/gloves under
+// "inv_group_equipment" (+ the per-slot children), display items under "inv_display_slot",
+// graphic art under "inv_graphic_art", containers/tools under "inv_container_and_tools", and
+// everything additionally under the root "any"/"any" tier that the search panel filters with.
+//-----------------------------------------------------------------------------
+static void Helper_AttachInventoryItemToTier( CPlayerInventory::CClientInventoryViewTier *pRoot, const char *szGroup, const char *szLeaf, const CEconItemView *pItemView )
+{
+	if ( !pRoot || !szGroup || !szLeaf || !pItemView )
+		return;
+
+	CPlayerInventory::CClientInventoryViewTier *pGroup = pRoot->Find( szGroup );
+	if ( !pGroup )
+		return;
+
+	CPlayerInventory::CClientInventoryViewTier *pLeaf = pGroup->Find( szLeaf );
+	if ( !pLeaf )
+		return;
+
+	pLeaf->m_Items.Insert( pItemView, CPlayerInventory::CClientInventoryViewTier::Unused() );
+}
+
+static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot )
+{
+	CEconItemSchema *pSchema = GetItemSchema();
+	if ( !pRoot || !pSchema )
+		return;
+
+	int nAttached = 0;
+
+	const CEconItemSchema::ItemDefinitionMap_t &mapDefs = pSchema->GetItemDefinitionMap();
+	FOR_EACH_MAP_FAST( mapDefs, i )
+	{
+		const CEconItemDefinition *pDef = mapDefs[ i ];
+		if ( !pDef || pDef->GetDefinitionIndex() == 0 )
+			continue;
+
+		KeyValues *pKV = pDef->GetRawDefinition();
+		if ( !pKV || ( !pKV->GetBool( "default_slot_item" ) && !pKV->GetBool( "baseitem" ) ) || pKV->GetBool( "hidden" ) )
+			continue;
+
+		const char *szSlot = pKV->GetString( "item_slot", NULL );
+		if ( !szSlot || !*szSlot )
+			continue;
+
+		// Reference item views live for the lifetime of the inventory manager.
+		const CEconItemView *pItemView = InventoryManager()->GetReferenceEconItem( pDef->GetDefinitionIndex(), 0 );
+		if ( !pItemView )
+			continue;
+
+		// Weapons / knives / grenades / equipment / gloves - both under the group's per-slot
+		// child and its "any" child (the latter is what loadout.js lists from).
+		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", szSlot, pItemView );
+		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItemView );
+
+		// Display group (medals, music kits); the data file lists "musickit" in both groups.
+		if ( !V_stricmp( szSlot, "flair0" ) || !V_stricmp( szSlot, "musickit" ) )
+		{
+			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", szSlot, pItemView );
+			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "any", pItemView );
+		}
+
+		// Graphic art / containers (the shipped tier names differ from the item slot for
+		// stickers and containers, so map them explicitly).
+		if ( !V_stricmp( szSlot, "sticker" ) )
+			Helper_AttachInventoryItemToTier( pRoot, "inv_graphic_art", "sticker", pItemView );
+		else if ( !V_stricmp( szSlot, "spray" ) || !V_stricmp( szSlot, "graffiti" ) )
+			Helper_AttachInventoryItemToTier( pRoot, "inv_graphic_art", "graffiti", pItemView );
+		else if ( !V_stricmp( szSlot, "weapon_case" ) )
+			Helper_AttachInventoryItemToTier( pRoot, "inv_container_and_tools", "weapon_case", pItemView );
+		else if ( !V_stricmp( szSlot, "tool" ) )
+			Helper_AttachInventoryItemToTier( pRoot, "inv_container_and_tools", "tool", pItemView );
+
+		// "Everything" / search: the root's own "any"/"any" tier.
+		Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItemView );
+
+		++nAttached;
+	}
+
+	if ( nAttached > 0 )
+		s_bLocalItemsAttached = true;
+}
+
+void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
+{
+	if ( !m_pClientInventoryView )
+		m_pClientInventoryView = new CClientInventoryViewTier();
+
+	m_pClientInventoryView->m_strName = "inventory_structure";
+	m_pClientInventoryView->m_strLocalizationToken = "inventory_structure";
+
+	KeyValues *pKV = new KeyValues( "inventory_structure" );
+	if ( pKV->LoadFromFile( g_pFullFileSystem, "scripts/inventory_structure.txt", "GAME" ) )
+	{
+		// The shipped file's root is "inventory" and it marks the nested "inventory_structure"
+		// key as the "required root name" (see the file itself). Tolerate a file that starts at
+		// the structure directly as well.
+		KeyValues *pStructureKV = pKV->FindKey( "inventory_structure" );
+		if ( !pStructureKV )
+			pStructureKV = pKV;
+
+		Helper_BuildInventoryTierFromKV( pStructureKV, m_pClientInventoryView, k_nCategory );
+		Helper_ExpandGroupEquipmentSlotTiers( m_pClientInventoryView );
+	}
+	else
+	{
+		Warning( "Could not load scripts/inventory_structure.txt\n" );
+	}
+	pKV->deleteThis();
+
+	Helper_AttachLocalItemsToInventoryView( m_pClientInventoryView );
+}
+
 CPlayerInventory::CClientInventoryViewTier * CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView( void )
 {
-	/* Removed for partner depot */
-	return nullptr;
+	if ( !m_pClientInventoryView )
+		InitClientInventoryView();
+
+	// The local player inventory object is constructed before CEconItemSystem::Init() finishes
+	// parsing the schema, so the first attach pass may run against an empty schema. Retry once
+	// the schema is available.
+	if ( !s_bLocalItemsAttached && GetItemSchema() && GetItemSchema()->GetItemDefinitionCount() > 0 )
+	{
+		// The "<GroupEquipmentSlot>" expansion also needs the schema (it creates one tier per
+		// item slot), so retry it here as well.
+		Helper_ExpandGroupEquipmentSlotTiers( m_pClientInventoryView );
+		Helper_AttachLocalItemsToInventoryView( m_pClientInventoryView );
+	}
+
+	return m_pClientInventoryView;
 }
 #endif // CLIENT_DLL
 

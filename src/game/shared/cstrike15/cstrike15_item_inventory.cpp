@@ -39,7 +39,7 @@
 #endif // CLIENT_DLL
 
 #if defined ( PANORAMA_ENABLE ) && defined ( CLIENT_DLL )
-//#include "uicomponents/uicomponent_inventory.h"
+#include "uicomponents/uicomponent_inventory.h"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -1185,8 +1185,8 @@ void CCSPlayerInventory::LoadoutItems_t::Set( int iPosition, itemid_t unNewItemI
 	m_LoadoutItems[ iPosition ] = unNewItemID;
 
 #if defined ( PANORAMA_ENABLE ) && defined ( CLIENT_DLL )
-// 	extern const char *g_szLoadoutStringsSubPositions[];
-// 	UI_COMPONENT_BROADCAST_EVENT( Inventory, PlayerEquipSlotChanged, iPosition, g_szLoadoutStringsSubPositions[iPosition], unOldItem, unNewItemID );
+	extern const char *g_szLoadoutStringsSubPositions[];
+	UI_COMPONENT_BROADCAST_EVENT( Inventory, PlayerEquipSlotChanged, iPosition, g_szLoadoutStringsSubPositions[ iPosition ], unOldItem, unNewItemID );
 #endif
 }
 

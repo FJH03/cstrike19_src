@@ -1486,6 +1486,8 @@ CUIEngine::CUIEngine()  :
 	m_pFileSystem = &s_NoOpFilesystem;
 #endif
 
+	m_nJSExceptionCount = 0;			// [CSGO2019] see GetJSExceptionCount()
+
 #if !defined( SOURCE2_PANORAMA )
 	if( CommandLine()->CheckParm( g_DevMode.GetHParam() ) || Plat_IsInDebugSession() )
 		g_cvarDeveloper.SetValue( 1 );
@@ -5138,6 +5140,10 @@ void CUIEngine::OutputJSString( const IUIPanel *pContext, const char *pchString,
 //-----------------------------------------------------------------------------
 void CUIEngine::OutputJSExceptionToConsole( v8::TryCatch &try_catch, IUIPanel *pPanelContext )
 {
+	// [CSGO2019] Count JS exceptions so callers can react (see CUIPanel::BApplyLayoutFile - the
+	// shipped panorama/layout/mainmenu.xml lists its own script before the helpers it needs).
+	++m_nJSExceptionCount;
+
 	static const bool s_bShowDialogByDefault =
 #if V8_DEBUGGING_ENABLED
 		CommandLine()->CheckParm("-nojserrors") ? false							// Running with -nojserrors means forced no dialog (from P4)

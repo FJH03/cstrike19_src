@@ -45,7 +45,7 @@
 	#include "c_cs_playerresource.h"
 
 #ifdef PANORAMA_ENABLE
-//#include "panorama/csgo_buymenu.h"
+#include "panorama/csgo_buymenu.h"
 #include "panorama/csgo_endofmatch.h"
 #endif
 
@@ -6303,7 +6303,29 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 
 		const CEconItemView* pInflictorView = nullptr;
 
-		/* Removed for partner depot */
+		// [CSGO2019] Restored (was "Removed for partner depot"; verified against the official
+		// build 730 server.dll - sub_103DA520 in the IDA database).
+		//
+		// The kill feed names weapons after the *item* ("m4a1_silencer"), not after the entity
+		// class: the M4A1-S reuses the M4A4's entity class ("weapon_m4a1"), so reporting the
+		// classname made a silenced kill draw the M4A4 icon. Grenade projectiles report the
+		// grenade that threw them, and the econ item view is kept for the item ids below.
+		if ( pInflictor && pInflictor != pScorer )
+		{
+			killer_weapon_name = pInflictor->GetClassname();
+
+			if ( CBaseCSGrenadeProjectile *pGrenade = dynamic_cast< CBaseCSGrenadeProjectile * >( pInflictor ) )
+			{
+				if ( const GameItemDefinition_t *pGrenadeDef = dynamic_cast< const GameItemDefinition_t * >( GetItemSchema()->GetItemDefinition( pGrenade->GetSourceWeaponIndex() ) ) )
+				{
+					if ( pGrenadeDef->GetDefinitionName() )
+						killer_weapon_name = pGrenadeDef->GetDefinitionName();
+				}
+			}
+
+			if ( CEconEntity *pInflictorEntity = dynamic_cast< CEconEntity * >( pInflictor ) )
+				pInflictorView = pInflictorEntity->GetEconItemView();
+		}
 		
 		// Is the killer a client?
 		if ( pScorer )
@@ -6329,6 +6351,18 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		}
 
 		// strip the NPC_* or weapon_* from the inflictor's classname
+		// [CSGO2019] When we have the econ item (official behaviour) the item definition name is
+		// authoritative, and the item ids are published for the HUD (skin icon / inspect).
+		if ( pInflictorView && pInflictorView->IsValid() )
+		{
+			const GameItemDefinition_t *pInflictorDef = pInflictorView->GetStaticData();
+			if ( pInflictorDef && pInflictorDef->GetDefinitionName() && pInflictorDef->GetDefinitionName()[ 0 ] )
+				killer_weapon_name = pInflictorDef->GetDefinitionName();
+
+			V_sprintf_safe( killer_weapon_itemid, "%llu", pInflictorView->GetItemID() );
+			V_sprintf_safe( killer_weapon_fauxitemid, "%llu", pInflictorView->GetFauxItemIDFromDefinitionIndex() );
+		}
+
 		if ( IsWeaponClassname( killer_weapon_name ) )
 		{
 			killer_weapon_name += WEAPON_CLASSNAME_PREFIX_LENGTH;
@@ -6348,6 +6382,27 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		event->SetString("weapon_fauxitemid", killer_weapon_fauxitemid );
 		event->SetBool("headshot", bHeadshot );
 		event->SetString("weapon_originalowner_xuid", kill_weapon_originalowner_xuid );
+
+		// [CSGO2019] Restored (official sub_103DA520): a *detached* silencer reports
+		// "<item>_off" ("m4a1_silencer_off", "usp_silencer_off"), which is what makes the kill
+		// feed draw the unsilenced icon. Official predicates: HasDetachableSilencer()
+		// (m_eSilencerType == WEAPONSILENCER_DETACHABLE) && !IsSilenced() && the name ends in
+		// "silencer".
+		if ( pInflictor && pScorer && pInflictor == pScorer )
+		{
+			if ( CWeaponCSBase *pKillerWeapon = dynamic_cast< CWeaponCSBase * >( pScorer->GetActiveWeapon() ) )
+			{
+				const size_t nNameLen = V_strlen( killer_weapon_name );
+				const bool bNameIsSilencedWeapon = ( nNameLen >= 8 ) && !V_stricmp( killer_weapon_name + nNameLen - 8, "silencer" );
+
+				if ( pKillerWeapon->HasDetachableSilencer() && !pKillerWeapon->IsSilenced() && bNameIsSilencedWeapon )
+				{
+					char szWeaponNameWithSilencerOff[ 64 ];
+					V_sprintf_safe( szWeaponNameWithSilencerOff, "%s_off", killer_weapon_name );
+					event->SetString( "weapon", szWeaponNameWithSilencerOff );
+				}
+			}
+		}
 
 		event->SetInt( "penetrated", info.GetObjectsPenetrated() );
 
@@ -19024,8 +19079,8 @@ void CCSGameRules::OpenBuyMenu( int nPlayerID )
 #ifdef PANORAMA_ENABLE
 	if( GameUI().IsPanoramaEnabled() )
 	{
-// 		if ( !CSGameRules()->IsPlayingGunGameTRBomb() && !CSGameRules()->IsPlayingGunGameProgressive() )
-// 			panorama::DispatchEvent( EventOpenBuyMenu(), nullptr );
+		if ( !CSGameRules()->IsPlayingGunGameTRBomb() && !CSGameRules()->IsPlayingGunGameProgressive() )
+			panorama::DispatchEvent( EventOpenBuyMenu(), nullptr );
 	}
 	else
 #endif
@@ -19050,7 +19105,7 @@ void CCSGameRules::CloseBuyMenu( int nPlayerID )
 #ifdef PANORAMA_ENABLE
 	if( GameUI().IsPanoramaEnabled() )
 	{
-//		panorama::DispatchEvent( EventCloseBuyMenu(), nullptr );
+		panorama::DispatchEvent( EventCloseBuyMenu(), nullptr );
 	}
 	else
 #endif

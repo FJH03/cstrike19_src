@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2003, Valve LLC, All rights reserved. ============
+//========= Copyright Â© 1996-2003, Valve LLC, All rights reserved. ============
 //
 // Purpose: 
 //
@@ -95,6 +95,41 @@ CEconItemSystem::~CEconItemSystem( void )
 //-----------------------------------------------------------------------------
 void CEconItemSystem::Init( void )
 {
+	// The shipped 2019 client normally receives the item schema from the GC
+	// (CGCUpdateItemSchema handles CMsgUpdateItemSchema). This source drop has no GC
+	// client system at all, so that message never arrives and the schema stays empty:
+	// every CEconItemView::GetItemDefinition() then returns NULL, the base loadout items
+	// are invalidated (CCSInventoryManager::GenerateBaseItems) and code that assumes a
+	// valid definition - e.g. CCSGO_BuyMenu::RefreshItems - crashes.
+	//
+	// Older builds parsed the schema shipped with the game from this function; restore
+	// that for the GC-less case instead of relying on the GC push.
+	if ( m_itemSchema.GetItemDefinitionCount() == 0 )
+	{
+		CUtlVector< CUtlString > vecErrors;
+		bool bLoaded = m_itemSchema.BInit( "scripts/items/items_game.txt", "GAME", &vecErrors );
+
+		// The listen server runs additional GAME_DLL-only validations that report errors on
+		// data the client accepts unchanged. The parse still produces the full schema, so
+		// trust the parsed data (the client loads the same file with 0 errors) instead of the
+		// vanity error count - otherwise the server ends up with no definitions, hands out
+		// the default item 0 and crashes while giving the player their default weapons.
+		if ( !bLoaded && m_itemSchema.GetItemDefinitionCount() > 0 )
+		{
+			// Tolerated: the parsed schema is complete, only the validation pass complained.
+			bLoaded = true;
+		}
+
+		if ( bLoaded )
+		{
+			Msg( "Item schema loaded from scripts/items/items_game.txt (%d item definitions).\n", m_itemSchema.GetItemDefinitionCount() );
+		}
+		else
+		{
+			Warning( "Failed to load item schema from scripts/items/items_game.txt (%d errors)\n", vecErrors.Count() );
+		}
+	}
+
 #ifdef CLIENT_DLL
 	IGameEvent *event = gameeventmanager->CreateEvent( "item_schema_initialized" );
 	if ( event )

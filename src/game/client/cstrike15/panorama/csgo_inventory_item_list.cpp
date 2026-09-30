@@ -159,7 +159,8 @@ bool CCSGO_InventoryItemList::EventEconItemEquipStateChange( int nSlot, const ch
 
 bool CCSGO_InventoryItemList::SetCategorySortAndFilters( const char* szCategory, const char* szSubCategory /*= "any"*/, const char* szGroup /*= "any"*/, const char* szSort /*= nullptr*/, const char* szFilterString /*= nullptr*/, const char* szSubStringFilter /*= nullptr */ )
 {
-	CPlayerInventory::CClientInventoryViewTier * pCategory = CSInventoryManager()->GetLocalCSInventory()->GetClientInventoryView()->Find( szCategory );
+	CPlayerInventory::CClientInventoryViewTier * pRoot = CSInventoryManager()->GetLocalCSInventory()->GetClientInventoryView();
+	CPlayerInventory::CClientInventoryViewTier * pCategory = pRoot ? pRoot->Find( szCategory ) : NULL;
 	if ( !pCategory )
 	{
 		Warning( "CCSGO_InventoryItemList: Failed to find category %s\n", szCategory );

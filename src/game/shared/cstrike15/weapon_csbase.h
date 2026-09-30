@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -219,14 +219,15 @@ public:
 	// return true is this weapon is capable of being silenced
 	bool HasDetachableSilencer( void ) const
 	{
-//		return GetCSWpnData().HasDetachableSilencer();
-		return false;
+		// [CSGO2019] Restored (was a "Removed for partner depot" stub returning false, which
+		// disabled both the silencer toggle and the initial "silencer on" state of M4A1-S /
+		// USP-S - see the DETACHABLE_SILENCER block in CWeaponCSBaseGun::SecondaryAttack()).
+		return GetCSWpnData().HasDetachableSilencer();
 	}
 
 	bool HasSilencer( void ) const
 	{
-//		return GetCSWpnData().HasSilencer();
-		return false;
+		return GetCSWpnData().HasSilencer();
 	}
 
 #endif // game_dll || client_dll

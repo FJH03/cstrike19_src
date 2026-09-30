@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -1115,10 +1115,14 @@ bool CCSWeaponData::Fill()
 
 	// Early out for non-weapons
 	if ( !pItemDef->GetWeaponTypeString() )
+	{
 		return false;
+	}
 
 	if ( !BaseClass::Fill() )
+	{
 		return false;
+	}
 
 	// $$$REI Currently weapon ids correspond to classes from the data.  They *should* correspond
 	// $$$REI to individual items (e.g. revolver vs deagle, m4a1-s vs m4a4).  However, currently
@@ -1131,7 +1135,9 @@ bool CCSWeaponData::Fill()
 
 	// Bail if we failed to match an existing weapon id.  TODO: This is a hack, need a better way to handle this
 	if ( m_WeaponID == WEAPON_NONE )
+	{
 		return false;
+	}
 
 	m_WeaponType						= WeaponClassFromString( pItemDef->GetWeaponTypeString() );
 	m_WeaponCategory					= Helper_GetWeaponCategoryFromType( m_WeaponType );

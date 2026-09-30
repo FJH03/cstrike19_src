@@ -43,6 +43,44 @@ REGISTER_PANEL2D( CUI_ItemPreviewDebug, ItemPreviewDebug );
 
 using namespace panorama;
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] The two string helpers CUI_ItemPreviewPanel::EquipPlayer() needs for
+// "equip from loadout". Semantics match the official client_panorama.dll:
+//   * team:  "t" -> TEAM_TERRORIST, "ct" -> TEAM_CT, "noteam" -> 0, anything else -> -1
+//            (official sub_10550390, the same function LobbyAPI/LoadoutAPI use)
+//   * slot:  index into g_szLoadoutStringsSubPositions ("secondary0", "clothing_hands", ...),
+//            anything else -> -1 (official sub_105502F0)
+//-----------------------------------------------------------------------------
+extern const char *g_szLoadoutStringsSubPositions[];
+
+static int Helper_PreviewTeamFromString( const char *szTeam )
+{
+	if ( !szTeam || !*szTeam )
+		return -1;
+	if ( !V_stricmp( szTeam, "t" ) )
+		return TEAM_TERRORIST;
+	if ( !V_stricmp( szTeam, "ct" ) )
+		return TEAM_CT;
+	if ( !V_stricmp( szTeam, "noteam" ) )
+		return 0;
+
+	return -1;
+}
+
+static int Helper_PreviewLoadoutPositionFromString( const char *szSlot )
+{
+	if ( !szSlot || !*szSlot )
+		return -1;
+
+	for ( int i = 0; i < LOADOUT_POSITION_COUNT; ++i )
+	{
+		if ( !V_stricmp( g_szLoadoutStringsSubPositions[ i ], szSlot ) )
+			return i;
+	}
+
+	return -1;
+}
+
 DEFINE_PANORAMA_EVENT( UIItemPreviewPanelSceneReload );
 DEFINE_PANORAMA_EVENT( UIItemPreviewPanelCloseDebugCamera );
 DEFINE_PANORAMA_EVENT( UIItemPreviewPanelToggleDebugMode );
@@ -1488,7 +1526,15 @@ float UI_ParseSettingsFloatFromString( char const *szString )
 
 static const CEconItemView * HelperLaunchWeaponPreviewItemResolve( uint64 iItemID )
 {
-	return nullptr;
+	// [CSGO2019] Restored: this was an empty stub that always returned NULL, so every item
+	// preview panel (buy menu weapon preview, inspect, sticker/spray preview) could never
+	// resolve its econ item view and fell back to the engine's error model - the big red
+	// "ERROR" seen in the buy menu. Mirrors the still-intact Scaleform twin of this helper in
+	// cstrike15/gameui/modelpanel_weaponpreview.cpp.
+	// (The "external preview item id" special cases from the Scaleform version have no
+	// Panorama counterpart: the code that sets them up is still disabled with #if 0 in this
+	// file, and the statics are only defined by the Scaleform translation unit.)
+	return CEconItemView::FindOrCreateEconItemViewForItemID( iItemID );
 }
 
 
@@ -3831,15 +3877,20 @@ bool CUI_ItemPreviewPanel::EquipPlayer( const char *szItem, const char *szTeam, 
 		m_aEquippedItems[ nIndex ].m_nTeam = -1;
 		m_aEquippedItems[ nIndex ].m_nPos = -1;
 	}
-// 	else
-// 	{
-// 		Assert( szTeam && szPos );
-// 
-// 		// equipping player from loadout
-// 		m_aEquippedItems[ nIndex ].m_sName.Clear();
-// 		m_aEquippedItems[ nIndex ].m_nTeam = GetTeamFromString( szTeam );
-// 		m_aEquippedItems[ nIndex ].m_nPos = GetLoadoutSubPositionAsInt( szPos );
-// 	}
+	else
+	{
+		// [CSGO2019] Restored (was commented out together with the helpers; verified against the
+		// official build 730 client_panorama.dll - CUI_ItemPreviewPanel::EquipPlayer at
+		// sub_10685430 calls sub_10550390 (team string) and sub_105502F0 (loadout slot string)).
+		//
+		// Without this branch EquipPlayerFromLoadout() kept m_nTeam/m_nPos at 0, so the character
+		// previews (team select / loadout) never equipped their weapon.
+		Assert( szTeam && szPos );
+
+		m_aEquippedItems[ nIndex ].m_sName.Clear();
+		m_aEquippedItems[ nIndex ].m_nTeam = Helper_PreviewTeamFromString( szTeam );
+		m_aEquippedItems[ nIndex ].m_nPos = Helper_PreviewLoadoutPositionFromString( szPos );
+	}
 
 	pExtraEconItem = GetEconItem( szItem, NULL, m_aEquippedItems[ nIndex ].m_nTeam, m_aEquippedItems[ nIndex ].m_nPos );
 

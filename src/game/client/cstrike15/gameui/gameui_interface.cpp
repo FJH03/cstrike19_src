@@ -84,7 +84,38 @@
 #include "uicomponents/uicomponent_gamestate.h"
 #include "uicomponents/uicomponent_uitoolkit.h"
 #include "uicomponents/uicomponent_gameinterface.h"
-//#include "uicomponents/uicomponent_lobby.h"
+#include "uicomponents/uicomponent_lobby.h"
+#include "uicomponents/uicomponent_gametypes.h"
+#include "uicomponents/uicomponent_friendslist.h"
+#include "uicomponents/uicomponent_mypersona.h"
+#include "uicomponents/uicomponent_competitivematch.h"
+#include "uicomponents/uicomponent_matchstats.h"
+#include "uicomponents/uicomponent_partylist.h"
+#include "uicomponents/uicomponent_inventory.h"
+#include "uicomponents/uicomponent_overwatch.h"
+#include "uicomponents/uicomponent_blog.h"
+#include "uicomponents/uicomponent_datagraph.h"
+#include "uicomponents/uicomponent_embeddedstream.h"
+#include "uicomponents/uicomponent_fantasy.h"
+#include "uicomponents/uicomponent_globalgame.h"
+#include "uicomponents/uicomponent_itemdata.h"
+#include "uicomponents/uicomponent_leaderboards.h"
+#include "uicomponents/uicomponent_loadout.h"
+#include "uicomponents/uicomponent_matchdraft.h"
+#include "uicomponents/uicomponent_matchinfo.h"
+#include "uicomponents/uicomponent_matchlist.h"
+#include "uicomponents/uicomponent_medals.h"
+#include "uicomponents/uicomponent_missions.h"
+#include "uicomponents/uicomponent_news.h"
+#include "uicomponents/uicomponent_optionsmenu.h"
+#include "uicomponents/uicomponent_partybrowser.h"
+#include "uicomponents/uicomponent_predictions.h"
+#include "uicomponents/uicomponent_steamoverlay.h"
+#include "uicomponents/uicomponent_store.h"
+#include "uicomponents/uicomponent_streams.h"
+#include "uicomponents/uicomponent_teammates.h"
+#include "uicomponents/uicomponent_ugc.h"
+#include "uicomponents/uicomponent_workshop.h"
 
 #include "panorama/controls/panel2d.h"
 #include "panorama/iuiengine.h"
@@ -372,42 +403,43 @@ void CGameUI::Initialize( CreateInterfaceFn factory )
 	}
 #endif
 	{
-//		m_arrUiComponents.AddToTail( CUiComponent_FriendsList::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_MyPersona::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_PartyList::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Store::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Inventory::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Loadout::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Medals::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_MatchInfo::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_MatchList::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Predictions::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Fantasy::GetInstance() );
-		//m_arrUiComponents.AddToTail(CUiComponent_ImageCache::GetInstance());
-//		m_arrUiComponents.AddToTail( CUiComponent_CompetitiveMatch::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_DataGraph::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_GameTypes::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_GlobalGame::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Leaderboards::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_MatchDraft::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_News::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_SteamOverlay::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Streams::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Overwatch::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_UGC::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_ItemData::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Blog::GetInstance() );
-#if defined( INCLUDE_SCALEFORM )
-//		m_arrUiComponents.AddToTail( CUiComponent_EmbeddedStream::GetInstance() );
-//		m_arrUiComponents.AddToTail( CUiComponent_Guides::GetInstance() );
-#endif
-//		m_arrUiComponents.AddToTail( CUiComponent_MatchStats::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_FriendsList::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_MyPersona::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_PartyList::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_PartyBrowser::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Store::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Inventory::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Loadout::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Medals::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_MatchInfo::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_MatchList::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Predictions::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Fantasy::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_CompetitiveMatch::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_DataGraph::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_GameTypes::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_GlobalGame::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Leaderboards::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_MatchDraft::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Missions::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_News::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_OptionsMenu::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_SteamOverlay::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Streams::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Teammates::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Overwatch::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_UGC::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_ItemData::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Blog::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Workshop::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_EmbeddedStream::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_MatchStats::GetInstance() );
 #ifdef PANORAMA_ENABLE
 		m_arrUiComponents.AddToTail( CUiComponent_GameInterface::GetInstance() );
 		if ( m_bPanoramaEnabled )
 		{
 			m_arrUiComponents.AddToTail( CUiComponent_UiToolkit::GetInstance() );
-			//m_arrUiComponents.AddToTail( CUiComponent_Lobby::GetInstance() );
+			m_arrUiComponents.AddToTail( CUiComponent_Lobby::GetInstance() );
 			m_arrUiComponents.AddToTail( CUiComponent_GameState::GetInstance() );
 		}
 #endif

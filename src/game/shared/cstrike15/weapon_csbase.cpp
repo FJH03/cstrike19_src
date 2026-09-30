@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Laser Rifle & Shield combo
 //
@@ -3962,7 +3962,22 @@ void CWeaponCSBase::OnLand( float fVelocity )
 
 void CWeaponCSBase::Recoil( CSWeaponMode weaponMode )
 {
-	/** Removed for partner depot **/
+	// [CSGO2019] Restored: this was a "Removed for partner depot" stub, which is why weapons
+	// had no recoil at all (no aim punch, no view kick). Rebuilt like the community
+	// restoration did from the retail binaries: full-auto weapons walk the deterministic
+	// recoil table by shot index, everything else seeds it from the prediction random seed so
+	// client prediction and the server agree on the same kick.
+	CCSPlayer *pPlayer = GetPlayerOwner();
+	if ( !pPlayer )
+		return;
+
+	const int nSeed = IsFullAuto() ? ( int )m_flRecoilIndex : GetPredictionRandomSeed();
+
+	float flAngle = 0.0f;
+	float flMagnitude = 0.0f;
+	g_WeaponRecoilData.GetRecoilOffsets( this, weaponMode, nSeed, flAngle, flMagnitude );
+
+	pPlayer->KickBack( flAngle, flMagnitude );
 }
 
 #ifdef CLIENT_DLL

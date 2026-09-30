@@ -5970,8 +5970,36 @@ CEconItemSchema::CEconItemSchema( )
 //-----------------------------------------------------------------------------
 IEconTool *CEconItemSchema::CreateEconToolImpl( const char *pszToolType, const char *pszUseString, const char *pszUsageRestriction, item_capabilities_t unCapabilities, KeyValues *pUsageKV )
 {
-	return nullptr;
+	// The partner-depot source drop has this factory stubbed out to return nullptr. Every
+	// tool-bearing item in items_game.txt (supply crates, stickers, name tags, gifts, ...)
+	// then logs "Unable to create tool implementation for ..." and BInit() reports failure,
+	// which in turn leaves weapon/paint data incomplete.
+	//
+	// The official build instantiates specialized tools (recipe / sticker / gift / ...) whose
+	// additional behaviour is only needed on the GC. For the client-side schema the base
+	// IEconTool is concrete - it parses usage_capabilities/bonus_itemdefs in its constructor
+	// and implements every virtual the schema uses - so instantiating it directly is enough
+	// to load items_game.txt cleanly.
+	return new IEconTool( pszToolType, pszUseString, pszUsageRestriction, unCapabilities, pUsageKV );
 }
+
+//-----------------------------------------------------------------------------
+// The following two IEconTool methods were defined in the CS:GO tool implementation
+// file that the partner depot removed along with CreateEconToolImpl(). They are only
+// used for client UI presentation, so sane defaults keep the schema loader - and the
+// items that reference tools - working.
+//-----------------------------------------------------------------------------
+bool IEconTool::ShouldDisplayQuantity( const IEconItemInterface *pTool ) const
+{
+	return pTool != NULL;
+}
+
+#ifdef CLIENT_DLL
+const char *IEconTool::GetUseCommandLocalizationToken( const IEconItemInterface *pItem, const char *pszDefault ) const
+{
+	return pszDefault;
+}
+#endif
 
 //-----------------------------------------------------------------------------
 // Purpose:	Resets the schema to before BInit was called
@@ -6013,6 +6041,13 @@ void CEconItemSchema::Reset( void )
 	m_mapItemSets.Purge();
 	m_dictLootLists.Purge();
 	m_mapAttributeControlledParticleSystems.Purge();
+
+	// These two containers were missing from Reset(), so a second BInit() of the same
+	// schema instance kept the tints from the previous parse and then reported every
+	// tint as a duplicate ("Graffiti tint definition duplicate: #N name"), which made the
+	// whole schema load fail (observed on the listen server: 403..1105 errors).
+	m_vecGraffitiTintDefs.PurgeAndDeleteElements();
+	m_mapGraffitiTintByName.Purge();
 	m_unVersion = 0;
 	if ( m_pKVRawDefinition )
 	{
@@ -6054,7 +6089,7 @@ CEconItemSchema &CEconItemSchema::operator=( CEconItemSchema &rhs )
 	return *this;
 }
 
-#if defined( CLIENT_DLL )
+#if defined( CLIENT_DLL ) || defined( GAME_DLL )
 #define MERGE_LIVE_PLAYERS_CODE 0
 static void Helper_MergeKeyValuesUsingTemplate( KeyValues *kvInto, KeyValues *kvSrc, KeyValues *kvTemplate )
 {
@@ -6126,7 +6161,7 @@ bool CEconItemSchema::BInit( const char *fileName, const char *pathID, CUtlVecto
 
 	if ( m_pKVRawDefinition )
 	{
-#if defined( CLIENT_DLL )
+#if defined( CLIENT_DLL ) || defined( GAME_DLL )
 		if ( KeyValues *kvLiveTemplate = m_pKVRawDefinition->FindKey( "items_game_live" ) )
 		{
 			// for client code we also load the live file to supplement certain portions of schema
@@ -6840,6 +6875,18 @@ bool CEconItemSchema::BInitGraffitiTints( KeyValues *pKVColors, CUtlVector<CUtlS
 		const int nMaxIDallowed = 64;
 		if ( bResult )
 		{
+			// items_game.txt ships duplicate tint definitions; the client silently drops them
+			// through the items_game_live merge. Do the same here - treating them as fatal made
+			// the listen server's whole schema load fail (403 errors -> no item definitions ->
+			// default item 0 -> weapon data lookup NULL -> crash on class selection).
+			const bool bDuplicateId = m_vecGraffitiTintDefs.IsValidIndex( pNewDef->GetID() ) && m_vecGraffitiTintDefs[ pNewDef->GetID() ] != NULL;
+			const bool bDuplicateName = pNewDef->GetColorName() && *pNewDef->GetColorName() && m_mapGraffitiTintByName.Defined( pNewDef->GetColorName() );
+			if ( bDuplicateId || bDuplicateName )
+			{
+				delete pNewDef;
+				continue;
+			}
+
 			SCHEMA_INIT_CHECK( ( pNewDef->GetID() > 0 ) && ( pNewDef->GetID() < nMaxIDallowed ),
 				CFmtStr( "Graffiti tint definition id out of range [1..%d]: #%d %s\n", nMaxIDallowed, pNewDef->GetID(), pNewDef->GetColorName() ) );
 			SCHEMA_INIT_CHECK( !m_vecGraffitiTintDefs.IsValidIndex( pNewDef->GetID() ) || !m_vecGraffitiTintDefs[pNewDef->GetID()],
