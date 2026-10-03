@@ -12,6 +12,7 @@
 - 每次操作前后 `git status`；临时文件绝不提交；commit / rebase 由用户自己做。
 - repo 里有 Latin-1 编码的源文件，`apply_patch` 会报 invalid utf-8 → 先转成 UTF-8 再改。
 - 更新 PROGRESS.md 的时候，不要长篇累赘，用户是一个程序员，不喜欢这种罗里吧嗦的解释，直白点按照上下文总结风格就好。
+- 游戏性功能添加 / 不用写 `PROGRESS.md`，git 提交里有就行；PROGRESS 只记重大节点和遗留问题。（2026-10-03）
 
 ## 2. 构建 → 部署（红线）
 
