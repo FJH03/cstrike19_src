@@ -13970,6 +13970,8 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	// weapon that matches this slot's definition - that field is what all clients render from.
 	if ( pPlayer->IsAlive() && nDefIndex != 0 )
 	{
+		bool bMatchedExistingWeapon = false;
+
 		for ( int iGear = 0; iGear < GEAR_SLOT_COUNT; ++iGear )
 		{
 			CBaseCombatWeapon *pWeapon = pPlayer->Weapon_GetSlot( ( gear_slot_t )iGear );
@@ -13982,7 +13984,58 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 			{
 				pWeapon->m_nLocalPaintKit = nPaintKit;
 				pWeapon->NetworkStateChanged();
+				bMatchedExistingWeapon = true;
 			}
+		}
+
+		// [CSGO2019] The melee slot needs more than a paint update: the knife the player is holding
+		// was handed out at spawn (before this report arrived), so it is still the *team default*
+		// knife while the equipped one is a specific model (e.g. weapon_knife_flip). Swap it.
+		if ( nSlot == LOADOUT_POSITION_MELEE )
+		{
+			CBaseCombatWeapon *pKnife = pPlayer->Weapon_GetSlot( GEAR_SLOT_KNIFE );
+			const GameItemDefinition_t *pKnifeDef = ( pKnife && pKnife->GetEconItemView() ) ? pKnife->GetEconItemView()->GetStaticData() : NULL;
+
+			if ( pKnife && ( !pKnifeDef || pKnifeDef->GetDefinitionIndex() != nDefIndex ) )
+			{
+				const bool bWasActive = ( pPlayer->GetActiveWeapon() == pKnife );
+
+				// Destroy through the player: a plain Remove() only schedules the entity for
+				// deletion, the melee slot stays occupied for the rest of the frame and the new
+				// knife is rejected on pickup - it ends up lying on the ground and the player is
+				// left with no knife at all.
+				pPlayer->DestroyWeapon( pKnife );
+
+				// Pass the equipped item view explicitly: GiveNamedItem's name based lookup would
+				// otherwise fall through to the schema default knife ("weapon_knife") and hand out
+				// a plain knife without the equipped model / paint kit.
+				const CEconItemView *pKnifeView = pInventory->GetItemInLoadout( nTeam, nSlot );
+
+				CBaseCombatWeapon *pNewKnife = dynamic_cast< CBaseCombatWeapon * >(
+					pPlayer->GiveNamedItem( pPlayer->GetTeamNumber() == TEAM_TERRORIST ? "weapon_knife_t" : "weapon_knife",
+											0, pKnifeView ) );
+
+				Msg( "[loadout sync]   melee swap: %s -> def %u (%s, paint %d, item view '%s')\n",
+					 pKnifeDef && pKnifeDef->GetDefinitionName() ? pKnifeDef->GetDefinitionName() : "?",
+					 ( unsigned )nDefIndex, pNewKnife ? "ok" : "failed", nPaintKit,
+					 ( pKnifeView && pKnifeView->GetStaticData() && pKnifeView->GetStaticData()->GetDefinitionName() )
+						? pKnifeView->GetStaticData()->GetDefinitionName() : "?" );
+
+				if ( pNewKnife )
+				{
+					// [CSGO2019] The renderer reads the networked paint field, not the econ item
+					// view, so carry the equipped paint kit over to the freshly created knife.
+					pNewKnife->m_nLocalPaintKit = nPaintKit;
+					pNewKnife->NetworkStateChanged();
+				}
+
+				if ( bWasActive && pNewKnife )
+					pPlayer->Weapon_Switch( pNewKnife );
+			}
+		}
+		else if ( !bMatchedExistingWeapon )
+		{
+			Msg( "[loadout sync]   no weapon in a gear slot matches def %u (paint %d not applied)\n", ( unsigned )nDefIndex, nPaintKit );
 		}
 	}
 
@@ -14185,7 +14238,17 @@ void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTea
 
 		if ( ( !pszDefName || V_stricmp( pszDefName, pchName ) ) &&
 			 ( !pszClassName || V_stricmp( pszClassName, pchName ) ) )
-			continue;
+		{
+			// [CSGO2019] Knives: the game always asks for the *team default* knife
+			// ("weapon_knife" / "weapon_knife_t", see CCSPlayer::GiveDefaultItems), while the
+			// equipped econ knife is a specific model (weapon_knife_flip, ...). They all live in
+			// the melee loadout slot and share the item class "weapon_knife", so treat any melee
+			// item as a match for those two names - otherwise the player gets the default knife
+			// (wrong model, no paint kit) even though a knife is equipped.
+			const bool bWantsTeamKnife = !V_stricmp( pchName, "weapon_knife" ) || !V_stricmp( pchName, "weapon_knife_t" );
+			if ( !bWantsTeamKnife || pItemDef->GetDefaultLoadoutSlot() != LOADOUT_POSITION_MELEE )
+				continue;
+		}
 
 		if ( bMustBeTeamSpecific && !pItemDef->CanBeUsedByTeam( nTeam ) )
 			continue;
@@ -14287,10 +14350,37 @@ CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/
 				if ( pItemInterface )
 				{
 					CEconItemView *pItemView = pItemInterface->GetAttributeContainer()->GetItem();
-					if ( pItemView && !pItemView->IsValid() )
+					// [CSGO2019] Prefer the item view the caller handed us (it carries the equipped
+					// definition *and* the paint kit / wear). The schema lookup above is by name,
+					// so for knives it always resolved to the team default ("weapon_knife") and the
+					// equipped model + skin were lost.
+					if ( pItemView && pScriptItem && pScriptItem->IsValid() )
+					{
+						pItemView->Init( pScriptItem->GetItemDefinition()->GetDefinitionIndex(), AE_USE_SCRIPT_VALUE, AE_USE_SCRIPT_VALUE, 0 );
+
+						// [CSGO2019] The locally equipped views have no GC item id (0), which makes
+						// CCSPlayer::Weapon_CanUse() reject them ("custom knife" without an item id)
+						// and the item id checks elsewhere see a non-owned item - fall back to the
+						// combined def+paint id.
+						itemid_t unItemID = pScriptItem->GetItemID();
+						if ( unItemID == 0 )
+							unItemID = CombinedItemIdMakeFromDefIndexAndPaint( ( uint16 )pScriptItem->GetItemDefinition()->GetDefinitionIndex(), ( uint16 )pScriptItem->GetCustomPaintKitIndex() );
+						pItemView->SetItemID( unItemID );
+
+						if ( pScriptItem->GetCustomPaintKitIndex() != 0 )
+							pItemView->SetOrAddAttributeValueByName( "set item texture prefab", ( float )pScriptItem->GetCustomPaintKitIndex() );
+					}
+					else if ( pItemView && !pItemView->IsValid() )
 					{
 						pItemView->Init( pFallbackDef->GetDefinitionIndex(), AE_USE_SCRIPT_VALUE, AE_USE_SCRIPT_VALUE, 0 );
 					}
+
+					Msg( "[give] '%s': item view def %u (script item %s, paint %d, id %llx)\n",
+						 pchName,
+						 ( pItemView && pItemView->GetItemDefinition() ) ? ( unsigned )pItemView->GetItemDefinition()->GetDefinitionIndex() : 0u,
+						 ( pScriptItem && pScriptItem->IsValid() ) ? "yes" : "no",
+						 pScriptItem && pScriptItem->IsValid() ? pScriptItem->GetCustomPaintKitIndex() : 0,
+						 pItemView ? ( unsigned long long )pItemView->GetItemID() : 0ull );
 				}
 			}
 		}

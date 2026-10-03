@@ -154,6 +154,14 @@ void C_BaseCombatWeapon::OnDataChanged( DataUpdateType_t updateType )
 			}
 		}
 
+		// [CSGO2019] Diagnostics: the melee weapon must carry its paint kit - log it when it does
+		// not, so a broken knife give path (see FindMatchingWeaponsForTeamLoadout) is visible.
+		if ( nPaintKit == 0 && pItem->GetStaticData() && pItem->GetStaticData()->GetDefinitionName()
+			 && V_strstr( pItem->GetStaticData()->GetDefinitionName(), "knife" ) )
+		{
+			Msg( "[weapon skin] knife '%s' has no paint kit (field %d)\n", pItem->GetStaticData()->GetDefinitionName(), m_nLocalPaintKit );
+		}
+
 		if ( nPaintKit != 0 )
 		{
 			// (Re)build whenever the paint changed - the server updates the field when the loadout

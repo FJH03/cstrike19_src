@@ -6,6 +6,7 @@
 
 #include "cbase.h"
 #include "csgo_inventory_item_list.h"
+#include "csgo_loadout.h"
 #include "cstrike15_item_inventory.h"
 #include "uicomponents/uicomponent_inventory.h"
 #include "econ_item_inventory.h"
@@ -31,6 +32,8 @@ namespace
 
 CCSGO_InventoryItemList::CCSGO_InventoryItemList(CPanel2D *pParent, const char *pchID) : CDelayLoadList(pParent, pchID)
 {
+	m_nLoadoutTeam = -1;
+
 	DbgVerify( BLoadLayout( "file://{resources}/layout/inventory_item_list.xml" ) );
 	m_strTileLayoutFile.Set( "file://{resources}/layout/itemtile.xml" );
 	SetAcceptsInput( true );
@@ -81,7 +84,14 @@ CCSGO_InventoryItemList::CCSGO_InventoryItemList(CPanel2D *pParent, const char *
 					eImagePurpose = k_EEconItemInventoryImagePurpose_Graffiti;
 				CUtlString strDefaultImagePath;
 				strDefaultImagePath.Format( "file://{images_econ}/%s.png", pItem->GetInventoryImage( eImagePurpose ) );
-				if ( pItem->HasGeneratedInventoryImage() )
+
+				// [CSGO2019] Same as CItemImagePanel: the depot does not carry every static icon
+				// (they are CDN-side), so render the item locally when the icon file is missing.
+				CFmtStr strStaticImageFile( "resource/flash/%s.png", pItem->GetInventoryImage( eImagePurpose ) );
+				const bool bHasStaticImage = g_pFullFileSystem->FileExists( strStaticImageFile.Get() )
+					|| g_pFullFileSystem->FileExists( strStaticImageFile.Get(), "GAME" );
+
+				if ( pItem->HasGeneratedInventoryImage() || !bHasStaticImage )
 				{
 					const char* szCachedImage = pItem->GenerateCachedInventoryImageName();
 					if ( g_pFullFileSystem->FileExists( szCachedImage ) )
@@ -159,6 +169,26 @@ bool CCSGO_InventoryItemList::EventEconItemEquipStateChange( int nSlot, const ch
 
 bool CCSGO_InventoryItemList::SetCategorySortAndFilters( const char* szCategory, const char* szSubCategory /*= "any"*/, const char* szGroup /*= "any"*/, const char* szSort /*= nullptr*/, const char* szFilterString /*= nullptr*/, const char* szSubStringFilter /*= nullptr */ )
 {
+	// [CSGO2019] Remember the filter so the loadout page can rebuild the list when the selected
+	// team changes (see ReapplyCurrentFilters).
+	m_strLastCategory.Set( szCategory );
+	m_strLastSubCategory.Set( szSubCategory ? szSubCategory : "any" );
+	m_strLastGroup.Set( szGroup ? szGroup : "any" );
+	m_strLastSort.Set( szSort ? szSort : "" );
+	m_strLastFilterString.Set( szFilterString ? szFilterString : "" );
+	m_strLastSubStringFilter.Set( szSubStringFilter ? szSubStringFilter : "" );
+
+	// [CSGO2019] Rebuild the inventory view every time the page (re)opens. The depot build built
+	// it once per session, which left these lists stale or empty after entering a game. A short
+	// rate limit keeps a single open (which can fire several filter updates) to one rebuild.
+	static double s_flLastReloadTime = -1.0;
+	const double flNow = Plat_FloatTime();
+	if ( s_flLastReloadTime < 0.0 || flNow - s_flLastReloadTime > 1.0 )
+	{
+		s_flLastReloadTime = flNow;
+		CPlayerInventory::CClientInventoryViewTier::ReloadClientInventoryView();
+	}
+
 	CPlayerInventory::CClientInventoryViewTier * pRoot = CSInventoryManager()->GetLocalCSInventory()->GetClientInventoryView();
 	CPlayerInventory::CClientInventoryViewTier * pCategory = pRoot ? pRoot->Find( szCategory ) : NULL;
 	if ( !pCategory )
@@ -182,15 +212,45 @@ bool CCSGO_InventoryItemList::SetCategorySortAndFilters( const char* szCategory,
 	}
 
 	CInventoryFilters filters( szFilterString );
+
+	// [CSGO2019] Which team's items this list shows. The live radio button selection in the
+	// loadout team selector is the source of truth (loadout.js reads the same "checked" state);
+	// m_nLoadoutTeam is the fallback for refreshes where the selector isn't available.
+	int nLoadoutTeam = m_nLoadoutTeam;
+	if ( CCSGO_Loadout::s_pLoadout )
+	{
+		const int nTeamFromUI = CCSGO_Loadout::s_pLoadout->GetSelectedTeamFromUI();
+		if ( nTeamFromUI > 0 )
+			nLoadoutTeam = nTeamFromUI;
+	}
+
 	// Copy the selected view tier into the our internal list for display
 	m_vecItems.RemoveAll();
+	int nFilteredOut = 0;
 	FOR_EACH_MAP( pGroup->m_Items, i )
 	{
 		const CEconItemView *pCurItem = pGroup->m_Items.Key( i );
 
+		// [CSGO2019] Single-team items are filtered against the team the loadout page currently
+		// shows: loadout.js lists the melee slot with a team-less filter string ("melee"), so
+		// without this the CT list showed the T default knife (and vice versa). Team-agnostic
+		// items (the equippable knives) have GetUsedByTeam() == 0 and stay visible for both.
+		if ( nLoadoutTeam > 0 && pCurItem && pCurItem->GetStaticData() )
+		{
+			const int nItemTeam = pCurItem->GetStaticData()->GetUsedByTeam();
+			if ( nItemTeam > 0 && nItemTeam != nLoadoutTeam )
+			{
+				++nFilteredOut;
+				continue;
+			}
+		}
+
 		// Apply legacy custom filters, if any.
 		if ( szFilterString && filters.BShouldFilterItem( pCurItem ) )
+		{
+			++nFilteredOut;
 			continue;
+		}
 
 		// Filter the old way for now, just searching item name
 		// From uicomponent_inventory.cpp
@@ -214,7 +274,23 @@ bool CCSGO_InventoryItemList::SetCategorySortAndFilters( const char* szCategory,
 	// Reload the list with the new contained items, remember the filters to set attribute tags on the children during delayed lambda population
 	UpdateListItems( m_vecItems.Count() );
 	m_strPresentationList = szCategory;
+
+	// [CSGO2019][TEMP DIAG] Which tier the UI asked for and how many items it yielded (empty 手套 /
+	// 音乐盒 tabs).
+	Msg( "[inv list] category '%s' sub '%s' group '%s' -> %d of %d item(s) (filter '%s' dropped %d, loadoutTeam %d)\n", szCategory, szSubCategory, szGroup,
+		 m_vecItems.Count(), pGroup->m_Items.Count(), szFilterString ? szFilterString : "", nFilteredOut, nLoadoutTeam );
 	return m_vecItems.Count() > 0;
+}
+
+void CCSGO_InventoryItemList::ReapplyCurrentFilters( void )
+{
+	if ( m_strLastCategory.IsEmpty() )
+		return;
+
+	SetCategorySortAndFilters( m_strLastCategory.Get(), m_strLastSubCategory.Get(), m_strLastGroup.Get(),
+		m_strLastSort.IsEmpty() ? NULL : m_strLastSort.Get(),
+		m_strLastFilterString.IsEmpty() ? NULL : m_strLastFilterString.Get(),
+		m_strLastSubStringFilter.IsEmpty() ? NULL : m_strLastSubStringFilter.Get() );
 }
 
 bool CCSGO_InventoryItemList::BSetProperties( const CUtlVector< ParsedPanelProperty_t > &vecProperties )

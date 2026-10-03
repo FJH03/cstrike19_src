@@ -11,6 +11,7 @@
 #include "panorama/csgo_panorama_script_bindings.h"
 #include "cstrike15_item_inventory.h"
 #include "econ_item_view_helpers.h"
+#include "econ_item_constants.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -91,11 +92,14 @@ namespace
 
 		if ( !s_bBuilt )
 		{
-			s_bBuilt = true;
-
 			CEconItemSchema *pSchema = GetItemSchema();
-			if ( pSchema )
+			// [CSGO2019] Only latch once the schema is actually parsed. The previous version set
+			// the flag first, so a call that ran before CEconItemSystem::Init() finished froze an
+			// empty list for the rest of the session.
+			if ( pSchema && pSchema->GetItemDefinitionCount() > 0 )
 			{
+				s_bBuilt = true;
+
 				const CEconItemSchema::ItemDefinitionMap_t &mapDefs = pSchema->GetItemDefinitionMap();
 				FOR_EACH_MAP_FAST( mapDefs, i )
 				{
@@ -417,14 +421,27 @@ void CUiComponent_Inventory::GetItemName( const v8::FunctionCallbackInfo< v8::Va
 
 void CUiComponent_Inventory::GetItemType( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// [CSGO2019] Restored: the tooltip sets its "rarity" variable straight from this string
+	// (no $.Localize call), so return the definition's item_type_name token
+	// ("#CSGO_Type_MusicKit", ...) - the UI resolves "#" tokens itself.
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
+	const char *szTypeName = pDef ? pDef->GetItemTypeName() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szTypeName ? szTypeName : "" ) );
 }
 
 void CUiComponent_Inventory::GetItemBaseName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// [CSGO2019] Restored: localization token for the base item name ("#SFUI_WPNHUD_AK47", ...).
+	// The JS side wraps the result in $.Localize().
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
+	const char *szBaseName = pDef ? pDef->GetItemBaseName() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szBaseName ? szBaseName : "" ) );
 }
 
 void CUiComponent_Inventory::GetItemRarityColor( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -602,14 +619,24 @@ void CUiComponent_Inventory::GetScorecardAttributes( const v8::FunctionCallbackI
 
 void CUiComponent_Inventory::GetItemInventoryImage( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// [CSGO2019] Restored: inventory image name from the econ item view (the item panel later
+	// falls back to the locally rendered cached icon when the static file is missing).
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const char *szImage = pItem ? pItem->GetInventoryImage() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szImage ? szImage : "" ) );
 }
 
 void CUiComponent_Inventory::GetItemDefinitionIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// [CSGO2019] Restored: definition index behind the (possibly faux) item id.
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
+	args.GetReturnValue().Set( v8::Int32::New( pIsolate, pDef ? ( int )pDef->GetDefinitionIndex() : 0 ) );
 }
 
 void CUiComponent_Inventory::DoesItemMatchDefinitionByName( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -693,8 +720,49 @@ void CUiComponent_Inventory::GetSlotSubPosition( const v8::FunctionCallbackInfo<
 
 void CUiComponent_Inventory::GetSet( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// [CSGO2019] Restored: the inspect popup renders the item's collection as
+	//     $.Localize( '#CSGO_' + InventoryAPI.GetSet( itemid ) )
+	// so return the schema item-set *name* (e.g. "set_community_3"). The placeholder used to
+	// return the integer 0, which made the popup display the literal token "CSGO_0".
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	const char *szSetName = "";
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+	CEconItemSchema *pSchema = GetItemSchema();
+
+	if ( pDef && pSchema )
+	{
+		const int nPaintKit = pItem->GetCustomPaintKitIndex();
+		const CUtlVector< int > &vecSets = pDef->GetItemSets();
+
+		for ( int i = 0; i < vecSets.Count() && !szSetName[ 0 ]; ++i )
+		{
+			const CEconItemSetDefinition *pSet = pSchema->GetItemSetByIndex( vecSets[ i ] );
+			if ( !pSet )
+				continue;
+
+			// Stock (unpainted) items just take the definition's first set.
+			if ( nPaintKit == 0 )
+			{
+				szSetName = pSet->GetName() ? pSet->GetName() : "";
+				break;
+			}
+
+			// Painted items: use the set that lists this exact definition + paint kit pair.
+			for ( int j = 0; j < pSet->GetItemCount(); ++j )
+			{
+				if ( pSet->GetItemDef( j ) == ( int )pDef->GetDefinitionIndex() && pSet->GetItemPaintKit( j ) == nPaintKit )
+				{
+					szSetName = pSet->GetName() ? pSet->GetName() : "";
+					break;
+				}
+			}
+		}
+	}
+
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szSetName ) );
 }
 
 void CUiComponent_Inventory::GetSetCount( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -723,8 +791,28 @@ void CUiComponent_Inventory::GetSetNameByIndex( const v8::FunctionCallbackInfo< 
 
 void CUiComponent_Inventory::GetWear( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// [CSGO2019] Restored: returns the exterior wear *category* (index into
+	// #SFUI_InvTooltip_Wear_Amount_<n>), or -1 when the item has no exterior. The placeholder
+	// always returned 0, so every tooltip claimed "Factory New".
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	int nWear = -1;
+	if ( const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) ) )
+	{
+		if ( pItem->GetCustomPaintKitIndex() != 0 )
+		{
+			// The local build has no per-item wear attribute, so fall back to the paint kit's
+			// default wear - the tooltip then still shows a plausible exterior.
+			const CPaintKit *pPaintKit = pItem->GetCustomPaintKit();
+			const float flWearDefault = pPaintKit ? pPaintKit->flWearDefault : 0.0f;
+			const float flWear = pItem->GetCustomPaintKitWear( flWearDefault );
+			if ( flWear >= 0.0f )
+				nWear = EconWear_ToIntCategory( flWear );
+		}
+	}
+
+	args.GetReturnValue().Set( v8::Int32::New( pIsolate, nWear ) );
 }
 
 void CUiComponent_Inventory::GetItemCertificateInfo( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1584,10 +1672,12 @@ void CUiComponent_Inventory::GetSubCategories( const v8::FunctionCallbackInfo< v
 	v8::HandleScope handleScope( pIsolate );
 
 	CUtlString szResult;
+	const char *szCategoryName = "";
 	CPlayerInventory::CClientInventoryViewTier *pRoot = CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView();
 	if ( pRoot && args.Length() >= 1 && args[ 0 ]->IsString() )
 	{
 		v8::String::Utf8Value szCategory( args[ 0 ] );
+		szCategoryName = ( *szCategory && **szCategory ) ? *szCategory : "";
 		CPlayerInventory::CClientInventoryViewTier *pCategory = ( *szCategory && **szCategory ) ? pRoot->Find( *szCategory ) : NULL;
 		if ( pCategory )
 		{
@@ -1598,6 +1688,10 @@ void CUiComponent_Inventory::GetSubCategories( const v8::FunctionCallbackInfo< v
 			}
 		}
 	}
+
+	// [CSGO2019][TEMP DIAG] Which sub category tags the inventory UI is offered (empty 手套 /
+	// 音乐盒 tabs).
+	Msg( "[inv subcat] category '%s' -> '%s'\n", szCategoryName, szResult.Get() ? szResult.Get() : "" );
 
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult.Get() ? szResult.Get() : "" ) );
 }
@@ -1644,10 +1738,90 @@ void CUiComponent_Inventory::BuildItemTagsObject( const v8::FunctionCallbackInfo
 	args.GetReturnValue().Set( v8::Object::New( args.GetIsolate() ) );
 }
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] KeyValues -> JSON helpers for BuildItemSchemaDefJSON(). Values are emitted as JSON
+// strings (the UI only ever reads them as strings / checks hasOwnProperty), nested blocks become
+// objects and repeated keys keep the last value (JSON has no duplicate keys).
+//-----------------------------------------------------------------------------
+static void Helper_AppendJSONString( CUtlString &out, const char *szText )
+{
+	out += "\"";
+
+	for ( const char *p = szText ? szText : ""; *p; ++p )
+	{
+		const unsigned char c = ( unsigned char )*p;
+		switch ( c )
+		{
+		case '\"': out += "\\\""; break;
+		case '\\': out += "\\\\"; break;
+		case '\n': out += "\\n"; break;
+		case '\r': out += "\\r"; break;
+		case '\t': out += "\\t"; break;
+		default:
+			if ( c < 0x20 )
+			{
+				char szEscape[ 16 ];
+				V_snprintf( szEscape, sizeof( szEscape ), "\\u%04x", c );
+				out += szEscape;
+			}
+			else
+			{
+				const char ch = ( char )c;
+				out.Append( &ch, 1 );
+			}
+			break;
+		}
+	}
+
+	out += "\"";
+}
+
+static void Helper_KeyValuesToJSON( KeyValues *pKV, CUtlString &out )
+{
+	out += "{";
+
+	if ( pKV )
+	{
+		bool bFirst = true;
+		for ( KeyValues *pSub = pKV->GetFirstSubKey(); pSub; pSub = pSub->GetNextKey() )
+		{
+			if ( !bFirst )
+				out += ",";
+			bFirst = false;
+
+			Helper_AppendJSONString( out, pSub->GetName() );
+			out += ":";
+
+			if ( pSub->GetFirstSubKey() )
+				Helper_KeyValuesToJSON( pSub, out );
+			else
+				Helper_AppendJSONString( out, pSub->GetString() );
+		}
+	}
+
+	out += "}";
+}
+
 void CUiComponent_Inventory::BuildItemSchemaDefJSON( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Object::New( args.GetIsolate() ) );
+	// [CSGO2019] Restored from the official client: the UI does
+	//     var itemSchemaDef = JSON.parse( InventoryAPI.BuildItemSchemaDefJSON( id ) );
+	// and reads "name" / "model_player" / attributes[ "pedestal display model" ] out of it (see
+	// iteminfo.js _GetModelPath). The placeholder returned a JS *object*, so JSON.parse threw
+	// "Unexpected token o" and every script that touched a loadout slot stopped right there - that
+	// is what left the inventory lists empty (手套 / 近战武器 / 音乐盒 tabs).
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::HandleScope handleScope( pIsolate );
+
+	CUtlString szJSON;
+	if ( const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) ) )
+	{
+		Helper_KeyValuesToJSON( pDef->GetRawDefinition(), szJSON );
+	}
+	if ( !szJSON.Length() )
+		szJSON = "{}";
+
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szJSON.Get() ) );
 }
 
 void CUiComponent_Inventory::PrecacheCustomMaterials( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1729,6 +1903,8 @@ namespace
 
 CInventoryFilters::CInventoryFilters( const char *szFilterString )
 {
+	m_nTeamFilter = 0;
+
 	if ( !szFilterString || !*szFilterString )
 		return;
 
@@ -1745,11 +1921,16 @@ CInventoryFilters::CInventoryFilters( const char *szFilterString )
 		if ( strchr( szToken, ':' ) )
 			continue;
 
-		// Team tokens are accepted but not enforced yet: the base items of one slot can belong
-		// to either team (AK-47 / M4A4 in "rifle1"), and the loadout wheel is what tells the
-		// player which one is equipped for the current team.
+		// [CSGO2019] Restored from the official parser (client_panorama.dll sub_10527160): "t"
+		// stores team 2, "ct" stores team 3, and the verdict below enforces it.
 		if ( Helper_IsLoadoutTeamToken( szToken ) )
+		{
+			if ( !V_stricmp( szToken, "ct" ) || !V_stricmp( szToken, "counter-terrorists" ) )
+				m_nTeamFilter = TEAM_CT;
+			else if ( !V_stricmp( szToken, "t" ) || !V_stricmp( szToken, "terrorists" ) )
+				m_nTeamFilter = TEAM_TERRORIST;
 			continue;
+		}
 
 		m_vecSlotFilters.AddToTail( vecTokens[ i ] );
 	}
@@ -1759,6 +1940,18 @@ CInventoryFilters::CInventoryFilters( const char *szFilterString )
 
 bool CInventoryFilters::BShouldFilterItem( const CEconItemView *pItem ) const
 {
+	// [CSGO2019] Restored from the official client (sub_105274D0): the team the filter string
+	// asked for is compared against the definition's GetUsedByTeam(). A definition that belongs
+	// to exactly one team is hidden in the other team's lists; team-agnostic items
+	// (GetUsedByTeam() == 0, e.g. music kits, graffiti) stay visible.
+	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+	if ( m_nTeamFilter > 0 && pDef )
+	{
+		const int nItemTeam = pDef->GetUsedByTeam();
+		if ( nItemTeam > 0 && nItemTeam != m_nTeamFilter )
+			return true;
+	}
+
 	// Nothing we understand was asked for -> keep every item visible.
 	if ( m_vecSlotFilters.Count() == 0 )
 		return false;

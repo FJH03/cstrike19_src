@@ -54,6 +54,10 @@ public:
 
 private:
 	CUtlVector< CUtlString > m_vecSlotFilters;
+	// [CSGO2019] Restored from the official client: the filter object stores the requested team
+	// ("ct" -> TEAM_CT, "t" -> TEAM_TERRORIST; see sub_10527160) and BShouldFilterItem compares
+	// it against the definition's GetUsedByTeam() (sub_105274D0).
+	int m_nTeamFilter;
 };
 
 class CUiComponent_Inventory : public CUiComponentGlobalInstanceHelper< CUiComponent_Inventory >

@@ -290,6 +290,11 @@ public:
 
 		static void InitClientInventoryView( void );
 
+		// [CSGO2019] Rebuild the view from scratch. The UI calls this every time the inventory /
+		// loadout page (re)opens - the previous build only ran once per session, so the lists
+		// went stale / empty after entering a game.
+		static void ReloadClientInventoryView( void );
+
 		void SaveToFile( bool bJustStructureNoItems, const char * szFilename );
 
 

@@ -1,8 +1,9 @@
 # 阉割点盘点 — `Removed for partner depot`
 
-> 全库扫描（2026-10-03）：共 **144 处**标记。
+> 全库扫描（2026-10-03，晚）：共 **134 处**标记。
 > 状态：✅ 已恢复 / ⏳ 未搞（可修或待评估）/ 🚫 不计划（无后端、有替代、与本项目用途无关）。
-> 另有 3 处已修复、标记已被移除的功能（聊天发送、聊天显示转发、打尸体 `USE_VIOLENT_RAGDOLLS`），见 `PROGRESS.md`。
+> 另有 3 处修复后标记已移除：聊天发送、聊天显示转发、视图模型手臂查找 `FindArmModelForLoadoutPosition`。
+> 当天进度：本地库存 / 皮肤系统上线（commit `58aa934`）——皮肤渲染、物品名与图标、按装备发枪（含刀）已打通；手套预览闪退已修。
 
 ## ✅ 已恢复
 
@@ -14,6 +15,9 @@
 | 消音器开关 | `weapon_csbase.h` `HasDetachableSilencer` | 改为读武器数据 |
 | killfeed 武器图标 | `cs_gamerules.cpp` 死亡事件 | 按 item 定义名而非实体类 |
 | 按装备发枪 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` | 找到玩家实际装备的物品 |
+| 刀按装备发放 / 显示 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` / `GiveNamedItem` / `csgo2019_loadout_set` | melee 槽匹配任意刀；换刀走 `DestroyWeapon` 释放槽位；faux def+paint itemID（否则 `Weapon_CanUse` 拒绝捡取） |
+| 武器 / 刀皮肤渲染 | `c_basecombatweapon.cpp` `OnDataChanged` + `econ_item_inventory.cpp` | 替代路径：本地库存 def+paint → `m_nLocalPaintKit` 网络字段 → 客户端生成材质；官方 `UpdateCustomMaterial` 未用（仍空桩） |
+| 物品本地显示 | `econ_item_view.cpp` | `GetItemName` / `SetGrayedOutReason` / `MarkDescriptionDirty` 还原；`EnsureDescriptionIsBuilt` 依赖的 `CEconItemDescription` 整类缺失，保留空实现（不影响显示） |
 | 喷漆签名校验 | `playerdecals_signature.h` `BValidateClientPlayerDecalSignature` | 验证被跳过（直接放行），功能不受影响 |
 | 观战按键 | `clientmode_shared.cpp` `HandleSpectatorKeyInput` | 按官方 DLL 还原（数字键选人、左右键切目标、TAB 记分板、空格切模式、F2/F4） |
 | 观察者统计面板 | `csgo_hudspecplayer.cpp` `UpdatePlayerStats` | 还原 K/A/D、KDR、ADR、HSP、3k/4k/5k 标签 |
@@ -43,16 +47,17 @@
 | SF 面板 / 设置 | `options_scaleform.cpp`（×2）、`sfhud_teamcounter.cpp`、`sfhud_rosettaselector.cpp`、`sfhudfreezepanel.cpp`（×2）、`html_base_scaleform.cpp`、`createmainmenuscreen_scaleform.cpp`（×2） |
 | SF 暂停菜单 | `cstrike15basepanel.cpp`：`DismissPauseMenu`、`RestorePauseMenu`、`ShowScaleformPauseMenu`、`IsScaleformPauseMenuActive`、`IsScaleformPauseMenuVisible` |
 
-## 🚫 不计划 — 依赖 GC 物品的外观（无物品来源）
+## ⏳ / 🚫 物品外观（皮肤与刀已由本地库存覆盖）
 
-| 功能 | 位置 |
-|---|---|
-| 武器皮肤材质 | `weapon_csbase.cpp`：`UpdateCustomMaterial`、`CheckCustomMaterial` |
-| 挂件 / 布娃娃饰件 | `c_cs_player.cpp`：`AttachWearableGibsFromPlayer`、`DestroyAttachedWearableGibs`、`SetRagdollClientSideAddon`、`CreateAddonModel`；`cs_player.cpp`：`GiveWearableFromSlot`、`ValidateWearables` |
-| 视图模型手臂 / 贴纸 | `c_baseviewmodel.cpp`：`FindArmModelForLoadoutPosition`、`AddViewmodelStickers` |
-| StatTrak / 武器标签 | `proxyplayer.cpp`：`CStatTrakDigitProxy`、`CWeaponLabelTextProxy` |
-| 音乐盒 | `csgo_hudwinpanel.cpp`：`ShowMusicKit` |
-| 玩家喷漆 | `c_cs_player.cpp`：`AddDecal` |
+| 功能 | 位置 | 状态 |
+|---|---|---|
+| 官方皮肤材质接口 | `weapon_csbase.cpp`：`UpdateCustomMaterial`、`CheckCustomMaterial` | 🚫 仍空桩；渲染走替代路径（见上方"武器 / 刀皮肤渲染"） |
+| 视图模型手臂查找 | `c_baseviewmodel.cpp`：`FindArmModelForLoadoutPosition` | ✅ 已按官方还原（2026-10-03） |
+| 手套（econ glove）显示 | `c_baseviewmodel.cpp`、`cs_player.cpp`：`GiveWearableFromSlot`、`ValidateWearables` | ⏳ 待做：源码缺 `CEconWearable` 整类，计划用 `CBaseAttributableItem` 挂 `wearable_item` 补实体后走官方流程 |
+| 挂件 / 布娃娃饰件 | `c_cs_player.cpp`：`AttachWearableGibsFromPlayer`、`DestroyAttachedWearableGibs`、`SetRagdollClientSideAddon`、`CreateAddonModel` | 🚫 同样依赖 wearable 实体；无物品来源 |
+| 贴纸 / StatTrak / 武器标签 | `c_baseviewmodel.cpp`：`AddViewmodelStickers`；`proxyplayer.cpp`：`CStatTrakDigitProxy`、`CWeaponLabelTextProxy` | 🚫 本地库存无贴纸 / StatTrak 数据 |
+| 音乐盒 | `csgo_hudwinpanel.cpp`：`ShowMusicKit` | ⏳ 本地库存已有音乐盒数据，游戏内播放链路未接 |
+| 玩家喷漆 | `c_cs_player.cpp`：`AddDecal` | 🚫 未做 |
 
 ## ⏳ 未搞（可修 / 待评估）
 
@@ -66,7 +71,6 @@
 | Bot 武器偏好 | `bot_profile.cpp`：`GetWeaponPreferenceType` | |
 | 底层面板刷新 | `counterstrikeviewport.cpp`：`UpdateAllPanels`；`cstrike15basepanel.cpp`：`RunFrame` | |
 | 聊天状态查询 | `cdll_client_int.cpp`：`IsChatRaised`、`OnCommandDuringPlayback` | 聊天本体已修，这两个是外围查询 |
-| 物品本地显示 | `econ_item_view.cpp`：描述缓存与物品名 | 已处理（2026-10-03）：`GetItemName` / `SetGrayedOutReason` / `MarkDescriptionDirty` 已还原；`EnsureDescriptionIsBuilt` 依赖的 `CEconItemDescription` 具体类在泄露源码中整份缺失，未重建（保留空实现 + 注释） |
 | 背景音乐 | `gameui_interface.cpp`：`UpdateBackgroundMusic` | 现状音乐正常 |
 | 生存模式购买菜单 | `csgo_survival_buymenu.cpp`：`CreateBuyMenuItems` | 该模式未启用 |
 

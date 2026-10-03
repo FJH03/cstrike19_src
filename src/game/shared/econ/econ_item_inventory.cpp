@@ -1266,6 +1266,27 @@ static void Helper_BuildInventoryTierFromKV( KeyValues *pKV, CPlayerInventory::C
 }
 
 //-----------------------------------------------------------------------------
+// [CSGO2019] Most items name their inventory slot in "item_slot". A few (the "hands" prefab, i.e.
+// the default gloves) only carry "item_sub_position", which is the same loadout slot - without
+// this fallback those items get dropped on the floor and their category (手套) comes up empty.
+//-----------------------------------------------------------------------------
+static const char *Helper_GetItemSlotName( KeyValues *pKV )
+{
+	if ( !pKV )
+		return NULL;
+
+	const char *szSlot = pKV->GetString( "item_slot", NULL );
+	if ( szSlot && *szSlot )
+		return szSlot;
+
+	szSlot = pKV->GetString( "item_sub_position", NULL );
+	if ( szSlot && *szSlot && V_stricmp( szSlot, "none" ) )
+		return szSlot;
+
+	return NULL;
+}
+
+//-----------------------------------------------------------------------------
 // Expand the shipped file's "<GroupEquipmentSlot>" placeholder tier into one child per item
 // slot (the official client does the same at load time - it is how "rifle", "secondary", ...
 // come to exist even though the data file only spells the placeholder out).
@@ -1298,8 +1319,8 @@ static void Helper_ExpandGroupEquipmentSlotTiers( CPlayerInventory::CClientInven
 				if ( !pKV || ( !pKV->GetBool( "default_slot_item" ) && !pKV->GetBool( "baseitem" ) ) || pKV->GetBool( "hidden" ) )
 					continue;
 
-				const char *szSlot = pKV->GetString( "item_slot", NULL );
-				if ( !szSlot || !*szSlot )
+				const char *szSlot = Helper_GetItemSlotName( pKV );
+				if ( !szSlot )
 					continue;
 
 				bool bKnown = false;
@@ -1400,6 +1421,8 @@ static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInv
 
 		const char *szSlot = pKV->GetString( "item_slot", NULL );
 		if ( !szSlot || !*szSlot )
+			szSlot = Helper_GetItemSlotName( pKV );
+		if ( !szSlot )
 			continue;
 
 		// Reference item views live for the lifetime of the inventory manager.
@@ -1415,6 +1438,10 @@ static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInv
 		// Display group (medals, music kits); the data file lists "musickit" in both groups.
 		if ( !V_stricmp( szSlot, "flair0" ) || !V_stricmp( szSlot, "musickit" ) )
 		{
+			// [CSGO2019] "musickit" is a child of both groups in the shipped data file, and the
+			// 音乐盒 tab of the 武器装备 page lists inv_group_equipment/musickit - attach to both
+			// or that tab stays empty.
+			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", szSlot, pItemView );
 			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", szSlot, pItemView );
 			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "any", pItemView );
 		}
@@ -1507,6 +1534,104 @@ static void Helper_CollectSkinData( KeyValues *pKV,
 	}
 }
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] Knife (and a few weapon) finishes are NOT listed anywhere in items_game - the crate
+// / collection keys only cover weapon skins and music kits, knives come from the GC. The CDN icon
+// table does spell every def+kit combination out though:
+//     "alternate_icons2" -> "weapon_icons" -> "<id>" -> "icon_path"
+//     "econ/default_generated/weapon_knife_karambit_am_doppler_phase1_light"
+// so walk it and attach a def+paint reference item for every combination we can resolve.
+//-----------------------------------------------------------------------------
+static void Helper_AttachIconTableItemsToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot,
+														KeyValues *pKV, CEconItemSchema *pSchema,
+														CUtlVector< CUtlString > &vecKitNames, CUtlVector< int > &vecKitIDs,
+														int &nAttached )
+{
+	if ( !pRoot || !pKV || !pSchema )
+		return;
+
+	KeyValues *pIcons = pKV->FindKey( "alternate_icons2/weapon_icons" );
+	if ( !pIcons )
+	{
+		Msg( "[CSGO2019] icon table: alternate_icons2/weapon_icons not found\n" );
+		return;
+	}
+
+	static const char *szWearSuffixes[] = { "_light", "_medium", "_heavy" };
+
+	// Collect every "<def>_<kit>" combination the icon table knows about (its file names strip the
+	// wear suffix), then intersect that with the schema's paintable definitions - no name lookup
+	// needed (GetItemDefinitionByName is unreliable while the schema is still initialising).
+	CUtlDict< int, int > dictIconCombos;
+
+	FOR_EACH_TRUE_SUBKEY( pIcons, pEntry )
+	{
+		const char *szPath = pEntry->GetString( "icon_path", NULL );
+		if ( !szPath || !*szPath )
+			continue;
+
+		const char *szBase = strrchr( szPath, '/' );
+		szBase = szBase ? szBase + 1 : szPath;
+
+		char szName[ 256 ];
+		V_strncpy( szName, szBase, sizeof( szName ) );
+
+		for ( int iWear = 0; iWear < V_ARRAYSIZE( szWearSuffixes ); ++iWear )
+		{
+			const int nLen = V_strlen( szName );
+			const int nSuffixLen = V_strlen( szWearSuffixes[ iWear ] );
+			if ( nLen > nSuffixLen && !V_stricmp( szName + nLen - nSuffixLen, szWearSuffixes[ iWear ] ) )
+			{
+				szName[ nLen - nSuffixLen ] = 0;
+				break;
+			}
+		}
+
+		if ( szName[ 0 ] && dictIconCombos.Find( szName ) == dictIconCombos.InvalidIndex() )
+			dictIconCombos.Insert( szName, 1 );
+	}
+
+	int nCombos = 0;
+
+	const CEconItemSchema::ItemDefinitionMap_t &mapDefs = pSchema->GetItemDefinitionMap();
+	FOR_EACH_MAP_FAST( mapDefs, iDef )
+	{
+		const GameItemDefinition_t *pGameDef = dynamic_cast< const GameItemDefinition_t * >( mapDefs[ iDef ] );
+		if ( !pGameDef || pGameDef->GetDefinitionIndex() == 0 || !pGameDef->GetPaintData() || pGameDef->GetPaintData()->Count() == 0 )
+			continue;
+
+		const char *szDefName = pGameDef->GetDefinitionName();
+		if ( !szDefName || !*szDefName )
+			continue;
+
+		FOR_EACH_VEC( vecKitNames, k )
+		{
+			char szCombo[ 320 ];
+			V_snprintf( szCombo, sizeof( szCombo ), "%s_%s", szDefName, vecKitNames[ k ].String() );
+			if ( dictIconCombos.Find( szCombo ) == dictIconCombos.InvalidIndex() )
+				continue;
+
+			const CEconItemView *pItemView = InventoryManager()->GetReferenceEconItem( pGameDef->GetDefinitionIndex(), vecKitIDs[ k ] );
+			if ( !pItemView )
+				continue;
+
+			// Same placement as the crate driven skins.
+			const char *szSlot = Helper_GetItemSlotName( pGameDef->GetRawDefinition() );
+			if ( szSlot )
+			{
+				Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", szSlot, pItemView );
+				Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItemView );
+			}
+
+			Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItemView );
+			++nAttached;
+			++nCombos;
+		}
+	}
+
+	Msg( "[CSGO2019] icon table: %d combinations, %d matched paintable defs\n", dictIconCombos.Count(), nCombos );
+}
+
 static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot )
 {
 	if ( !pRoot || s_bPaintItemsAttached )
@@ -1527,7 +1652,6 @@ static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClient
 	CUtlVector< int > vecKitIDs, vecMusicIDs;
 	CUtlDict< int, int > dictPairsSeen;
 	Helper_CollectSkinData( pKV, vecKitNames, vecKitIDs, vecMusicNames, vecMusicIDs, vecPairs, dictPairsSeen );
-	pKV->deleteThis();
 
 	static CSchemaItemDefHandle hMusicKit( "musickit" );
 
@@ -1571,6 +1695,10 @@ static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClient
 			if ( !pMusicView )
 				continue;
 
+			// Both groups list "musickit" - the 音乐盒 tab of the 武器装备 page reads the
+			// equipment group, the 展示品 page reads the display group.
+			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "musickit", pMusicView );
+			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pMusicView );
 			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "musickit", pMusicView );
 			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "any", pMusicView );
 			Helper_AttachInventoryItemToTier( pRoot, "any", "any", pMusicView );
@@ -1603,8 +1731,11 @@ static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClient
 			continue;
 
 		KeyValues *pDefKV = pDef->GetRawDefinition();
-		const char *szSlot = pDefKV ? pDefKV->GetString( "item_slot", NULL ) : NULL;
-		if ( szSlot && *szSlot )
+		// [CSGO2019] Same slot fallback as the stock items above: knives and gloves only carry
+		// "item_sub_position" (which is the loadout slot too), so without this their skins never
+		// reach the weapon's tier (the melee tab showed just the three plain knives).
+		const char *szSlot = Helper_GetItemSlotName( pDefKV );
+		if ( szSlot )
 		{
 			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", szSlot, pItemView );
 			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItemView );
@@ -1613,6 +1744,11 @@ static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClient
 		Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItemView );
 		++nAttached;
 	}
+
+	// Knife finishes (and anything else the crate keys do not mention) come from the CDN icon table.
+	Helper_AttachIconTableItemsToInventoryView( pRoot, pKV, pSchema, vecKitNames, vecKitIDs, nAttached );
+
+	pKV->deleteThis();
 
 	if ( nAttached > 0 )
 	{
@@ -1624,7 +1760,35 @@ static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClient
 void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
 {
 	if ( !m_pClientInventoryView )
+	{
 		m_pClientInventoryView = new CClientInventoryViewTier();
+	}
+	else
+	{
+		// [CSGO2019] Rebuild path: drop the tiers from the previous build. The item views are
+		// owned by the inventory manager's reference item cache, not by the tree, so only the
+		// nodes are freed here.
+		CUtlVector< CPlayerInventory::CClientInventoryViewTier * > stack;
+		stack.AddToTail( m_pClientInventoryView );
+		while ( stack.Count() )
+		{
+			CPlayerInventory::CClientInventoryViewTier *pTier = stack[ stack.Count() - 1 ];
+			stack.Remove( stack.Count() - 1 );
+
+			FOR_EACH_VEC( pTier->m_vecChildren, i )
+				stack.AddToTail( pTier->m_vecChildren[ i ] );
+
+			pTier->m_vecChildren.RemoveAll();
+			pTier->m_Items.RemoveAll();
+
+			if ( pTier != m_pClientInventoryView )
+				delete pTier;
+		}
+	}
+
+	// The attach helpers latch these flags once they succeed; a rebuild must re-attach.
+	s_bLocalItemsAttached = false;
+	s_bPaintItemsAttached = false;
 
 	m_pClientInventoryView->m_strName = "inventory_structure";
 	m_pClientInventoryView->m_strLocalizationToken = "inventory_structure";
@@ -1650,6 +1814,17 @@ void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
 
 	Helper_AttachLocalItemsToInventoryView( m_pClientInventoryView );
 	Helper_AttachPaintKitItemsToInventoryView( m_pClientInventoryView );
+}
+
+//-----------------------------------------------------------------------------
+// [CSGO2019] Public rebuild entry point - the UI calls this whenever the inventory / loadout
+// page opens so the lists always reflect the current state (see header).
+//-----------------------------------------------------------------------------
+void CPlayerInventory::CClientInventoryViewTier::ReloadClientInventoryView( void )
+{
+	const double flStart = Plat_FloatTime();
+	InitClientInventoryView();
+	Msg( "[CSGO2019] inventory view reloaded (%.1f ms)\n", ( Plat_FloatTime() - flStart ) * 1000.0 );
 }
 
 CPlayerInventory::CClientInventoryViewTier * CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView( void )
@@ -2518,6 +2693,10 @@ void CPlayerInventory::SetDefaultEquippedItemBySlot( int iClass, int iSlot, item
 			continue;
 
 		pItemView->Init( iDefIndex, AE_UNIQUE, AE_USE_SCRIPT_VALUE, true );
+		// [CSGO2019] Carve a combined def+paint id into the view. Weapon code checks the item id
+		// (e.g. CCSPlayer::Weapon_CanUse rejects knives without one), and an id of 0 also makes the
+		// item look "not really owned" to several other systems.
+		pItemView->SetItemID( CombinedItemIdMakeFromDefIndexAndPaint( ( uint16 )iDefIndex, ( uint16 )iPaintKitIndex ) );
 		if ( iPaintKitIndex != 0 )
 			pItemView->SetOrAddAttributeValueByName( "set item texture prefab", ( float )iPaintKitIndex );
 		return;
@@ -2525,6 +2704,7 @@ void CPlayerInventory::SetDefaultEquippedItemBySlot( int iClass, int iSlot, item
 
 	CEconItemView *pNewItem = new CEconItemView;
 	pNewItem->Init( iDefIndex, AE_UNIQUE, AE_USE_SCRIPT_VALUE, true );
+	pNewItem->SetItemID( CombinedItemIdMakeFromDefIndexAndPaint( ( uint16 )iDefIndex, ( uint16 )iPaintKitIndex ) );
 	if ( iPaintKitIndex != 0 )
 		pNewItem->SetOrAddAttributeValueByName( "set item texture prefab", ( float )iPaintKitIndex );
 

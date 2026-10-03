@@ -124,14 +124,23 @@ bool CItemImagePanel::BSetFromEconItem( const CEconItemView* pItem )
 															 ( uint16 )pItem->GetCustomPaintKitIndex() );
 	}
 	//Assert( m_ullItemID != 0 );
-	if ( pItem->HasGeneratedInventoryImage() )
+	// [CSGO2019] The depot only ships a handful of static icons (the rest live on the item CDN),
+	// so render the item locally when its icon file is missing. Without this the panel shows the
+	// engine's ERROR texture - that is what used to happen on the knife wheel.
+	CFmtStr strStaticImageFile( "resource/flash/%s.png", pItem->GetInventoryImage() );
+	const bool bHasStaticImage = g_pFullFileSystem->FileExists( strStaticImageFile.Get() )
+		|| g_pFullFileSystem->FileExists( strStaticImageFile.Get(), "GAME" );
+
+	if ( pItem->HasGeneratedInventoryImage() || !bHasStaticImage )
 	{
 		CEconItemView *pNonConstHack = const_cast< CEconItemView* > ( pItem );
 		const char* szCachedImage = pNonConstHack->GenerateCachedInventoryImageName();
 		if ( g_pFullFileSystem->FileExists( szCachedImage ) )
 		{
 			m_strImageFallback.Set( strDefaultImage.Get() );
-			SetImage( CFmtStr( "file://{images_econ}/../../%s", szCachedImage ).Get() );
+			CFmtStr strCachedURL( "file://{images_econ}/../../%s", szCachedImage );
+			Msg( "[item image] set cached '%s' (itemid %llu)\n", strCachedURL.Get(), GetItemID() );
+			SetImage( strCachedURL.Get() );
 		}
 		else
 		{
@@ -224,6 +233,13 @@ bool CItemImagePanel::OnImageLoaded( const panorama::CPanelPtr< panorama::IUIPan
 
 bool CItemImagePanel::OnImageFailedLoad( const panorama::CPanelPtr< panorama::IUIPanel > &pPanel, panorama::IImageSource *pImage )
 {
+	// [CSGO2019] Diagnostics: which image failed (the panel otherwise just silently falls back to
+	// the item's static icon, or to the ERROR texture when there is none).
+	if ( pImage == GetImage() )
+	{
+		Msg( "[item image] load failed for itemid %llu, fallback '%s'\n", GetItemID(), m_strImageFallback.Get() );
+	}
+
 	if ( ( pImage == GetImage() ) && !m_strImageFallback.IsEmpty() )
 	{
 		// Loading fallback image (asynchronously)

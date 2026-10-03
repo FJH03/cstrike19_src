@@ -24,9 +24,15 @@ REGISTER_PANEL2D_FACTORY( CCSGO_Loadout, CSGOLoadout )
 
 using namespace panorama;
 
+CCSGO_Loadout *CCSGO_Loadout::s_pLoadout = NULL;
+
 CCSGO_Loadout::CCSGO_Loadout( CPanel2D *pParent, const char *pchID )
 	: CPanel2D( pParent, pchID )
 {
+	// [CSGO2019] The item list reads the live team selection through this (see
+	// GetSelectedTeamFromUI) - the depot build only forwards the team on some UI paths.
+	s_pLoadout = this;
+
 	SetInputNamespace( "loadout" );
 
 	SetAcceptsInput( true );
@@ -49,6 +55,42 @@ CCSGO_Loadout::CCSGO_Loadout( CPanel2D *pParent, const char *pchID )
 	RegisterForUnhandledEvent( PanoramaComponent_Inventory_PlayerEquipSlotChanged(), this, &CCSGO_Loadout::EventOnLoadoutChanged );
 	RegisterForUnhandledEvent( ShowLoadout(), this, &CCSGO_Loadout::EventShowLoadout );
 	RegisterEventHandler( Loadout_FilterForPosition(), this, &CCSGO_Loadout::EventFilterForPosition );
+	RegisterEventHandler( Activated(), this, &CCSGO_Loadout::EventTeamActivated );
+}
+
+CCSGO_Loadout::~CCSGO_Loadout()
+{
+	if ( s_pLoadout == this )
+		s_pLoadout = NULL;
+}
+
+//-----------------------------------------------------------------------------
+// [CSGO2019] The team currently selected in the LoadoutTeamCt / LoadoutTeamT radio buttons.
+// loadout.js reads the same "checked" state in _GetSelectededTeam(), but for the single-slot
+// pages (melee, gloves, ...) it never forwards the team to C++ - it only sends a team-less
+// filter string ("melee") with SetInventoryFilter. The item list therefore reads the selection
+// straight from the UI when it refreshes.
+//-----------------------------------------------------------------------------
+int CCSGO_Loadout::GetSelectedTeamFromUI( void )
+{
+	static CPanoramaSymbol k_symDataTeam( "data-team" );
+
+	CPanel2D *pTeamSelector = FindChildInLayoutFile( "LoadoutSelectTeam" );
+	if ( !pTeamSelector )
+		return 0;
+
+	for ( int i = 0; i < pTeamSelector->GetChildCount(); ++i )
+	{
+		CPanel2D *pChild = pTeamSelector->GetChild( i );
+		if ( !pChild || !pChild->IsSelected() )
+			continue;
+
+		const int nTeam = pChild->GetAttribute( k_symDataTeam, 0 );
+		if ( nTeam == TEAM_CT || nTeam == TEAM_TERRORIST )
+			return nTeam;
+	}
+
+	return 0;
 }
 
 bool GetLoadoutPositionRangeForSlot( const char* szSlot, loadout_positions_t& nOutStart, loadout_positions_t& nOutEnd )
@@ -149,10 +191,42 @@ bool CCSGO_Loadout::EventFilterForPosition( int nTeam, int nPosition )
 	return true;
 }
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] The two team radio buttons (LoadoutTeamCt / LoadoutTeamT) only notify the JS side
+// (loadout.js reads their checked state). On the single-slot pages that selection never reaches
+// C++, so the item list keeps the filter it was last given. Rebuild it here once the radio is
+// active: GetSelectedTeamFromUI() now sees the new team, so the list can drop the other team's
+// default knife (or glove) right away.
+//-----------------------------------------------------------------------------
+bool CCSGO_Loadout::EventTeamActivated( const CPanelPtr< IUIPanel > &pPanel, EPanelEventSource_t eSource )
+{
+	CPanel2D *pTeamSelector = FindChildInLayoutFile( "LoadoutSelectTeam" );
+	if ( !pTeamSelector || !pPanel.Get() )
+		return false;
+
+	for ( int i = 0; i < pTeamSelector->GetChildCount(); ++i )
+	{
+		if ( pTeamSelector->GetChild( i )->UIPanel() == pPanel.Get() )
+		{
+			if ( m_pItemList )
+				m_pItemList->ReapplyCurrentFilters();
+			break;
+		}
+	}
+
+	return false;
+}
+
 void CCSGO_Loadout::UpdatePanelsForLoadout( int nTeam, loadout_positions_t nStart, loadout_positions_t nEnd )
 {
 	static CPanoramaSymbol k_symTeam( "team" );
 	SetAttribute( k_symTeam, nTeam ); // Save off what team we're equipping to show the right weapons on refresh
+
+	// [CSGO2019] Hand the team down to the item list: its filter string comes from loadout.js
+	// without a team ("melee"), so it needs this to keep only the current team's default knife.
+	if ( m_pItemList )
+		m_pItemList->SetLoadoutTeam( nTeam );
+
 	m_pTeamLogo->SetImage( CFmtStr( "file://{images}/icons/%s.svg", nTeam == TEAM_TERRORIST ? "t_logo" : "ct_logo" ).Get() );
 
 	int nCurPos = nStart;
