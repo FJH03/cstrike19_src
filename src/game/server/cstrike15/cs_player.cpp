@@ -1412,6 +1412,12 @@ void CCSPlayer::InitialSpawn( void )
 
 	BaseClass::InitialSpawn();
 
+	// [CSGO2019] Route-A: ask for the player's locally stored loadout as early as possible - the
+	// default items given on the first spawn would otherwise be the plain schema weapons (the
+	// report would only arrive after them).
+	if ( !IsBot() && engine )
+		engine->ClientCommand( edict(), "csgo2019_loadout_report" );
+
 	// we're going to give the bots money here instead of FinishClientPutInServer()
 	// because of the bots' timing for purchasing weapons/items.
 	if ( IsBot() )
@@ -13941,19 +13947,46 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	// Stock items are addressed by their combined def+paint ("faux") id; real inventory items
 	// would need the GC, which this build does not have.
 	item_definition_index_t nDefIndex = 0;
+	int nPaintKit = 0;
 	if ( CombinedItemIdIsDefIndexAndPaint( unItemID ) )
 	{
 		nDefIndex = CombinedItemIdGetDefIndex( unItemID );
+		nPaintKit = CombinedItemIdGetPaint( unItemID );
 	}
 	else if ( const CEconItemView *pItem = pInventory->GetInventoryItemByItemID( unItemID ) )
 	{
 		if ( pItem->GetItemDefinition() )
 			nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
+		nPaintKit = pItem->GetCustomPaintKitIndex();
 	}
 
-	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
+	// [CSGO2019] Keep the skin as well: the weapon handed out in game is generated from this
+	// view (FindMatchingWeaponsForTeamLoadout -> GiveNamedItem), so the paint kit has to travel
+	// with the definition or the player gets a plain weapon.
+	pInventory->SetDefaultEquippedItemBySlot( nTeam, nSlot, nDefIndex, nPaintKit );
 
-	Msg( "[loadout sync] player %d: team %s slot %s -> def %u (default equipped definition updated)\n", pPlayer->entindex(), szTeam, szSlotName, nDefIndex );
+	// [CSGO2019] Weapons handed out before this report arrived (the default items are given in the
+	// same tick as the report request) still have no skin. Update the Route-A paint field of every
+	// weapon that matches this slot's definition - that field is what all clients render from.
+	if ( pPlayer->IsAlive() && nDefIndex != 0 )
+	{
+		for ( int iGear = 0; iGear < GEAR_SLOT_COUNT; ++iGear )
+		{
+			CBaseCombatWeapon *pWeapon = pPlayer->Weapon_GetSlot( ( gear_slot_t )iGear );
+			if ( !pWeapon )
+				continue;
+
+			CEconItemView *pWeaponItem = pWeapon->GetEconItemView();
+			const GameItemDefinition_t *pWeaponDef = pWeaponItem ? pWeaponItem->GetStaticData() : NULL;
+			if ( pWeaponDef && pWeaponDef->GetDefinitionIndex() == nDefIndex )
+			{
+				pWeapon->m_nLocalPaintKit = nPaintKit;
+				pWeapon->NetworkStateChanged();
+			}
+		}
+	}
+
+	Msg( "[loadout sync] player %d: team %s slot %s -> def %u paint %d (default equipped item updated)\n", pPlayer->entindex(), szTeam, szSlotName, nDefIndex, nPaintKit );
 }
 
 

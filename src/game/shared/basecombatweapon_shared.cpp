@@ -560,6 +560,8 @@ CBaseCombatWeapon::CBaseCombatWeapon()
 
 	// Defaults to zero
 	m_nViewModelIndex	= 0;
+	// [CSGO2019] No Route-A skin until the weapon is spawned from an item view that carries one.
+	m_nLocalPaintKit	= 0;
 
 	m_bFlipViewModel	= false;
 
@@ -705,6 +707,17 @@ void CBaseCombatWeapon::Spawn( void )
 		// hooks attributes off the item definition (weapon scripts/models/ammo).
 		m_AttributeManager.InitializeAttributes( this );
 		m_AttributeManager.SetProviderType( PROVIDER_WEAPON );
+
+#if !defined( CLIENT_DLL )
+		// [CSGO2019] Route-A skins: remember the paint kit of the item view this weapon was spawned
+		// from so the client can rebuild the skin (the attribute list itself is not networked in
+		// this build - see econ_item_view.cpp / CBaseCombatWeapon::m_nLocalPaintKit).
+		m_nLocalPaintKit = pEconItemView->GetCustomPaintKitIndex();
+		if ( m_nLocalPaintKit != 0 )
+		{
+			Msg( "[weapon skin] server %s: local paint %d\n", GetClassname(), m_nLocalPaintKit );
+		}
+#endif
 
 		// During spawn on the client we haven't received any network fields yet.
 		// In that case, we don't know what weapon we are yet, and we have no data
@@ -3378,6 +3391,9 @@ BEGIN_NETWORK_TABLE(CBaseCombatWeapon, DT_BaseCombatWeapon)
 	// [CSGO2019] Network the weapon's econ item view (definition index / attributes) so the
 	// client can look up the same weapon data and generate skins.
 	SendPropDataTable( SENDINFO_DT( m_AttributeManager ), &REFERENCE_SEND_TABLE(DT_AttributeContainer) ),
+	// [CSGO2019] Route-A skin: the equipped paint kit (the item's attribute list is not on the wire
+	// in this build, see econ_item_view.cpp).
+	SendPropInt( SENDINFO( m_nLocalPaintKit ), 16, SPROP_UNSIGNED ),
 	SendPropDataTable("LocalWeaponData", 0, &REFERENCE_SEND_TABLE(DT_LocalWeaponData), SendProxy_SendLocalWeaponDataTable ),
 	SendPropDataTable("LocalActiveWeaponData", 0, &REFERENCE_SEND_TABLE(DT_LocalActiveWeaponData), SendProxy_SendActiveLocalWeaponDataTable ),
 	SendPropModelIndex( SENDINFO(m_iViewModelIndex) ),
@@ -3394,6 +3410,8 @@ BEGIN_NETWORK_TABLE(CBaseCombatWeapon, DT_BaseCombatWeapon)
 	SendPropInt( SENDINFO( m_iNumEmptyAttacks ), 8 ),
 #else
 	RecvPropDataTable( RECVINFO_DT( m_AttributeManager ), 0, &REFERENCE_RECV_TABLE(DT_AttributeContainer) ),
+	// [CSGO2019] Route-A skin: the equipped paint kit.
+	RecvPropInt( RECVINFO( m_nLocalPaintKit ) ),
 	RecvPropDataTable("LocalWeaponData", 0, 0, &REFERENCE_RECV_TABLE(DT_LocalWeaponData)),
 	RecvPropDataTable("LocalActiveWeaponData", 0, 0, &REFERENCE_RECV_TABLE(DT_LocalActiveWeaponData)),
 	RecvPropInt( RECVINFO(m_iViewModelIndex)),

@@ -286,8 +286,121 @@ int g_nLoadoutActionBatchLastFrame = 0;
 //-----------------------------------------------------------------------------
 bool CCSInventoryManager::EquipItemInLoadout( int iTeam, int iSlot, itemid_t iItemID, bool bSwap /*= false*/ )
 {
-	if ( !steamapicontext || !steamapicontext->SteamUser() )
-		return false;
+	//-----------------------------------------------------------------------------
+	// [CSGO2019] Route-A: this build has no GC, so a def+paint ("faux") id can never be equipped
+	// through the official path - it looks the id up in the SOCache (which is empty) and only
+	// ever falls back to storing the definition, losing the skin. Handle every faux id - and
+	// everything else when Steam is missing - locally instead of failing at the door.
+	// [CSGO2019] Route-A: this build has no Steam client and no GC, so there is nothing to talk
+	// to - equip into the local inventory directly instead of failing at the door.
+	//
+	// Everything the rest of the game reads is maintained here:
+	//   * the slot's "default equipped definition" list - GetItemInLoadout() returns it, so the
+	//     inventory UI, the loadout wheel, the buy menu and the server-side item generation all
+	//     see the choice (paint kit included: see SetDefaultEquippedItemBySlot)
+	//   * the equip-changed event - it refreshes the "equipped" markers on the inventory tiles
+	//     and the loadout widget (the ids passed are the def+paint "faux" ids the tiles use)
+	//
+	// The choice is mirrored to the server by the caller (csgo2019_loadout_set), which stores it
+	// the same way on the player's server-side inventory.
+	//-----------------------------------------------------------------------------
+	const bool bIsFauxItem = CombinedItemIdIsDefIndexAndPaint( iItemID );
+	Msg( "[loadout] EquipItemInLoadout( team %d, slot %d, item %llu ) faux=%d steam=%d\n",
+		 iTeam, iSlot, ( unsigned long long )iItemID, bIsFauxItem ? 1 : 0,
+		 ( steamapicontext && steamapicontext->SteamUser() ) ? 1 : 0 );
+
+	if ( bIsFauxItem || !steamapicontext || !steamapicontext->SteamUser() )
+	{
+		Msg( "[loadout] local equip: team %d slot %d item %llu\n", iTeam, iSlot, ( unsigned long long )iItemID );
+
+		if ( !m_pLocalInventory )
+			return false;
+
+		if ( iTeam < 0 || iTeam >= LOADOUT_COUNT || iSlot < 0 || iSlot >= LOADOUT_POSITION_COUNT )
+		{
+			Msg( "[loadout]   -> bad team/slot\n" );
+			return false;
+		}
+
+		// What the slot currently resolves to, as the id the UI knows it by.
+		itemid_t unOldItemID = m_pLocalInventory->m_LoadoutItems[ iTeam ][ iSlot ];
+		if ( const CEconItemView *pOldItem = m_pLocalInventory->GetItemInLoadout( iTeam, iSlot ) )
+		{
+			if ( pOldItem->IsValid() )
+				unOldItemID = pOldItem->GetItemID() ? pOldItem->GetItemID() : pOldItem->GetFauxItemIDFromDefinitionIndex();
+		}
+
+		itemid_t unNewItemID = 0;
+
+		if ( iItemID == 0 )
+		{
+			// "Unequip": drop the override, the slot falls back to its schema default.
+			m_pLocalInventory->SetDefaultEquippedItemBySlot( iTeam, iSlot, 0, 0 );
+		}
+		else
+		{
+			// Faux (def+paint) ids resolve to the schema's reference item, real ids to the
+			// item we own - the local inventory only has the former in this build.
+			const CEconItemView *pItem = CEconItemView::FindOrCreateEconItemViewForItemID( iItemID );
+			const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+			if ( !pDef || pDef->GetDefinitionIndex() == 0 )
+			{
+				Msg( "[loadout]   -> unknown item\n" );
+				return false;
+			}
+
+			if ( !pDef->CanBeUsedByTeam( iTeam ) )
+			{
+				Msg( "[loadout]   -> %s cannot be used by team %d\n", pDef->GetDefinitionName(), iTeam );
+				return false;
+			}
+
+			const int nPaintKit = pItem->GetCustomPaintKitIndex();
+
+			// The definition has to live in this slot (the UI already filtered by team, this
+			// catches a slot/definition mismatch the way the official validation does).
+			loadout_positions_t iDefLoadoutPosition = pDef->GetDefaultLoadoutSlot();
+			if ( iSlot == LOADOUT_POSITION_SPRAY0 )
+			{
+				if ( !V_strcmp( pDef->GetRawDefinition()->GetString( "item_sub_position2" ), "spray0" ) )
+					iDefLoadoutPosition = LOADOUT_POSITION_SPRAY0;
+			}
+
+			if ( iDefLoadoutPosition > -1 && iDefLoadoutPosition != LOADOUT_POSITION_SPRAY0 && iDefLoadoutPosition != iSlot )
+			{
+				Msg( "[loadout]   -> %s belongs to slot %d, asked for %d\n", pDef->GetDefinitionName(), ( int )iDefLoadoutPosition, iSlot );
+				return false;
+			}
+
+			// Equipping the slot's own default (with no skin) means "no override".
+			const CEconItemView *pBaseItem = CSInventoryManager()->GetBaseItemForTeam( iTeam, iSlot );
+			const bool bIsSlotDefault =
+				pBaseItem && pBaseItem->IsValid() && pBaseItem->GetItemDefinition()
+				&& pBaseItem->GetItemDefinition()->GetDefinitionIndex() == pDef->GetDefinitionIndex()
+				&& pBaseItem->GetCustomPaintKitIndex() == nPaintKit;
+
+			m_pLocalInventory->SetDefaultEquippedItemBySlot( iTeam, iSlot,
+				bIsSlotDefault ? 0 : pDef->GetDefinitionIndex(),
+				bIsSlotDefault ? 0 : nPaintKit );
+
+			unNewItemID = bIsSlotDefault ? 0 : CombinedItemIdMakeFromDefIndexAndPaint( pDef->GetDefinitionIndex(), ( uint16 )nPaintKit );
+
+			Msg( "[loadout]   -> %s paint %d%s (slot %d, team %d)\n", pDef->GetDefinitionName(), nPaintKit,
+				 bIsSlotDefault ? " [= slot default, cleared]" : "", iSlot, iTeam );
+		}
+
+		// Route-A items are faux ids, so the slot itself keeps pointing at "use the base item" -
+		// the default-equipped list above is what carries the choice.
+		if ( m_pLocalInventory->m_LoadoutItems[ iTeam ][ iSlot ] != LOADOUT_SLOT_USE_BASE_ITEM )
+			m_pLocalInventory->m_LoadoutItems[ iTeam ].Set( iSlot, LOADOUT_SLOT_USE_BASE_ITEM );
+
+#if defined ( PANORAMA_ENABLE ) && defined ( CLIENT_DLL )
+		extern const char *g_szLoadoutStringsSubPositions[];
+		UI_COMPONENT_BROADCAST_EVENT( Inventory, PlayerEquipSlotChanged, iSlot, g_szLoadoutStringsSubPositions[ iSlot ], unOldItemID, unNewItemID );
+#endif
+
+		return true;
+	}
 
 	if ( econ_debug_loadout_ui.GetBool() && g_nLoadoutActionBatchLastFrame != gpGlobals->framecount )
 	{
@@ -1586,7 +1699,10 @@ const CEconItemView *CCSPlayerInventory::GetItemInLoadout( int iTeam, int iSlot 
 	const CEconItemView *pItem = FindDefaultEquippedDefinitionItemBySlot( iTeam, iSlot );
 	if ( pItem && pItem->IsValid() )
 	{
-		if ( pItem->GetItemDefinition()->GetDefinitionIndex() == pDefaultItem->GetItemDefinition()->GetDefinitionIndex() )
+		// [CSGO2019] A skin of the slot's own default weapon is still an override: only fall back
+		// to the plain default when the definition *and* the paint kit match.
+		if ( pItem->GetItemDefinition()->GetDefinitionIndex() == pDefaultItem->GetItemDefinition()->GetDefinitionIndex()
+			&& pItem->GetCustomPaintKitIndex() == pDefaultItem->GetCustomPaintKitIndex() )
 		{
 			// Just use the default if it's the same definition index
 			return pDefaultItem;

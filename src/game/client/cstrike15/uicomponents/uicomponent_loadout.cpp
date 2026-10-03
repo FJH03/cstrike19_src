@@ -91,6 +91,26 @@ namespace
 		return s_szItemID;
 	}
 
+	// [CSGO2019] The context-menu "equip" entries call LoadoutAPI.EquipItemInSlot( team, itemid )
+	// without a slot; the official implementation takes it from the item's own
+	// "item_sub_position", which is what we do here.
+	int Helper_LoadoutPositionFromItemID( itemid_t unItemID )
+	{
+		if ( !unItemID )
+			return -1;
+
+		const CEconItemView *pItem = CEconItemView::FindOrCreateEconItemViewForItemID( unItemID );
+		const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+		if ( !pDef )
+			return -1;
+
+		KeyValues *pKV = pDef->GetRawDefinition();
+		if ( !pKV )
+			return -1;
+
+		return Helper_LoadoutPositionFromString( pKV->GetString( "item_sub_position", NULL ) );
+	}
+
 	itemid_t Helper_GetItemViewID( const CEconItemView *pItem )
 	{
 		if ( !pItem )
@@ -126,9 +146,10 @@ namespace
 		if ( !pItem || !pItem->GetItemDefinition() )
 			return;
 
-		const item_definition_index_t nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
+		// [CSGO2019] Send the def+paint id: the server stores the same view, and the weapon it
+		// hands out is generated from it - dropping the paint kit here would equip the base weapon.
 		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %llu", szTeam, g_szLoadoutStringsSubPositions[ nSlot ],
-									CombinedItemIdMakeFromDefIndexAndPaint( nDefIndex, 0 ) )
+									pItem->GetFauxItemIDFromDefinitionIndex() )
 							   .Get() );
 	}
 
@@ -153,6 +174,58 @@ namespace
 CON_COMMAND( csgo2019_loadout_report, "Report the locally stored loadout to the server (Route-A sync)." )
 {
 	Helper_SendWholeLoadoutToServer();
+}
+
+//-----------------------------------------------------------------------------
+// [CSGO2019] Diagnostic: print what every slot of a team's local loadout resolves to, i.e.
+// exactly what the loadout wheel / item image panels read.
+//-----------------------------------------------------------------------------
+static void Helper_DumpLocalLoadout( const char *szTeam )
+{
+	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
+	if ( nTeam < 0 || !CSInventoryManager() )
+	{
+		Msg( "[equip test] bad team '%s'\n", szTeam ? szTeam : "" );
+		return;
+	}
+
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pInventory )
+		return;
+
+	for ( int i = 0; i < LOADOUT_POSITION_COUNT; ++i )
+	{
+		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, i );
+		const GameItemDefinition_t *pDef = ( pItem && pItem->IsValid() ) ? pItem->GetStaticData() : NULL;
+		if ( !pDef )
+			continue;
+
+		Msg( "[equip test]   %-12s def %-24s paint %5d id %llu\n",
+			 g_szLoadoutStringsSubPositions[ i ], pDef->GetDefinitionName(), pItem->GetCustomPaintKitIndex(),
+			 ( unsigned long long )( pItem->GetItemID() ? pItem->GetItemID() : pItem->GetFauxItemIDFromDefinitionIndex() ) );
+	}
+}
+
+// Drives the same entry point the item context menu uses (LoadoutAPI.EquipItemInSlot) so the
+// outfit path can be tested from the console or the command line:
+//     csgo.exe -condebug +csgo2019_equip_test ct 3998035 secondary0
+CON_COMMAND( csgo2019_equip_test, "csgo2019_equip_test <t|ct|noteam> <itemid> [slot] : equip locally and dump the loadout" )
+{
+	if ( args.ArgC() < 3 )
+	{
+		Msg( "usage: csgo2019_equip_test <t|ct|noteam> <itemid> [slot]\n" );
+		return;
+	}
+
+	const char *szTeam = args.Arg( 1 );
+	const char *szItemID = args.Arg( 2 );
+	const char *szSlot = ( args.ArgC() > 3 ) ? args.Arg( 3 ) : NULL;
+
+	Msg( "[equip test] EquipItemInSlot( team='%s', item='%s', slot='%s' )\n", szTeam, szItemID, szSlot ? szSlot : "" );
+	const bool bEquipped = CUiComponent_Loadout::GetInstance()->EquipItemInSlot( szTeam, szItemID, szSlot );
+	Msg( "[equip test] EquipItemInSlot returned %d\n", bEquipped ? 1 : 0 );
+
+	Helper_DumpLocalLoadout( szTeam );
 }
 
 // team + slot -> the item id currently equipped in that loadout slot ("" when empty)
@@ -187,16 +260,26 @@ const char * CUiComponent_Loadout::GetDefaultItem( const char *szTeam, const cha
 
 bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szItemID, const char *szSlot )
 {
-	if ( !szTeam || !*szTeam || !szItemID || !*szItemID || !szSlot || !*szSlot )
+	if ( !szTeam || !*szTeam || !szItemID || !*szItemID )
 		return false;
+
+	const itemid_t unItemID = Q_atoui64( szItemID );
+
+	// The "equip" context-menu entries pass no slot - fall back to the item's own sub position.
+	int nSlot = Helper_LoadoutPositionFromString( szSlot );
+	if ( nSlot < 0 )
+		nSlot = Helper_LoadoutPositionFromItemID( unItemID );
 
 	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
-	const int nSlot = Helper_LoadoutPositionFromString( szSlot );
 	if ( nTeam < 0 || nSlot < 0 || !CSInventoryManager() )
+	{
+		Msg( "[equip test]   EquipItemInSlot: rejected team '%s' (%d) slot '%s' (%d), inv mgr %p\n",
+			 szTeam ? szTeam : "", nTeam, szSlot ? szSlot : "", nSlot, CSInventoryManager() );
 		return false;
+	}
 
 	// bSwap = true mirrors the official call.
-	const itemid_t unItemID = Q_atoui64( szItemID );
+	Msg( "[equip test]   EquipItemInSlot: team %d slot %d item %llu -> EquipItemInLoadout\n", nTeam, nSlot, ( unsigned long long )unItemID );
 	const bool bEquipped = CSInventoryManager()->EquipItemInLoadout( nTeam, nSlot, unItemID, true );
 
 	if ( bEquipped && engine )
@@ -204,7 +287,7 @@ bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szIt
 		// [CSGO2019] Route-A: the server cannot learn about the choice through the GC (there is
 		// none in this build), so hand it over directly - otherwise the buy menu shows the
 		// equipped weapon while the server keeps giving the slot's schema default.
-		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %s", szTeam, szSlot, szItemID ).Get() );
+		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %llu", szTeam, g_szLoadoutStringsSubPositions[ nSlot ], unItemID ).Get() );
 	}
 
 	return bEquipped;

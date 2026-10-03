@@ -17,6 +17,7 @@
 #include "toolframework_client.h"
 #if defined( CSTRIKE15 )
 #include "c_cs_player.h"
+#include "cstrike15_item_inventory.h"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -114,6 +115,71 @@ void C_BaseCombatWeapon::OnDataChanged( DataUpdateType_t updateType )
 	if ( CAttributeContainer *pAttributeContainer = GetAttributeContainer() )
 	{
 		pAttributeContainer->OnDataChanged( updateType );
+	}
+
+	// [CSGO2019] Weapons are plain CBaseAnimating entities, not CEconEntity - so nothing ever
+	// generated the custom materials for the weapon's econ item view, and the view model / world
+	// model read the custom materials off the *weapon entity* (see C_BaseViewModel::
+	// DrawModel and CBaseWeaponWorldModel::ApplyCustomMaterialsAndStickers). Build them here and
+	// hand them to the entity, otherwise an equipped skin never shows up in game.
+	if ( CEconItemView *pItem = GetEconItemView() )
+	{
+		// [CSGO2019] Route-A: the skin travels in m_nLocalPaintKit (see basecombatweapon_shared.h;
+		// the item's own attribute list is not on the wire in this build), so every client -
+		// including the ones watching other players - gets it from there.
+		int nPaintKit = m_nLocalPaintKit;
+
+		// The local player's weapons additionally fall back to the local (no GC) loadout, so the
+		// skin is already there before the server has received the loadout report.
+		if ( nPaintKit == 0 && CSInventoryManager() )
+		{
+			if ( C_CSPlayer *pOwner = ToCSPlayer( GetOwner() ) )
+			{
+				if ( pOwner->IsLocalPlayer() && pItem->GetStaticData() )
+				{
+					CCSPlayerInventory *pLocalInventory = CSInventoryManager()->GetLocalCSInventory();
+					const int nSlot = pItem->GetStaticData()->GetDefaultLoadoutSlot();
+					if ( pLocalInventory && nSlot >= 0 )
+					{
+						const CEconItemView *pEquipped = pLocalInventory->GetItemInLoadout( pOwner->GetTeamNumber(), nSlot );
+						if ( pEquipped && pEquipped->IsValid() && pEquipped->GetStaticData()
+							 && pEquipped->GetStaticData()->GetDefinitionIndex() == pItem->GetStaticData()->GetDefinitionIndex() )
+						{
+							const int nEquippedPaint = pEquipped->GetCustomPaintKitIndex();
+							if ( nEquippedPaint != 0 )
+								nPaintKit = nEquippedPaint;
+						}
+					}
+				}
+			}
+		}
+
+		if ( nPaintKit != 0 )
+		{
+			// (Re)build whenever the paint changed - the server updates the field when the loadout
+			// arrives or the player equips something else mid-round.
+			if ( pItem->GetCustomPaintKitIndex() != nPaintKit )
+			{
+				pItem->SetOrAddAttributeValueByName( "set item texture prefab", ( float )nPaintKit );
+				pItem->ClearCustomMaterials();
+				ClearCustomMaterials();
+			}
+
+			if ( pItem->GetCustomMaterialCount() == 0 )
+			{
+				pItem->UpdateGeneratedMaterial();
+
+				// Diagnostics: one line per weapon entity that carries a skin (used to be silent
+				// when an equipped skin did not show up in game).
+				Msg( "[weapon skin] %s: paint %d -> %d custom material(s)\n", GetClassname(),
+					 nPaintKit, pItem->GetCustomMaterialCount() );
+			}
+
+			if ( pItem->GetCustomMaterialCount() > 0 && pItem->GetCustomMaterialCount() != GetCustomMaterialCount() )
+			{
+				pItem->DuplicateCustomMaterialsToOther( this );
+			}
+		}
 	}
 
 	// let the world model know we're updating, in case it wants to as well

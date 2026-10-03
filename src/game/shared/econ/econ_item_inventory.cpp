@@ -1211,6 +1211,8 @@ CPlayerInventory::CClientInventoryViewTier *CPlayerInventory::CClientInventoryVi
 
 // Set once the schema's stock items have been attached (see GetClientInventoryView()).
 static bool s_bLocalItemsAttached = false;
+// Set once the painted items (weapon/knife skins + music kits) have been attached below.
+static bool s_bPaintItemsAttached = false;
 
 bool CPlayerInventory::CClientInventoryViewTier::CClientInventoryViewLess::RecursiveLess( const CEconItemView * const pItem1, const CEconItemView * const pItem2, int nSortPriority )
 {
@@ -1372,7 +1374,9 @@ static void Helper_AttachInventoryItemToTier( CPlayerInventory::CClientInventory
 	if ( !pLeaf )
 		return;
 
-	pLeaf->m_Items.Insert( pItemView, CPlayerInventory::CClientInventoryViewTier::Unused() );
+	// InsertOrReplace: the map does not treat equal keys as an error on Insert, and a duplicate
+	// entry is a duplicate tile in the UI - keep every item in the tier exactly once.
+	pLeaf->m_Items.InsertOrReplace( pItemView, CPlayerInventory::CClientInventoryViewTier::Unused() );
 }
 
 static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot )
@@ -1436,6 +1440,187 @@ static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInv
 		s_bLocalItemsAttached = true;
 }
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] Route-A: painted items (weapon/knife skins + music kits).
+//
+// The shipped items_game.txt ties every skin to its weapon through crate/collection keys of
+// the form "[<paint kit name>]weapon_<weapon>" (music kits use "[<music kit name>]musickit").
+// The main "paint_kits" section only holds the pre-2015 kits - later ones are defined inside
+// the crate sections - so walk the whole tree first, collect every kit name, then attach a
+// def+paint reference item (GetReferenceEconItem) for every pair, exactly like the stock
+// items above.
+//-----------------------------------------------------------------------------
+static void Helper_CollectSkinData( KeyValues *pKV,
+									CUtlVector< CUtlString > &vecKitNames, CUtlVector< int > &vecKitIDs,
+									CUtlVector< CUtlString > &vecMusicNames, CUtlVector< int > &vecMusicIDs,
+									CUtlVector< CUtlString > &vecItemPairs,
+									CUtlDict< int, int > &dictPairsSeen )
+{
+	if ( !pKV )
+		return;
+
+	const char *szSectionName = pKV->GetName();
+	const bool bPaint = !V_stricmp( szSectionName, "paint_kits" );
+	const bool bMusic = !V_stricmp( szSectionName, "music_definitions" );
+
+	if ( bPaint || bMusic )
+	{
+		for ( KeyValues *pEntry = pKV->GetFirstTrueSubKey(); pEntry; pEntry = pEntry->GetNextTrueSubKey() )
+		{
+			const char *szName = pEntry->GetString( "name", NULL );
+			const int nID = V_atoi( pEntry->GetName() );
+			if ( !szName || !*szName || nID <= 0 )
+				continue;
+
+			if ( bPaint )
+			{
+				vecKitNames.AddToTail( szName );
+				vecKitIDs.AddToTail( nID );
+			}
+			else
+			{
+				vecMusicNames.AddToTail( szName );
+				vecMusicIDs.AddToTail( nID );
+			}
+		}
+	}
+
+	for ( KeyValues *pSub = pKV->GetFirstSubKey(); pSub; pSub = pSub->GetNextKey() )
+	{
+		const char *szKey = pSub->GetName();
+
+		if ( szKey[ 0 ] == '[' )
+		{
+			// A skin is usually listed by several collections/crates, so the same "[kit]weapon"
+			// key shows up more than once. Each copy used to attach the same item view again and
+			// CUtlMap::Insert does not replace equal keys, so the UI listed the skin twice.
+			if ( dictPairsSeen.Find( szKey ) == dictPairsSeen.InvalidIndex() )
+			{
+				dictPairsSeen.Insert( szKey, 1 );
+				vecItemPairs.AddToTail( szKey );
+			}
+			continue;
+		}
+
+		if ( pSub->GetFirstSubKey() )
+			Helper_CollectSkinData( pSub, vecKitNames, vecKitIDs, vecMusicNames, vecMusicIDs, vecItemPairs, dictPairsSeen );
+	}
+}
+
+static void Helper_AttachPaintKitItemsToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot )
+{
+	if ( !pRoot || s_bPaintItemsAttached )
+		return;
+
+	CEconItemSchema *pSchema = GetItemSchema();
+	if ( !pSchema || pSchema->GetItemDefinitionCount() == 0 )
+		return;
+
+	KeyValues *pKV = new KeyValues( "items_game" );
+	if ( !pKV->LoadFromFile( g_pFullFileSystem, "scripts/items/items_game.txt", "GAME" ) )
+	{
+		pKV->deleteThis();
+		return;
+	}
+
+	CUtlVector< CUtlString > vecKitNames, vecMusicNames, vecPairs;
+	CUtlVector< int > vecKitIDs, vecMusicIDs;
+	CUtlDict< int, int > dictPairsSeen;
+	Helper_CollectSkinData( pKV, vecKitNames, vecKitIDs, vecMusicNames, vecMusicIDs, vecPairs, dictPairsSeen );
+	pKV->deleteThis();
+
+	static CSchemaItemDefHandle hMusicKit( "musickit" );
+
+	int nAttached = 0;
+
+	FOR_EACH_VEC( vecPairs, i )
+	{
+		const char *szPair = vecPairs[ i ].String();
+		const char *szEnd = strchr( szPair, ']' );
+		if ( !szEnd || szEnd == szPair + 1 )
+			continue;
+
+		char szKitName[ 128 ];
+		const int nKitNameLen = ( int )( szEnd - szPair - 1 );
+		if ( nKitNameLen <= 0 || nKitNameLen >= ( int )sizeof( szKitName ) )
+			continue;
+		V_memcpy( szKitName, szPair + 1, nKitNameLen );
+		szKitName[ nKitNameLen ] = 0;
+
+		const char *szWeaponName = szEnd + 1;
+
+		// Music kits: "[<music kit name>]musickit".
+		if ( !V_stricmp( szWeaponName, "musickit" ) )
+		{
+			if ( !hMusicKit )
+				continue;
+
+			int nMusicID = 0;
+			FOR_EACH_VEC( vecMusicNames, m )
+			{
+				if ( !V_stricmp( vecMusicNames[ m ].String(), szKitName ) )
+				{
+					nMusicID = vecMusicIDs[ m ];
+					break;
+				}
+			}
+			if ( nMusicID <= 0 )
+				continue;
+
+			const CEconItemView *pMusicView = InventoryManager()->GetReferenceEconItem( hMusicKit->GetDefinitionIndex(), nMusicID );
+			if ( !pMusicView )
+				continue;
+
+			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "musickit", pMusicView );
+			Helper_AttachInventoryItemToTier( pRoot, "inv_display_slot", "any", pMusicView );
+			Helper_AttachInventoryItemToTier( pRoot, "any", "any", pMusicView );
+			++nAttached;
+			continue;
+		}
+
+		// Weapon / knife skins: "[<paint kit name>]weapon_<weapon>".
+		if ( V_strncmp( szWeaponName, "weapon_", 7 ) )
+			continue;
+
+		int nKitID = 0;
+		FOR_EACH_VEC( vecKitNames, k )
+		{
+			if ( !V_stricmp( vecKitNames[ k ].String(), szKitName ) )
+			{
+				nKitID = vecKitIDs[ k ];
+				break;
+			}
+		}
+		if ( nKitID <= 0 )
+			continue;
+
+		const CEconItemDefinition *pDef = pSchema->GetItemDefinitionByName( szWeaponName );
+		if ( !pDef || pDef->GetDefinitionIndex() == 0 )
+			continue;
+
+		const CEconItemView *pItemView = InventoryManager()->GetReferenceEconItem( pDef->GetDefinitionIndex(), nKitID );
+		if ( !pItemView )
+			continue;
+
+		KeyValues *pDefKV = pDef->GetRawDefinition();
+		const char *szSlot = pDefKV ? pDefKV->GetString( "item_slot", NULL ) : NULL;
+		if ( szSlot && *szSlot )
+		{
+			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", szSlot, pItemView );
+			Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItemView );
+		}
+
+		Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItemView );
+		++nAttached;
+	}
+
+	if ( nAttached > 0 )
+	{
+		s_bPaintItemsAttached = true;
+		Msg( "[CSGO2019] local inventory: attached %d painted items (skins / knives / music kits)\n", nAttached );
+	}
+}
+
 void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
 {
 	if ( !m_pClientInventoryView )
@@ -1464,6 +1649,7 @@ void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
 	pKV->deleteThis();
 
 	Helper_AttachLocalItemsToInventoryView( m_pClientInventoryView );
+	Helper_AttachPaintKitItemsToInventoryView( m_pClientInventoryView );
 }
 
 CPlayerInventory::CClientInventoryViewTier * CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView( void )
@@ -1474,12 +1660,13 @@ CPlayerInventory::CClientInventoryViewTier * CPlayerInventory::CClientInventoryV
 	// The local player inventory object is constructed before CEconItemSystem::Init() finishes
 	// parsing the schema, so the first attach pass may run against an empty schema. Retry once
 	// the schema is available.
-	if ( !s_bLocalItemsAttached && GetItemSchema() && GetItemSchema()->GetItemDefinitionCount() > 0 )
+	if ( ( !s_bLocalItemsAttached || !s_bPaintItemsAttached ) && GetItemSchema() && GetItemSchema()->GetItemDefinitionCount() > 0 )
 	{
 		// The "<GroupEquipmentSlot>" expansion also needs the schema (it creates one tier per
 		// item slot), so retry it here as well.
 		Helper_ExpandGroupEquipmentSlotTiers( m_pClientInventoryView );
 		Helper_AttachLocalItemsToInventoryView( m_pClientInventoryView );
+		Helper_AttachPaintKitItemsToInventoryView( m_pClientInventoryView );
 	}
 
 	return m_pClientInventoryView;
@@ -2304,6 +2491,48 @@ void CPlayerInventory::SetDefaultEquippedDefinitionItemBySlot( int iClass, int i
 
 	if ( !pNewItem->IsValid() )
 		return;
+
+	int nIndex = m_aDefaultEquippedDefinitionItems.AddToTail( pNewItem );
+	m_aDefaultEquippedDefinitionItems[ nIndex ]->SetInventoryPosition( nInventoryPosition );
+}
+
+//-----------------------------------------------------------------------------
+// [CSGO2019] Route-A: the client keeps the equipped items itself (no GC/SOCache to read them
+// from), so a chosen skin has to keep its paint kit here - GetItemInLoadout() returns this view
+// and everything else (inventory UI, buy menu, in-game item generation) works off it.
+//-----------------------------------------------------------------------------
+void CPlayerInventory::SetDefaultEquippedItemBySlot( int iClass, int iSlot, item_definition_index_t iDefIndex, int iPaintKitIndex )
+{
+	if ( iDefIndex == 0 || iSlot == INVALID_EQUIPPED_SLOT )
+	{
+		SetDefaultEquippedDefinitionItemBySlot( iClass, iSlot, 0 );
+		return;
+	}
+
+	uint32 nInventoryPosition = iClass * LOADOUT_POSITION_COUNT + iSlot;
+
+	FOR_EACH_VEC( m_aDefaultEquippedDefinitionItems, i )
+	{
+		CEconItemView *pItemView = m_aDefaultEquippedDefinitionItems[ i ];
+		if ( pItemView->GetInventoryPosition() != nInventoryPosition )
+			continue;
+
+		pItemView->Init( iDefIndex, AE_UNIQUE, AE_USE_SCRIPT_VALUE, true );
+		if ( iPaintKitIndex != 0 )
+			pItemView->SetOrAddAttributeValueByName( "set item texture prefab", ( float )iPaintKitIndex );
+		return;
+	}
+
+	CEconItemView *pNewItem = new CEconItemView;
+	pNewItem->Init( iDefIndex, AE_UNIQUE, AE_USE_SCRIPT_VALUE, true );
+	if ( iPaintKitIndex != 0 )
+		pNewItem->SetOrAddAttributeValueByName( "set item texture prefab", ( float )iPaintKitIndex );
+
+	if ( !pNewItem->IsValid() )
+	{
+		delete pNewItem;
+		return;
+	}
 
 	int nIndex = m_aDefaultEquippedDefinitionItems.AddToTail( pNewItem );
 	m_aDefaultEquippedDefinitionItems[ nIndex ]->SetInventoryPosition( nInventoryPosition );

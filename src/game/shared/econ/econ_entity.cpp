@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. =======
 
 //
 // Purpose: 
@@ -274,7 +274,11 @@ void CEconEntity::InitializeAttributes( void )
 		}
 	}
 
-	if ( !bFoundSOData && pEconItemView->GetItemID() > 0 )
+	// [CSGO2019] Local (Route-A) items have no item id and therefore no SO cache entry, but they
+	// do carry their paint kit as a networked attribute - run the same material generation as
+	// the "SO data not retrieved yet" case below, otherwise the weapon keeps its stock materials
+	// and the equipped skin never shows up on the model.
+	if ( !bFoundSOData && ( pEconItemView->GetItemID() > 0 || pEconItemView->GetCustomPaintKit() != 0 ) )
 	{
 		// The SO Data for this item hasn't been retrieved yet!
 		// This is the old obsolete fallback for demos

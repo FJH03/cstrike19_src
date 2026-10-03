@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. =======
 //
 // Purpose: Container that allows client & server access to data in player inventories & loadouts
 //
@@ -76,6 +76,10 @@ public:
 	CEconItemView		*FindDefaultEquippedDefinitionItemBySlot( int iClass, int iSlot ) const;
 	bool				GetDefaultEquippedDefinitionItemSlotByDefinitionIndex( item_definition_index_t nDefIndex, int nClass, int* /*out*/ pnSlot );
 	void				SetDefaultEquippedDefinitionItemBySlot( int iClass, int iSlot, item_definition_index_t iDefIndex );
+	// [CSGO2019] Route-A: same as above, but also remembers the skin (paint kit) that was chosen.
+	// GetItemInLoadout() hands this view back, so the UI, the buy menu and the item generation
+	// that spawns the weapon all see the painted item.
+	void				SetDefaultEquippedItemBySlot( int iClass, int iSlot, item_definition_index_t iDefIndex, int iPaintKitIndex );
 
 	void FindItemsByType( EItemType eType, CUtlVector< CEconItemView* >& outVec );
 

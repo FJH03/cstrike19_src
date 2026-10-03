@@ -625,6 +625,11 @@ public:
 	// Networked fields
 	// [CSGO2019] Econ item view of this weapon (item definition index, paint kit, attributes).
 	CNetworkVarEmbedded( CAttributeContainer, m_AttributeManager );
+	// [CSGO2019] Route-A: paint kit of the equipped local (no GC) skin. The item's attribute list
+	// is not networked in this build (see the ECON_NETWORK_ATTRIBUTES note in econ_item_view.cpp),
+	// so the skin travels through this dedicated field and the client puts it back on its copy of
+	// the item view - that is what makes the in-game weapon render with its skin.
+	CNetworkVar( int, m_nLocalPaintKit );
 	// Bookkeeping for attribute provision (see ReapplyProvision).
 	CHandle< CBaseEntity >	m_hOldProvidee;
 

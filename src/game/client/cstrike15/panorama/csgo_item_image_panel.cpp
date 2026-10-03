@@ -113,6 +113,16 @@ bool CItemImagePanel::BSetFromEconItem( const CEconItemView* pItem )
 	// UI code will use to interact with items. 
 	if ( pItem->GetItemID() != 0 )
 		m_ullItemID = pItem->GetItemID();
+	else
+	{
+		// [CSGO2019] Panels that are handed a def+paint reference item directly (the loadout
+		// wheel calls BSetFromEconItem without going through BSetFromItemID) used to keep a
+		// stale itemid, so the "is this still my item?" check in the image-ready callback below
+		// never matched and the panel kept showing the previous weapon. Store the same faux id
+		// the callback reports for unpainted/painted stock items.
+		m_ullItemID = CombinedItemIdMakeFromDefIndexAndPaint( pItem->GetItemDefinition()->GetDefinitionIndex(),
+															 ( uint16 )pItem->GetCustomPaintKitIndex() );
+	}
 	//Assert( m_ullItemID != 0 );
 	if ( pItem->HasGeneratedInventoryImage() )
 	{
