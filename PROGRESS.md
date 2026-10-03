@@ -42,7 +42,7 @@
 ## 踩过的坑
 
 - 别用"旧备份"还原 bin（会把当天修复全退回去）——直接从 `E:\cstrike19_src\game\` 全量重部署 + 哈希校验。
-- 全库还有约 140 处 `Removed for partner depot` 删减点（清单在 git 历史里）：某个功能莫名无效时先怀疑这里。
+- 全库还有 130+ 处 `Removed for partner depot` 删减点：清单和修复状态见 `REMOVED_FEATURES.md`；某个功能莫名无效时先怀疑这里。
 - `%TEMP%\csgo2019_work\` 会被系统清理，脚本丢了重建即可。
 - 编译必须带齐 AGENTS.md 的参数（v140 等）：工程默认是 v140_xp，漏参数会走错工具集并全量重编。
 
