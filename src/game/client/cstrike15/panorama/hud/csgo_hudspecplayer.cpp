@@ -759,7 +759,97 @@ void CCSGO_HudSpecPlayer::ShowReplayPlayerTag_Internal( bool bShow )
 
 void CCSGO_HudSpecPlayer::UpdatePlayerStats()
 {
-	/* removed for partner depot */
+	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_104BDAE0).
+	// Sets the stat_d_* dialog variables of the spectator panel and shows the 3k/4k/5k
+	// labels that have a non-zero count.
+	C_CSPlayer *pTarget = ToCSPlayer( UTIL_PlayerByIndex( m_nTargetID ) );
+	if ( !pTarget )
+	{
+		if ( m_pStatsLabelContainer )
+			m_pStatsLabelContainer->SetVisible( false );
+		return;
+	}
+
+	if ( m_pStatsLabelContainer )
+		m_pStatsLabelContainer->SetVisible( true );
+
+	C_CS_PlayerResource *pCSPR = GetCSResources();
+	if ( !pCSPR )
+		return;
+
+	int nKills = pCSPR->GetKills( m_nTargetID );
+	int nAssists = pCSPR->GetAssists( m_nTargetID );
+	int nDeaths = pCSPR->GetDeaths( m_nTargetID );
+
+	float flKDR = ( nDeaths > 0 ) ? ( ( float )nKills / ( float )nDeaths ) : ( float )nKills;
+
+	int nADR = pCSPR->m_iMatchStats_Damage_Total[ m_nTargetID ];
+	int nRoundsPlayed = CSGameRules() ? CSGameRules()->GetTotalRoundsPlayed() : 0;
+	if ( nRoundsPlayed > 0 )
+		nADR /= nRoundsPlayed;
+	if ( nADR < 0 )
+		nADR = 0;
+
+	int nHeadshotKills = pCSPR->m_iMatchStats_HeadShotKills_Total[ m_nTargetID ];
+	int nTotalKills = pCSPR->m_iMatchStats_Kills_Total[ m_nTargetID ];
+	int nHSP = ( nHeadshotKills > 0 && nTotalKills > 0 ) ? ( 100 * nHeadshotKills / nTotalKills ) : 0;
+	if ( nHSP < 0 )
+		nHSP = 0;
+
+	int n3k = pCSPR->m_iMatchStats_3k_Total[ m_nTargetID ];
+	int n4k = pCSPR->m_iMatchStats_4k_Total[ m_nTargetID ];
+	int n5k = pCSPR->m_iMatchStats_5k_Total[ m_nTargetID ];
+	if ( n3k < 0 ) n3k = 0;
+	if ( n4k < 0 ) n4k = 0;
+	if ( n5k < 0 ) n5k = 0;
+
+	if ( m_pStatsLabelContainer )
+	{
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_kills", nKills );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_assists", nAssists );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_deaths", nDeaths );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_s_kdr", CFmtStr( "%0.1f", flKDR ).Get() );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_adr", nADR );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_hsp", nHSP );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_3k", n3k );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_4k", n4k );
+		m_pStatsLabelContainer->SetDialogVariable( "stat_d_5k", n5k );
+	}
+
+	// Hide all multi-kill labels first, then re-enable the ones with a count (5k, 4k, 3k).
+	for ( int i = 0; i < m_pStat_HeadX.Count(); ++i )
+	{
+		if ( m_pStat_HeadX[ i ].Get() )
+			m_pStat_HeadX[ i ].Get()->SetVisible( false );
+		if ( m_pStat_NumX[ i ].Get() )
+			m_pStat_NumX[ i ].Get()->SetVisible( false );
+	}
+
+	int nShown = 0;
+	if ( n5k > 0 && nShown < m_pStat_HeadX.Count() )
+	{
+		m_pStat_HeadX[ nShown ].Get()->SetVisible( true );
+		m_pStat_HeadX[ nShown ].Get()->SetText( "#Scoreboard_5k" );
+		m_pStat_NumX[ nShown ].Get()->SetVisible( true );
+		m_pStat_NumX[ nShown ].Get()->SetText( "#Scoreboard_5k_val" );
+		++nShown;
+	}
+	if ( n4k > 0 && nShown < m_pStat_HeadX.Count() )
+	{
+		m_pStat_HeadX[ nShown ].Get()->SetVisible( true );
+		m_pStat_HeadX[ nShown ].Get()->SetText( "#Scoreboard_4k" );
+		m_pStat_NumX[ nShown ].Get()->SetVisible( true );
+		m_pStat_NumX[ nShown ].Get()->SetText( "#Scoreboard_4k_val" );
+		++nShown;
+	}
+	if ( n3k > 0 && nShown < m_pStat_HeadX.Count() )
+	{
+		m_pStat_HeadX[ nShown ].Get()->SetVisible( true );
+		m_pStat_HeadX[ nShown ].Get()->SetText( "#Scoreboard_3k" );
+		m_pStat_NumX[ nShown ].Get()->SetVisible( true );
+		m_pStat_NumX[ nShown ].Get()->SetText( "#Scoreboard_3k_val" );
+		++nShown;
+	}
 }
 
 void CCSGO_HudSpecPlayer::UpdateHotkeyText()

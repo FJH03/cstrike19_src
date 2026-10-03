@@ -10,12 +10,14 @@
 |---|---|---|
 | 聊天发送（按 Y 发消息） | `csgo_hudchat.cpp` `SendChatMessage` | 按官方 730 DLL 还原；party 分支因无 GC 不走 |
 | 聊天 / 击杀 / 无线电显示 | `hud_basechat.cpp` `CS15ForwardStatusMsg` | 还原为转发 `CCSGO_HudVoiceStatus::PushNotice` |
-| 打尸体（布娃娃受击 + 血效） | `c_cs_player.cpp` `USE_VIOLENT_RAGDOLLS` | 宏 0→1（非 removed 标记） |
 | 武器后坐力 | `weapon_csbase.cpp` `Recoil` | 按官方逻辑表驱动还原 |
 | 消音器开关 | `weapon_csbase.h` `HasDetachableSilencer` | 改为读武器数据 |
 | killfeed 武器图标 | `cs_gamerules.cpp` 死亡事件 | 按 item 定义名而非实体类 |
 | 按装备发枪 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` | 找到玩家实际装备的物品 |
 | 喷漆签名校验 | `playerdecals_signature.h` `BValidateClientPlayerDecalSignature` | 验证被跳过（直接放行），功能不受影响 |
+| 观战按键 | `clientmode_shared.cpp` `HandleSpectatorKeyInput` | 按官方 DLL 还原（数字键选人、左右键切目标、TAB 记分板、空格切模式、F2/F4） |
+| 观察者统计面板 | `csgo_hudspecplayer.cpp` `UpdatePlayerStats` | 还原 K/A/D、KDR、ADR、HSP、3k/4k/5k 标签 |
+| 武器拥有者显示 | `csgo_hudweaponselection.cpp` `GetOwnerXuid` | 还原（显示武器归属他人） |
 
 ## 🚫 不计划 — 依赖 GC / 官方后端（已下线）
 
@@ -59,14 +61,12 @@
 | 玩家透明 / 渲染模式 | `c_cs_player.cpp`：`SetRenderAlpha`、`SetRenderMode` | 可能影响观战 / 死亡视角表现 |
 | 客户端逻辑杂项 | `c_cs_player.cpp`：`ClientThink`；`clientmode_csnormal.cpp`：`Update`（L1462） | 需看上下文 |
 | C4 罗盘箭头 | `proxyplayer.cpp`：`CC4CompassArrowProxy` | |
-| 观战按键 | `clientmode_shared.cpp`：`HandleSpectatorKeyInput` | |
 | 导播 UI | `clientmode_shared.cpp`：`UpdateCameraManUIState`、`GraphPageChanged` | 单机基本用不到 |
 | 竞技 / 工具杂项 | `cs_player.cpp`：`HandleOutOfAmmoKnifeKills`、`GetActiveCSWeapon`；`cs_player_shared.cpp`：`CSWeapon_OwnsThisType`；`cs_gamerules.cpp`：`AllowTaunts` | |
 | Bot 武器偏好 | `bot_profile.cpp`：`GetWeaponPreferenceType` | |
-| 观察者统计 / 武器拥有者 | `csgo_hudspecplayer.cpp`：`UpdatePlayerStats`；`csgo_hudweaponselection.cpp`：`GetOwnerXuid` | |
 | 底层面板刷新 | `counterstrikeviewport.cpp`：`UpdateAllPanels`；`cstrike15basepanel.cpp`：`RunFrame` | |
 | 聊天状态查询 | `cdll_client_int.cpp`：`IsChatRaised`、`OnCommandDuringPlayback` | 聊天本体已修，这两个是外围查询 |
-| 物品本地显示 | `econ_item_view.cpp`：`EnsureDescriptionIsBuilt`、`MarkDescriptionDirty`、`SetGrayedOutReason`、`GetItemName` | 本地 schema 数据可用，可考虑 |
+| 物品本地显示 | `econ_item_view.cpp`：描述缓存与物品名 | 已处理（2026-10-03）：`GetItemName` / `SetGrayedOutReason` / `MarkDescriptionDirty` 已还原；`EnsureDescriptionIsBuilt` 依赖的 `CEconItemDescription` 具体类在泄露源码中整份缺失，未重建（保留空实现 + 注释） |
 | 背景音乐 | `gameui_interface.cpp`：`UpdateBackgroundMusic` | 现状音乐正常 |
 | 生存模式购买菜单 | `csgo_survival_buymenu.cpp`：`CreateBuyMenuItems` | 该模式未启用 |
 

@@ -32,7 +32,7 @@ DEFINE_PANORAMA_EVENT( EventOpenBuyMenu );
 DEFINE_PANORAMA_EVENT( EventCloseBuyMenu );
 DEFINE_PANORAMA_EVENT( LocalPlayerMoneyChanged );
 DEFINE_PANORAMA_EVENT( LocalPlayerBuyZoneChange );
-//DEFINE_PANORAMA_EVENT( PlayerEquipmentChange );
+DEFINE_PANORAMA_EVENT( PlayerEquipmentChange );	// [CSGO2019] restored (was commented out)
 
 DECLARE_PANORAMA_EVENT1( BuyMenu_ActivateBuyWheel, CCSGO_BuyMenu::BuyWheelCategory )
 DEFINE_PANORAMA_EVENT( BuyMenu_ActivateBuyWheel );
@@ -120,7 +120,7 @@ void CCSGO_BuyMenu::HookEvents()
 	RegisterForUnhandledEvent( LocalPlayerBuyZoneChange(), this, &CCSGO_BuyMenu::EventLocalPlayerBuyZoneChange );
 	RegisterForUnhandledEvent( WindowGotFocus(), this, &CCSGO_BuyMenu::EventWindowGotFocus );
 	RegisterForUnhandledEvent( BuyMenu_ActivateWedge(), this, &CCSGO_BuyMenu::EventActivateWedge );
-//	RegisterForUnhandledEvent( PlayerEquipmentChange(), this, &CCSGO_BuyMenu::EventPlayerEquipmentChange );
+	RegisterForUnhandledEvent( PlayerEquipmentChange(), this, &CCSGO_BuyMenu::EventPlayerEquipmentChange );	// [CSGO2019] restored
 	RegisterEventHandler( RadialSelectorHoverPanelChange(), this, &CCSGO_BuyMenu::EventHoverPanelChange );
 	RegisterForUnhandledEvent( CSGOFrameUpdate(), this, &CCSGO_BuyMenu::EventFrameUpdate );
 }
@@ -136,7 +136,7 @@ void CCSGO_BuyMenu::UnhookEvents()
 	UnregisterForUnhandledEvent( LocalPlayerBuyZoneChange(), this, &CCSGO_BuyMenu::EventLocalPlayerBuyZoneChange );
 	UnregisterForUnhandledEvent( WindowGotFocus(), this, &CCSGO_BuyMenu::EventWindowGotFocus );
 	UnregisterForUnhandledEvent( BuyMenu_ActivateWedge(), this, &CCSGO_BuyMenu::EventActivateWedge );
-	//UnregisterForUnhandledEvent( PlayerEquipmentChange(), this, &CCSGO_BuyMenu::EventPlayerEquipmentChange );
+	UnregisterForUnhandledEvent( PlayerEquipmentChange(), this, &CCSGO_BuyMenu::EventPlayerEquipmentChange );	// [CSGO2019] restored
 	UnregisterEventHandler( RadialSelectorHoverPanelChange(), this, &CCSGO_BuyMenu::EventHoverPanelChange );
 	UnregisterForUnhandledEvent( CSGOFrameUpdate(), this, &CCSGO_BuyMenu::EventFrameUpdate );
 }

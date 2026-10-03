@@ -961,7 +961,18 @@ void CEconItemView::IterateAttributes( class IEconItemAttributeIterator *pIterat
 //-----------------------------------------------------------------------------
 void CEconItemView::EnsureDescriptionIsBuilt() const
 {
-	/** Removed for partner depot **/
+	// [CSGO2019] The official implementation (client_panorama.dll sub_1063D540) builds the
+	// CEconItemDescription cache here:
+	//     if ( !m_pDescription )
+	//     {
+	//         m_pDescription = new CEconItemDescription;
+	//         IEconItemDescription::YieldingFillOutEconItemDescription( m_pDescription, GLocalizationProvider(), this );
+	//         ... (grayed out reason handling) ...
+	//     }
+	// The concrete CEconItemDescription class was removed from the leaked tree entirely (only
+	// the IEconItemDescription interface survived), so the cache cannot be built here.
+	// GetItemName() below reads the name straight from the item definition instead, which is
+	// what the weapon selection / spectator UI needs.
 }
 
 //-----------------------------------------------------------------------------
@@ -969,7 +980,10 @@ void CEconItemView::EnsureDescriptionIsBuilt() const
 //-----------------------------------------------------------------------------
 void CEconItemView::MarkDescriptionDirty()
 {
-	/** Removed for partner depot **/
+	// [CSGO2019] Official: drop the cached description so the next GetDescription() rebuilds it.
+	// The cache is never populated in this build (see EnsureDescriptionIsBuilt - the concrete
+	// description class is missing), so clearing the pointer is sufficient.
+	m_pDescription = NULL;
 }
 
 //-----------------------------------------------------------------------------
@@ -977,7 +991,20 @@ void CEconItemView::MarkDescriptionDirty()
 //-----------------------------------------------------------------------------
 void CEconItemView::SetGrayedOutReason( const char *pszGrayedOutReason )
 {
-	/** Removed for partner depot **/
+	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_1063D610):
+	// free the old reason, duplicate the new one, then invalidate the description cache.
+	if ( m_pszGrayedOutReason )
+	{
+		free( m_pszGrayedOutReason );
+		m_pszGrayedOutReason = NULL;
+	}
+
+	if ( pszGrayedOutReason )
+	{
+		m_pszGrayedOutReason = V_strdup( pszGrayedOutReason );
+	}
+
+	MarkDescriptionDirty();
 }
 
 //-----------------------------------------------------------------------------
@@ -3351,7 +3378,33 @@ extern const char *g_EffectTypes[NUM_EFFECT_TYPES];
 const wchar_t *CEconItemView::GetItemName( bool bUncustomized /*= false*/ ) const
 {
 	static const wchar_t *pwzDefaultName = L"";
-	/** Removed for partner depot **/
+
+	// [CSGO2019] Restored (was "Removed for partner depot"; the stub returned an empty string,
+	// which made weapon names empty in the weapon selection / spectator panels).
+	// The official implementation goes through the CEconItemDescription cache
+	// (EnsureDescriptionIsBuilt() + the kDescLineFlag_Name line); that concrete class was
+	// removed from the leaked tree, so this reads the same data directly: custom name first
+	// (unless the caller asked for the uncustomized name), then the localized base name of
+	// the item definition.
+	if ( !bUncustomized )
+	{
+		if ( const char *pchCustomName = GetCustomName() )
+		{
+			static locchar_t s_wszCustomName[ 256 ];
+			GLocalizationProvider()->ConvertUTF8ToLocchar( pchCustomName, s_wszCustomName, sizeof( s_wszCustomName ) );
+			if ( s_wszCustomName[ 0 ] )
+				return s_wszCustomName;
+		}
+	}
+
+	const GameItemDefinition_t *pDef = GetItemDefinition();
+	if ( pDef )
+	{
+		locchar_t *pchBaseName = GLocalizationProvider()->Find( pDef->GetItemBaseName() );
+		if ( pchBaseName && pchBaseName[ 0 ] )
+			return pchBaseName;
+	}
+
 	return pwzDefaultName;
 }
 

@@ -16,7 +16,7 @@
 #include "cs_gamerules.h"
 #include "weapon_cache.h"
 
-//#include "uicomponents/uicomponent_friendslist.h"
+#include "uicomponents/uicomponent_friendslist.h"	// [CSGO2019] needed for the weapon owner name lookup
 
 #include "clientsteamcontext.h"
 
@@ -870,6 +870,19 @@ int CCSGO_WeaponSelectionView::AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeap
 	}
 
 	// Set owner's name
+	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_104D8D70):
+	// the leaked tree had the "xuidShownOwner" branch commented out (only the reset path
+	// remained), so a picked-up weapon never showed "someone's gun". The official code
+	// lazily creates the CUiComponent_FriendsList singleton and resolves the name behind
+	// the owner XUID.
+	if ( xuidShownOwner )
+	{
+		const char *pszOwnerName = CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( xuidShownOwner );
+
+		panelInfo.m_pItem->SetHasClass( Symbols().weapon_selection_item__show_owner, true );
+		panelInfo.m_pItem->SetDialogVariable( "WeaponIcon--owner", pszOwnerName ? pszOwnerName : "" );
+	}
+	else
 	{
 		panelInfo.m_pItem->SetHasClass( Symbols().weapon_selection_item__show_owner, false );
 		panelInfo.m_pItem->SetDialogVariable( "WeaponIcon--owner", "" );
@@ -1568,8 +1581,28 @@ bool CCSGO_HudWeaponSelection::ShouldNeverFade()
 //-----------------------------------------------------------------------------
 uint64 CCSGO_HudWeaponSelection::GetOwnerXuid( C_CSPlayer* pHudPlayer, C_WeaponCSBase* pWeapon )
 {
-	/* Removed for partner depot */
-	return 0;
+	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_104DAB00).
+	// Returns the original owner's XUID of the weapon (used to show "someone's gun" in the
+	// weapon panel) unless it is unowned, owned by the local player or a C4.
+	if ( !pWeapon || !pHudPlayer )
+		return 0;
+
+	if ( pWeapon->GetWeaponType() == WEAPONTYPE_C4 )
+		return 0;
+
+	CEconEntity *pEconEntity = dynamic_cast< CEconEntity* >( pWeapon );
+	if ( !pEconEntity )
+		return 0;
+
+	uint64 unOwnerXuid = pEconEntity->GetOriginalOwnerXuid();
+	if ( !unOwnerXuid )
+		return 0;
+
+	extern uint64 UTIL_GetPlayerXUID( C_CSPlayer* );
+	if ( unOwnerXuid == UTIL_GetPlayerXUID( pHudPlayer ) )
+		return 0;
+
+	return unOwnerXuid;
 }
 
 

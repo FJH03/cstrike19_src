@@ -671,9 +671,137 @@ void ClientModeShared::GraphPageChanged()
 //-----------------------------------------------------------------------------
 // Purpose: See if spectator input occurred. Return 0 if the key is swallowed.
 //-----------------------------------------------------------------------------
+// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_1024AD10).
+// The leak had the whole body replaced with "Removed for partner depot". The binding names
+// below were recovered from the retail binary (ContainsBinding arguments / command strings):
+//   +showscores -> spec_scoreboard          +attack  -> cs_prev_next_spectator (next=0)
+//   +attack2    -> cs_prev_next_spectator   +jump/invprev/invnext -> spec_mode
+//   slot1..10 / raw number keys -> spec_player N
+//   jpeg / screenshot -> screenshot         F1/F2 -> prev/next spectator
+// Simplified: the caster-control, HLTV replay and map-overview branches of the official
+// implementation are not restored (single-player listening server does not use them).
 int ClientModeShared::HandleSpectatorKeyInput( int down, ButtonCode_t keynum, const char *pszCurrentBinding )
 {
-	/* Removed for partner depot */
+	// Official rate limit: no more than 16 spectator key events in one second.
+	static float s_flSpecKeyLimitTime = 0.0f;
+	static int s_nSpecKeyLimitCount = 0;
+	{
+		float flNow = Plat_FloatTime();
+		if ( flNow - s_flSpecKeyLimitTime > 1.0f )
+		{
+			s_flSpecKeyLimitTime = flNow;
+			s_nSpecKeyLimitCount = 0;
+		}
+		if ( ++s_nSpecKeyLimitCount > 16 )
+			return 0;
+	}
+
+	if ( !down )
+		return 1;
+
+	if ( pszCurrentBinding )
+	{
+		// TAB (+showscores): toggle the spectator scoreboard.
+		if ( ContainsBinding( pszCurrentBinding, "+showscores" ) )
+		{
+			engine->ClientCmd( "spec_scoreboard" );
+			return 1;
+		}
+
+		// +attack / +attack2: cycle spectator targets. The official code fires the
+		// client-side "cs_prev_next_spectator" event; CCSGO_HudSpecPlayer handles it and
+		// issues spec_player / spec_next / spec_prev. ('next' is true for attack2.)
+		if ( ContainsBinding( pszCurrentBinding, "+attack" ) )
+		{
+			IGameEvent *pEvent = gameeventmanager->CreateEvent( "cs_prev_next_spectator" );
+			if ( pEvent )
+			{
+				pEvent->SetBool( "next", false );
+				gameeventmanager->FireEventClientSide( pEvent );
+			}
+			return 0;
+		}
+		if ( ContainsBinding( pszCurrentBinding, "+attack2" ) )
+		{
+			IGameEvent *pEvent = gameeventmanager->CreateEvent( "cs_prev_next_spectator" );
+			if ( pEvent )
+			{
+				pEvent->SetBool( "next", true );
+				gameeventmanager->FireEventClientSide( pEvent );
+			}
+			return 0;
+		}
+
+		// +jump / invprev / invnext: cycle the spectator mode.
+		if ( ContainsBinding( pszCurrentBinding, "+jump" ) ||
+			 ContainsBinding( pszCurrentBinding, "invprev" ) ||
+			 ContainsBinding( pszCurrentBinding, "invnext" ) )
+		{
+			if ( !C_BasePlayer::GetLocalPlayer() )
+				return 0;
+			engine->ClientCmd( "spec_mode" );
+			return 0;
+		}
+
+		// screenshot / jpeg: take a screenshot.
+		if ( ContainsBinding( pszCurrentBinding, "screenshot" ) ||
+			 ContainsBinding( pszCurrentBinding, "jpeg" ) )
+		{
+			engine->ClientCmd( "screenshot" );
+			return 1;
+		}
+	}
+
+	// Number keys (raw keys or slot1..slot10 binds): observe the player with that slot index.
+	int nSlot = -1;
+	if ( spec_usenumberkeys_nobinds.GetBool() )
+	{
+		if ( keynum == KEY_1 || keynum == KEY_2 || keynum == KEY_3 || keynum == KEY_4 || keynum == KEY_5 ||
+			 keynum == KEY_6 || keynum == KEY_7 || keynum == KEY_8 || keynum == KEY_9 || keynum == KEY_0 )
+		{
+			nSlot = ( keynum == KEY_0 ) ? 9 : ( keynum - KEY_1 );
+		}
+	}
+	else if ( pszCurrentBinding )
+	{
+		for ( int i = 0; i < 10; ++i )
+		{
+			char szSlot[8];
+			V_snprintf( szSlot, sizeof( szSlot ), "slot%d", i + 1 );
+			if ( ContainsBinding( pszCurrentBinding, szSlot ) )
+			{
+				nSlot = i;
+				break;
+			}
+		}
+	}
+
+	if ( nSlot >= 0 )
+	{
+		int nTargetIndex = nSlot + 1;
+		if ( nTargetIndex < 1 || nTargetIndex > gpGlobals->maxClients )
+			return 0;
+
+		C_BasePlayer *pTarget = UTIL_PlayerByIndex( nTargetIndex );
+		if ( !pTarget )
+			return 0;
+
+		engine->ClientCmd( CFmtStr( "spec_player %d", nTargetIndex ).Get() );
+		return 0;
+	}
+
+	// F2 / F4 also cycle targets while spectating.
+	if ( keynum == 89 || keynum == 91 )
+	{
+		IGameEvent *pEvent = gameeventmanager->CreateEvent( "cs_prev_next_spectator" );
+		if ( pEvent )
+		{
+			pEvent->SetBool( "next", ( keynum == 89 ) );
+			gameeventmanager->FireEventClientSide( pEvent );
+		}
+		return 1;
+	}
+
 	return 1;
 }
 

@@ -128,7 +128,7 @@ extern CMoveData *g_pMoveData;
 #include "gameui_interface.h"
 #if defined ( PANORAMA_ENABLE )
 #include "panorama/csgo_teamselectmenu.h"
-//#include "panorama/csgo_buymenu.h"
+#include "panorama/csgo_buymenu.h"	// [CSGO2019] restored (was commented out)
 #endif 
 
 #if defined(CLIENT_DLL) && defined(PANORAMA_ENABLE)
@@ -2950,7 +2950,7 @@ void C_CSPlayer::FireGameEvent( IGameEvent *event )
 #ifdef PANORAMA_ENABLE
 			// So local players don't get the m_hMyWeapons vec networked to them... This has been the case since 2012 and changing it would break demos. 
 			// Fire changed event here so buymenu can be accurate for the local player. 
-//			panorama::DispatchEvent( PlayerEquipmentChange(), nullptr, this );
+			panorama::DispatchEvent( PlayerEquipmentChange(), ( panorama::IUIPanelClient* ) nullptr, this );	// [CSGO2019] restored
 #endif
 
 			STEAMWORKS_TESTSECRET_AMORTIZE( 67 );
@@ -6280,7 +6280,7 @@ void C_CSPlayer::OnDataChanged( DataUpdateType_t type )
 					m_nPrevArmorVal != m_ArmorValue )
 	{
 #ifdef PANORAMA_ENABLE
-//		panorama::DispatchEvent( PlayerEquipmentChange(), nullptr, this );
+		panorama::DispatchEvent( PlayerEquipmentChange(), ( panorama::IUIPanelClient* ) nullptr, this );	// [CSGO2019] restored
 #endif
 	}
 
@@ -6373,7 +6373,7 @@ void C_CSPlayer::PostDataUpdate( DataUpdateType_t updateType )
 		if ( GameUI().IsPanoramaEnabled() && IsLocalPlayer() )
 		{
 #if defined ( PANORAMA_ENABLE )
-//			panorama::DispatchEvent( LocalPlayerMoneyChanged(), ( panorama::IUIPanelClient* ) nullptr, m_iAccount );
+			panorama::DispatchEvent( LocalPlayerMoneyChanged(), ( panorama::IUIPanelClient* ) nullptr, m_iAccount );	// [CSGO2019] restored
 #endif
 		}
 	}
@@ -6383,7 +6383,7 @@ void C_CSPlayer::PostDataUpdate( DataUpdateType_t updateType )
 		if ( GameUI().IsPanoramaEnabled() && IsLocalPlayer() )
 		{
 #if defined ( PANORAMA_ENABLE )
-//			panorama::DispatchEvent( LocalPlayerBuyZoneChange(), ( panorama::IUIPanelClient* ) nullptr, m_bInBuyZone );
+			panorama::DispatchEvent( LocalPlayerBuyZoneChange(), ( panorama::IUIPanelClient* ) nullptr, m_bInBuyZone );	// [CSGO2019] restored
 #endif
 		}
 	}

@@ -24,7 +24,7 @@ DECLARE_PANORAMA_EVENT0( EventOpenBuyMenu );
 DECLARE_PANORAMA_EVENT0( EventCloseBuyMenu );
 DECLARE_PANORAMA_EVENT1( LocalPlayerMoneyChanged, int );
 DECLARE_PANORAMA_EVENT1( LocalPlayerBuyZoneChange, bool );
-//DECLARE_PANORAMA_EVENT1( PlayerEquipmentChange, C_CSPlayer* );
+DECLARE_PANORAMA_EVENT1( PlayerEquipmentChange, C_CSPlayer* );	// [CSGO2019] restored (was commented out)
 
 class CCSGO_BuyMenu : public panorama::CPanel2D
 {
