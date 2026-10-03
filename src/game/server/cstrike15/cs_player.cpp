@@ -13968,7 +13968,15 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	// [CSGO2019] Weapons handed out before this report arrived (the default items are given in the
 	// same tick as the report request) still have no skin. Update the Route-A paint field of every
 	// weapon that matches this slot's definition - that field is what all clients render from.
-	if ( pPlayer->IsAlive() && nDefIndex != 0 )
+	//
+	// [CSGO2019] Only touch the weapons in hand when the report is for the team the player is
+	// actually on: the client re-sends its *whole* loadout (every team) on each spawn, so the CT
+	// knife equipped in the menu was being swapped onto the player right after a switch to T -
+	// both teams ended up holding the same knife. The loadout storage above is updated for every
+	// team regardless.
+	const bool bReportForCurrentTeam = ( nTeam == pPlayer->GetTeamNumber() );
+
+	if ( pPlayer->IsAlive() && nDefIndex != 0 && bReportForCurrentTeam )
 	{
 		bool bMatchedExistingWeapon = false;
 
@@ -14037,6 +14045,11 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		{
 			Msg( "[loadout sync]   no weapon in a gear slot matches def %u (paint %d not applied)\n", ( unsigned )nDefIndex, nPaintKit );
 		}
+	}
+	else if ( pPlayer->IsAlive() && nDefIndex != 0 )
+	{
+		Msg( "[loadout sync]   team '%s' report for slot %s: player is on team %d - live weapons untouched\n",
+			 szTeam, szSlotName, pPlayer->GetTeamNumber() );
 	}
 
 	Msg( "[loadout sync] player %d: team %s slot %s -> def %u paint %d (default equipped item updated)\n", pPlayer->entindex(), szTeam, szSlotName, nDefIndex, nPaintKit );
