@@ -14121,12 +14121,17 @@ void CCSPlayer::StockPlayerAmmo( CBaseCombatWeapon *pNewWeapon )
 
 void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTeam, bool bMustBeTeamSpecific, CUtlVector< const CEconItemView* > &matchingWeapons )
 {
-	// [CSGO2019] Restored: this was a "Removed for partner depot" stub. Without it
-	// GiveNamedItem() never finds the item the player actually has equipped in that slot,
-	// so it falls through to schema item generation and - when that fails (offline listen
-	// server without GC/inventory) - to CreateEntityByName(), which spawns a weapon with an
-	// empty econ item view (definition index 0). Such a weapon has no weapon data at all and
-	// crashes as soon as weapon code touches GetWpnData() (CBaseCombatWeapon::GetWorldModel).
+	// [CSGO2019] Restored from the official build-730 server.dll (sub_10435BB0):
+	//
+	//   * if the requested item's definition has item_sub_position == "melee", the search
+	//     name is replaced by the team knife's *class* name (weapon_knife / weapon_knife_t),
+	//   * slots 0..2 come from the static default-loadout table
+	//     (CPlayerInventory::FindDefaultEquippedDefinitionItemBySlot),
+	//   * slots 2..25 come from the player's inventory (GetItemInLoadout),
+	//   * names are compared case-sensitively (strcmp) against the definition name,
+	//   * bMustBeTeamSpecific requires the item to be restricted to exactly one team
+	//     (GetUsedByTeam() != 0),
+	//   * the first match is added and the function returns.
 	if ( !pchName || !pchName[0] )
 		return;
 
@@ -14134,30 +14139,50 @@ void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTea
 	if ( !pInventory )
 		return;
 
-	for ( int iSlot = 0; iSlot < LOADOUT_POSITION_COUNT; ++iSlot )
+	if ( const CEconItemDefinition *pRequestedDef = GetItemSchema()->GetItemDefinitionByName( pchName ) )
+	{
+		const char *pszSubPos = pRequestedDef->GetRawDefinition()->GetString( "item_sub_position", NULL );
+		if ( !V_stricmp( pszSubPos, "melee" ) )
+			pchName = ( nTeam != TEAM_TERRORIST ) ? "weapon_knife" : "weapon_knife_t";
+	}
+
+	// static default loadout: slots 0..2
+	for ( int iSlot = 0; iSlot <= 2; ++iSlot )
+	{
+		CEconItemView *pDefault = pInventory->FindDefaultEquippedDefinitionItemBySlot( nTeam, iSlot );
+		if ( !pDefault )
+			continue;
+
+		const GameItemDefinition_t *pDefaultDef = pDefault->GetStaticData();
+		if ( !pDefaultDef || strcmp( pDefaultDef->GetDefinitionName(), pchName ) )
+			continue;
+
+		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, iSlot );
+		if ( pItem && pItem->IsValid() && pItem != pDefault )
+		{
+			const GameItemDefinition_t *pItemDef = pItem->GetStaticData();
+			if ( !bMustBeTeamSpecific || ( pItemDef && pItemDef->GetUsedByTeam() != 0 ) )
+				matchingWeapons.AddToTail( pItem );
+		}
+		return;
+	}
+
+	// player inventory: slots 2..25
+	for ( int iSlot = 2; iSlot <= 25; ++iSlot )
 	{
 		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, iSlot );
 		if ( !pItem || !pItem->IsValid() )
 			continue;
 
 		const GameItemDefinition_t *pItemDef = pItem->GetStaticData();
-		if ( !pItemDef )
+		if ( !pItemDef || strcmp( pItemDef->GetDefinitionName(), pchName ) )
 			continue;
 
-		// Callers pass either the definition name ("weapon_knife_t") or the item class
-		// ("weapon_knife", "weapon_glock"), so accept both. Note that these differ for the
-		// team knives: definition "weapon_knife_t" has item_class "weapon_knife".
-		const char *pszDefName = pItemDef->GetDefinitionName();
-		const char *pszClassName = pItemDef->GetItemClass();
-
-		if ( ( !pszDefName || V_stricmp( pszDefName, pchName ) ) &&
-			 ( !pszClassName || V_stricmp( pszClassName, pchName ) ) )
-			continue;
-
-		if ( bMustBeTeamSpecific && !pItemDef->CanBeUsedByTeam( nTeam ) )
+		if ( bMustBeTeamSpecific && pItemDef->GetUsedByTeam() == 0 )
 			continue;
 
 		matchingWeapons.AddToTail( pItem );
+		return;
 	}
 }
 

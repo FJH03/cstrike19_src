@@ -104,8 +104,17 @@ bool CItemImagePanel::BSetFromEconItem( const CEconItemView* pItem )
 	m_strImageFallback.Clear();
 
 	// Set with _large or _small as requested, and fallback to the undecorated path in case this item has no special sized alternatives.
-	CFmtStr strDefaultImage( "file://{images_econ}/%s%s.png", pItem->GetInventoryImage(), m_strDefaultImageAlternateSize.Get() );
-	CFmtStr strDefaultImageFallback( "file://{images_econ}/%s.png", pItem->GetInventoryImage() );
+	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_10475810): items whose
+	// definition has item_sub_position == "inv_graphic_art" ask for the graffiti-purpose image name.
+	EEconItemInventoryImagePurpose_t eImagePurpose = k_EEconItemInventoryImagePurpose_Generic;
+	if ( const GameItemDefinition_t *pImageDef = pItem->GetStaticData() )
+	{
+		const char *pszSubPosition = pImageDef->GetRawDefinition()->GetString( "item_sub_position", NULL );
+		if ( !V_strcmp( "inv_graphic_art", pszSubPosition ) )
+			eImagePurpose = k_EEconItemInventoryImagePurpose_Graffiti;
+	}
+	CFmtStr strDefaultImage( "file://{images_econ}/%s%s.png", pItem->GetInventoryImage( eImagePurpose ), m_strDefaultImageAlternateSize.Get() );
+	CFmtStr strDefaultImageFallback( "file://{images_econ}/%s.png", pItem->GetInventoryImage( eImagePurpose ) );
 
 	// HACK: Fake CEconItemViews have an itemid of 0, and changing this would be difficult because of old code using GetItemID()==0 to check if an item is real...
 	// This makes it hard to treat CEconItemViews the same... This check is to save off the itemid if this is a real item, and we assume BSetFromItemID will set it to
@@ -113,15 +122,33 @@ bool CItemImagePanel::BSetFromEconItem( const CEconItemView* pItem )
 	// UI code will use to interact with items. 
 	if ( pItem->GetItemID() != 0 )
 		m_ullItemID = pItem->GetItemID();
+	else
+	{
+		// [CSGO2019] Panels that are handed a def+paint reference item directly (the loadout
+		// wheel calls BSetFromEconItem without going through BSetFromItemID) used to keep a
+		// stale itemid, so the "is this still my item?" check in the image-ready callback below
+		// never matched and the panel kept showing the previous weapon. Store the same faux id
+		// the callback reports for unpainted/painted stock items.
+		m_ullItemID = CombinedItemIdMakeFromDefIndexAndPaint( pItem->GetItemDefinition()->GetDefinitionIndex(),
+															 ( uint16 )pItem->GetCustomPaintKitIndex() );
+	}
 	//Assert( m_ullItemID != 0 );
-	if ( pItem->HasGeneratedInventoryImage() )
+	// [CSGO2019] The depot only ships a handful of static icons (the rest live on the item CDN),
+	// so render the item locally when its icon file is missing. Without this the panel shows the
+	// engine's ERROR texture - that is what used to happen on the knife wheel.
+	CFmtStr strStaticImageFile( "resource/flash/%s.png", pItem->GetInventoryImage() );
+	const bool bHasStaticImage = g_pFullFileSystem->FileExists( strStaticImageFile.Get() )
+		|| g_pFullFileSystem->FileExists( strStaticImageFile.Get(), "GAME" );
+
+	if ( pItem->HasGeneratedInventoryImage() || !bHasStaticImage )
 	{
 		CEconItemView *pNonConstHack = const_cast< CEconItemView* > ( pItem );
 		const char* szCachedImage = pNonConstHack->GenerateCachedInventoryImageName();
 		if ( g_pFullFileSystem->FileExists( szCachedImage ) )
 		{
 			m_strImageFallback.Set( strDefaultImage.Get() );
-			SetImage( CFmtStr( "file://{images_econ}/../../%s", szCachedImage ).Get() );
+			CFmtStr strCachedURL( "file://{images_econ}/../../%s", szCachedImage );
+			SetImage( strCachedURL.Get() );
 		}
 		else
 		{
@@ -214,6 +241,7 @@ bool CItemImagePanel::OnImageLoaded( const panorama::CPanelPtr< panorama::IUIPan
 
 bool CItemImagePanel::OnImageFailedLoad( const panorama::CPanelPtr< panorama::IUIPanel > &pPanel, panorama::IImageSource *pImage )
 {
+
 	if ( ( pImage == GetImage() ) && !m_strImageFallback.IsEmpty() )
 	{
 		// Loading fallback image (asynchronously)

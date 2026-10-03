@@ -73,6 +73,11 @@
 // Dynamic attributes in the the Econ_Item SOCache need to be networked for demo recording!
 #define ECON_NETWORK_DYNAMIC_ATTRIBUTES_FOR_DEMOS
 
+// [CSGO2019] NOTE: the item's own attribute list (paint kit / seed / wear) stays off the wire in
+// this build: enabling ECON_NETWORK_ATTRIBUTES overflows the weapon send tables
+// ("Too many proxies for datatable DT_WeaponAK47."). Route-A carries just the paint kit through
+// CBaseCombatWeapon::m_nLocalPaintKit instead - see basecombatweapon_shared.h.
+
 
 #if defined(CLIENT_DLL) || defined(GAME_DLL)
 // Networking tables for attributes
@@ -975,6 +980,8 @@ void CEconItemView::EnsureDescriptionIsBuilt() const
 	// what the weapon selection / spectator UI needs.
 }
 
+#if defined( CLIENT_DLL )
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -1006,6 +1013,21 @@ void CEconItemView::SetGrayedOutReason( const char *pszGrayedOutReason )
 
 	MarkDescriptionDirty();
 }
+
+#else
+
+// The description cache members are client-only (see econ_item_view.h); the server only ever
+// calls these to keep the client-side cache coherent, so they are no-ops here - same as the
+// official server.
+void CEconItemView::MarkDescriptionDirty()
+{
+}
+
+void CEconItemView::SetGrayedOutReason( const char *pszGrayedOutReason )
+{
+}
+
+#endif // CLIENT_DLL
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -1111,8 +1133,14 @@ CEconItem *CEconItemView::GetSOCData( void ) const
 
 itemid_t CEconItemView::GetFauxItemIDFromDefinitionIndex( void ) const
 {
+	// [CSGO2019] Stock code encoded paint 0 unconditionally, because in a stock install every
+	// faux (def+paint) item is an unpainted base item - painted items are real GC items with a
+	// real item id. The local (no GC) inventory stores skins as def+paint reference items, so
+	// the paint kit has to be part of the faux id: the UI hands this id around and resolves it
+	// back through FindOrCreateEconItemViewForItemID(). Dropping the paint made every skin
+	// resolve to its unpainted weapon (duplicate names, base weapon icons).
 	return m_iItemDefinitionIndex
-		? CombinedItemIdMakeFromDefIndexAndPaint( m_iItemDefinitionIndex, 0 )
+		? CombinedItemIdMakeFromDefIndexAndPaint( m_iItemDefinitionIndex, ( uint16 )GetCustomPaintKitIndex() )
 		: 0ull; // invalid items cannot represent a faux ItemID
 }
 
@@ -3402,7 +3430,38 @@ const wchar_t *CEconItemView::GetItemName( bool bUncustomized /*= false*/ ) cons
 	{
 		locchar_t *pchBaseName = GLocalizationProvider()->Find( pDef->GetItemBaseName() );
 		if ( pchBaseName && pchBaseName[ 0 ] )
+		{
+			// [CSGO2019] Skins read "<weapon> | <skin>" (e.g. "M4A1\u6d88\u97f3\u578b | \u9f99\u738b").
+			// The official code emits this through the description name line; append the
+			// localized paint kit name here instead (same data, see EnsureDescriptionIsBuilt).
+			// The kit's display name is the "description_tag" token ("#PaintKit_x_Tag");
+			// "description_string" is the flavour text ("It has been painted ...").
+			// Paint kit 0 is the schema's "default" kit, which is what every unpainted item
+			// resolves to - those keep the plain weapon name.
+			if ( GetCustomPaintKitIndex() != 0 )
+			{
+				const CPaintKit *pPaintKit = GetCustomPaintKit();
+				locchar_t *pchPaintName = NULL;
+				if ( pPaintKit && pPaintKit->sDescriptionTag.Length() )
+					pchPaintName = GLocalizationProvider()->Find( pPaintKit->sDescriptionTag.String() );
+
+				if ( ( !pchPaintName || !pchPaintName[ 0 ] ) && pPaintKit && pPaintKit->sDescriptionString.Length() )
+					pchPaintName = GLocalizationProvider()->Find( pPaintKit->sDescriptionString.String() );
+
+				if ( pchPaintName && pchPaintName[ 0 ] )
+				{
+					// Rotate a few static buffers so several lookups in one frame do not clobber
+					// each other (callers convert/copy the result immediately).
+					static wchar_t s_wszSkinNames[ 4 ][ 256 ];
+					static int s_nSkinNameNext = 0;
+					wchar_t *pwzOut = s_wszSkinNames[ ( s_nSkinNameNext++ ) & 3 ];
+					V_snwprintf( pwzOut, ( int )V_ARRAYSIZE( s_wszSkinNames[ 0 ] ), L"%s | %s", pchBaseName, pchPaintName );
+					return pwzOut;
+				}
+			}
+
 			return pchBaseName;
+		}
 	}
 
 	return pwzDefaultName;

@@ -1120,7 +1120,35 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 
 C_ViewmodelAttachmentModel* C_BaseViewModel::FindArmModelForLoadoutPosition( loadout_positions_t nPosition ) const
 {
-	/* Removed for partner depot */
+	// [CSGO2019] Restored (was "Removed for partner depot"): return the arm model that belongs to
+	// the item equipped in that loadout slot. Only the hands slot has one - the econ glove.
+	C_CSPlayer *pPlayer = ToCSPlayer( const_cast< C_BaseViewModel * >( this )->GetOwner() );
+	if ( !pPlayer || !CSInventoryManager() )
+		return NULL;
+
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pInventory )
+		return NULL;
+
+	const CEconItemView *pItem = pInventory->GetItemInLoadout( pPlayer->GetTeamNumber(), nPosition );
+	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() )
+		return NULL;
+
+	const char *szModel = pItem->GetPlayerDisplayModel( pPlayer->GetTeamNumber() );
+	if ( !szModel || !*szModel )
+		return NULL;
+
+	FOR_EACH_VEC( m_vecViewmodelArmModels, i )
+	{
+		C_ViewmodelAttachmentModel *pEnt = m_vecViewmodelArmModels[ i ].Get();
+		if ( !pEnt )
+			continue;
+
+		CStudioHdr *pHdr = pEnt->GetModelPtr();
+		if ( pHdr && !V_stricmp( pHdr->pszName(), szModel ) )
+			return pEnt;
+	}
+
 	return NULL;
 }
 
