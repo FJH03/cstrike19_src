@@ -50,7 +50,7 @@ tier0/1/2/3  vstdlib  mathlib(+extended)  interfaces  appframework  ...
 
 | 模块 | 卡点 | 计划 |
 |---|---|---|
-| `client_panorama` / `panorama` / `panoramauiclient` | **V8 5.8.283 x64**。Goldy 的 `v8.def` 是另一个 V8 版本：我们需要的符号 37/37、17/17 不在其导出表里（`HandleScope::CreateHandle(Isolate*, Object*)` vs 他的 `(Isolate*, uint64)`），适配不了 | ① 从 Kisak-Strike release 取预编译 x64 `v8.dll`（进行中）② 否则按 V8 5.8.283 源码自编 |
+| `client_panorama` / `panorama` / `panoramauiclient` | **V8 5.8.283 x64**。Goldy 的 `v8.def` 是另一个 V8 版本：我们需要的符号 37/37、17/17 不在其导出表里（`HandleScope::CreateHandle(Isolate*, Object*)` vs 他的 `(Isolate*, uint64)`），适配不了 | ① 从 Kisak-Strike release 取预编译 x64 `v8.dll`（451MB，**未下完，暂缓**，下次继续：`game_client-kphys.zip` v0.0.8）② 否则按 V8 5.8.283 源码自编 |
 | `panorama_text_pango` | 需要 x64 的 pango/glib/freetype/fontconfig（`lib\common\win64\*.lib`） | 按 Goldy 的路子用 vcpkg 编（`pango:x64-windows fontconfig:x64-windows freetype:x64-windows glib:x64-windows`） |
 | `soundsystem` | 缺 1 个符号 `CAudioDeviceList::BuildDeviceList` | 待查（可能是 x64 条件编译问题） |
 | `hammer_dll` / `hammer_launcher` / `mxtoolkitwin32` / `hlmv` / `shadercompile_dll` / `FileSystemOpenDialog` / `vrad_dll` / `vvis_dll` | 工具类：MFC 强转、`GWL_USERDATA→GWLP_USERDATA`、`size_t` 传参、缺 `vmpi.lib`/libjpeg | 低优先级，逐个修 |
@@ -113,7 +113,7 @@ tier0/1/2/3  vstdlib  mathlib(+extended)  interfaces  appframework  ...
 
 ## 9. TODO
 
-- [ ] **V8 5.8.283 x64**：Kisak-Strike release 包（`%TEMP%\csgo2019_work\kisak_client.zip`，下载中）里取 `v8.dll`/`v8_libbase`/`v8_libplatform`，先核对 `HandleScope::CreateHandle` 签名；对不上就自编 V8 5.8.283。
+- [ ] **V8 5.8.283 x64**：从 Kisak-Strike release（`SwagSoftware/Kisak-Strike` v0.0.8，`game_client-kphys.zip`，451MB）里取 `v8.dll`/`v8_libbase`/`v8_libplatform`，先核对 `HandleScope::CreateHandle` 签名；对不上就自编 V8 5.8.283。（2026-10-04：下载中途取消，未完成文件已删，下次重下）
 - [ ] `client_panorama_win64.vcxproj` 补 v8 库引用（VPC 条件只给了 `$WIN32`）
 - [ ] pango/glib/freetype/fontconfig x64（vcpkg）→ `panorama_text_pango`
 - [ ] `soundsystem` 缺的符号
