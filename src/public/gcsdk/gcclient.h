@@ -17,6 +17,8 @@
 class ISteamGameCoordinator;
 struct GCMessageAvailable_t;
 class CTestEvent;
+class CMsgClientWelcome;
+class CMsgSOCacheSubscribed;
 
 namespace GCSDK
 {
@@ -111,6 +113,7 @@ public:
 
 	// Called when we receive a welcome message, to sync up our SO caches with the
 	// what the GC is telling us we have.
+	void ProcessWelcomeMsg( const CMsgClientWelcome &msg );
 	void ProcessSOCacheSubscribedMsg( const CMsgSOCacheSubscribed &msg );
 
 	/// Simulate inability to connect to DOTA's GC.

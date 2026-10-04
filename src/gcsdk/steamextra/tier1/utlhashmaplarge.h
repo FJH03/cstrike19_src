@@ -15,7 +15,10 @@
 
 #include "tier0/dbg.h"
 #include "bitvec.h"
+//#include "tier1/murmurhash3.h"
 #include "murmurhash3.h"
+
+// IsPowerOf2/ModPowerOf2 provided by tier0/basetypes.h
 
 // default comparison operator
 template <typename T>
@@ -80,7 +83,7 @@ struct CaseSensitiveStrEquals
 //
 //-----------------------------------------------------------------------------
 template <typename K, typename T, typename L = CDefEquals<K>, typename H = MurmurHash3Functor<K> > 
-class CUtlHashMapLarge : public base_utlmap_t
+class CUtlHashMapLarge
 {
 public:
 	// This enum exists so that FOR_EACH_MAP and FOR_EACH_MAP_FAST cannot accidentally
@@ -154,16 +157,6 @@ public:
 	// Finds an element
 	IndexType_t  Find( const KeyType_t &key ) const;
 
-	// Finds an element, using an alternate key type.
-	// Note that your hash must match whatever hashing
-	// mechanism you are using for the regular key class!
-	template < typename AltKeyType_t, typename EqualityLambda >
-	IndexType_t  FindAltKeyType(
-		const AltKeyType_t &key,
-		EqualityLambda &&equals, // e.g. []( const AltKeyType_t &l, const KeyType_t &r ){ return l == r; }
-		uint32 hash // e.g. MurmurHash3Item<AltKeyType_t>( key )
-	) const;
-
 	// has an element
 	bool HasElement( const KeyType_t &key ) const
 	{
@@ -210,16 +203,13 @@ private:
 	inline bool IsFreeNodeID( IndexType_t i ) const				{ return i < InvalidIndex(); }
 
 	int FindInBucket( int iBucket, const KeyType_t &key ) const;
-
-	template < typename AltKeyType_t, typename Equality >
-	int FindInBucketAlt( int iBucket, const AltKeyType_t &key, const Equality &equals ) const;
-
 	int AllocNode();
 	void RehashNodesInBucket( int iBucket );
 	void LinkNodeIntoBucket( int iBucket, int iNewNode );
 	void UnlinkNodeFromBucket( int iBucket, int iNewNode );
 	bool RemoveNodeFromBucket( int iBucket, int iNodeToRemove );
 	void IncrementalRehash();
+
 	struct HashBucket_t
 	{
 		IndexType_t m_iNode;
@@ -467,66 +457,6 @@ inline int CUtlHashMapLarge<K,T,L,H>::FindInBucket( int iBucket, const KeyType_t
 
 			iNode = m_memNodes[iNode].m_iNextNode;
 		}
-	}
-
-	return InvalidIndex();
-}
-
-
-
-//-----------------------------------------------------------------------------
-// Purpose: searches for an item by key, returning the index handle
-//-----------------------------------------------------------------------------
-template <typename K, typename T, typename L, typename H>
-template < typename AltKeyType_t, typename EqualityLambda >
-inline int CUtlHashMapLarge<K, T, L, H>::FindAltKeyType( const AltKeyType_t &key, EqualityLambda &&equals, uint32 hash ) const
-{
-	if ( m_cElements == 0 )
-		return InvalidIndex();
-
-	// find the bucket
-	int cBucketsToModAgainst = m_vecHashBuckets.Count();
-	int iBucket = basetypes::ModPowerOf2( hash, cBucketsToModAgainst );
-
-	// look in the bucket for the item
-	int iNode = FindInBucketAlt( iBucket, key, equals );
-	if ( iNode != InvalidIndex() )
-		return iNode;
-
-	// not found? we may have to look in older buckets
-	cBucketsToModAgainst >>= 1;
-	while ( cBucketsToModAgainst >= m_nMinRehashedBucket )
-	{
-		iBucket = basetypes::ModPowerOf2( hash, cBucketsToModAgainst );
-
-		if ( !m_bitsMigratedBuckets.Get( iBucket ) )
-		{
-			int iNode2 = FindInBucketAlt( iBucket, key, equals );
-			if ( iNode2 != InvalidIndex() )
-				return iNode2;
-		}
-
-		cBucketsToModAgainst >>= 1;
-	}
-
-	return InvalidIndex();
-}
-
-
-//-----------------------------------------------------------------------------
-// Purpose: searches for an item by key, returning the index handle
-//-----------------------------------------------------------------------------
-template <typename K, typename T, typename L, typename H>
-template < typename AltKeyType_t, typename Equality >
-inline int CUtlHashMapLarge<K, T, L, H>::FindInBucketAlt( int iBucket, const AltKeyType_t &key, const Equality &equals ) const
-{
-	IndexType_t iNode = m_vecHashBuckets[ iBucket ].m_iNode;
-	while ( iNode != InvalidIndex() )
-	{
-		const Node_t &node = m_memNodes[ iNode ];
-		if ( equals( key, node.m_key ) )
-			return iNode;
-		iNode = node.m_iNextNode;
 	}
 
 	return InvalidIndex();

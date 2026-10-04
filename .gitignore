@@ -30,8 +30,6 @@ qr_render.ps1
 _pbin/
 _pbin_x/
 _pbin_extract.ps1
-_dump_official_api.ps1
-_scan_strings.ps1
 src/hammer/Hammer___Win32_Release/
 src/vscript/languages/squirrel/vsquirrel/init_nut.h
 

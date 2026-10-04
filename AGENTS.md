@@ -42,3 +42,4 @@
 - IDA 数据库（gitignore）：`_ida_work\client_panorama_730.dll.i64`、`_ida_work\server_official_730.dll.i64`；跑 idalib 脚本用 `PYTHONPATH=E:\ida\idalib\python`。
 - 长期有用的脚本放受跟踪的 `tools\`，其余留在 `%TEMP%\csgo2019_work\`。
 - 现状 / 进度 / 历史：`PROGRESS.md`。
+- 64 位移植（路线 / 构建参数 / 已补的库 / 模块状态 / 坑 / TODO）：**`X64_PORT.md`**（64 位相关工作先看它）。

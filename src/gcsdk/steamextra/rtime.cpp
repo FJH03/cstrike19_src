@@ -1,13 +1,12 @@
-﻿//====== Copyright � 1996-2005, Valve Corporation, All rights reserved. =======
+//========= Copyright Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Encapsulates real world (wall clock) time
 //
 //=============================================================================
-
-#include "stdafx.h"
 #ifdef POSIX
 #include <sys/time.h>
 #else
+#include "stdafx.h"
 #include "winlite.h"
 #endif
 #include "rtime.h"
@@ -83,13 +82,13 @@ static char* _strptime(const char *s, const char *format, struct tm *tm) {
 		  tm->tm_wday = -1;
 		  for (int i = 0; i < 7; ++i) {
 			  len = static_cast<int>(strlen(kWeekAbbr[i]));
-			  if (strnicmp(kWeekAbbr[i], s, len) == 0) {
+			  if (V_strnicmp(kWeekAbbr[i], s, len) == 0) {
 				  tm->tm_wday = i;
 				  break;
 			  }
 
 			  len = static_cast<int>(strlen(kWeekFull[i]));
-			  if (strnicmp(kWeekFull[i], s, len) == 0) {
+			  if ( V_strnicmp(kWeekFull[i], s, len) == 0) {
 				  tm->tm_wday = i;
 				  break;
 			  }
@@ -105,13 +104,13 @@ static char* _strptime(const char *s, const char *format, struct tm *tm) {
 		  tm->tm_mon = -1;
 		  for (int i = 0; i < 12; ++i) {
 			  len = static_cast<int>(strlen(kMonthAbbr[i]));
-			  if (strnicmp(kMonthAbbr[i], s, len) == 0) {
+			  if ( V_strnicmp(kMonthAbbr[i], s, len) == 0) {
 				  tm->tm_mon = i;
 				  break;
 			  }
 
 			  len = static_cast<int>(strlen(kMonthFull[i]));
-			  if (strnicmp(kMonthFull[i], s, len) == 0) {
+			  if ( V_strnicmp(kMonthFull[i], s, len) == 0) {
 				  tm->tm_mon = i;
 				  break;
 			  }
@@ -207,17 +206,13 @@ char CRTime::sm_rgchLocalDateCur[16]="";
 RTime32 CRTime::sm_nTimeCur = 0;
 
 
-
-
 //-----------------------------------------------------------------------------
 // CRTimeDuration
 //-----------------------------------------------------------------------------
 bool CRTimeDuration::ParseDurationHoursMinutesSeconds( const char* szDuration )
 {
 	MakeZero();
-
 	int numColons = 0;
-
 	int amount = 0;
 	char c;
 	while( (c = *szDuration++) != '\0' )
@@ -232,7 +227,6 @@ bool CRTimeDuration::ParseDurationHoursMinutesSeconds( const char* szDuration )
 			numColons++;
 			if ( numColons == 3 )
 				return false;
-
 			m_nDiffs[kDiffMinutes] = m_nDiffs[kDiffSeconds];
 			m_nDiffs[kDiffSeconds] = amount;
 			amount = 0;
@@ -242,7 +236,6 @@ bool CRTimeDuration::ParseDurationHoursMinutesSeconds( const char* szDuration )
 			return false;
 		}
 	}
-
 	m_nDiffs[kDiffHours] = m_nDiffs[kDiffMinutes];
 	m_nDiffs[kDiffMinutes] = m_nDiffs[kDiffSeconds];
 	m_nDiffs[kDiffSeconds] = amount;
@@ -252,45 +245,33 @@ bool CRTimeDuration::ParseDurationHoursMinutesSeconds( const char* szDuration )
 bool CRTimeDuration::ParseDurationISO8601( const char* szDuration )
 {
 	MakeZero();
-
 	if ( !szDuration )
 		return false;
-
-	// strip optional "P"
 	if ( *szDuration == 'P' )
 		szDuration++;
-
-	bool foundTimeMarker = false; // have we seen the 'T' marker that separates the day component from the time component?
+	bool foundTimeMarker = false;
 	char c;
 	while( (c = *szDuration++) != '\0' )
 	{
 		if ( c == 'T' )
 		{
 			if ( foundTimeMarker )
-				return false; // multiple 'T' in string
-
+				return false;
 			foundTimeMarker = true;
 			continue;
 		}
-
-		// Parse value
 		if ( c < '0' || c > '9' )
-			return false; // no duration
-
+			return false;
 		int amount = c - '0';
 		while( (c = *szDuration++) != '\0' )
 		{
 			if ( c < '0' || c > '9' )
 				break;
-
 			amount *= 10;
 			amount += c - '0';
 		}
-
-		// Parse duration character
 		if ( c == '\0' )
 			return false;
-
 		if ( foundTimeMarker )
 		{
 			switch ( toupper( c ) )
@@ -313,52 +294,30 @@ bool CRTimeDuration::ParseDurationISO8601( const char* szDuration )
 			}
 		}
 	}
-
 	return true;
 }
 
 bool CRTimeDuration::ParseDuration( const char* szDuration )
 {
 	MakeZero();
-
 	if ( !szDuration )
 		return false;
-
-	// Parse as [hours:][minutes]:[seconds]
 	if ( strchr( szDuration, ':' ) )
-	{
 		return ParseDurationHoursMinutesSeconds( szDuration );
-	}
-	else
-	{
-		return ParseDurationISO8601( szDuration );
-	}
+	return ParseDurationISO8601( szDuration );
 }
 
 void CRTimeDuration::TimeAdd( int amount, ETimeUnit unit )
 {
 	switch(unit) {
-	case k_ETimeUnitSecond:
-		m_nDiffs[kDiffSeconds] += amount;
-		break;
-	case k_ETimeUnitMinute:
-		m_nDiffs[kDiffMinutes] += amount;
-		break;
-	case k_ETimeUnitHour:
-		m_nDiffs[kDiffHours] += amount;
-		break;
-	case k_ETimeUnitDay:
-		m_nDiffs[kDiffDays] += amount;
-		break;
-	case k_ETimeUnitWeek:
-		m_nDiffs[kDiffDays] += amount * 7;
-		break;
-	case k_ETimeUnitMonth:
-		m_nDiffs[kDiffMonths] += amount;
-		break;
-	case k_ETimeUnitYear:
-		m_nDiffs[kDiffYears] += amount;
-		break;
+	case k_ETimeUnitSecond: m_nDiffs[kDiffSeconds] += amount; break;
+	case k_ETimeUnitMinute: m_nDiffs[kDiffMinutes] += amount; break;
+	case k_ETimeUnitHour: m_nDiffs[kDiffHours] += amount; break;
+	case k_ETimeUnitDay: m_nDiffs[kDiffDays] += amount; break;
+	case k_ETimeUnitWeek: m_nDiffs[kDiffDays] += amount * 7; break;
+	case k_ETimeUnitMonth: m_nDiffs[kDiffMonths] += amount; break;
+	case k_ETimeUnitYear: m_nDiffs[kDiffYears] += amount; break;
+	default: break;
 	}
 }
 
@@ -373,24 +332,16 @@ time_t CRTimeDuration::ApplyToTm( struct tm *pTm ) const
 	return mktime( pTm );
 }
 
-
 int CRTimeDuration::Divide( RTime32 start, RTime32 target ) const
 {
-	const CRTimeDuration& period = *this;
-
 	bool zero = true;
 	for ( int i = 0; i < kNumDiff; ++i )
 	{
-		Assert( m_nDiffs[i] >= 0 );
 		if ( m_nDiffs[i] > 0 )
 			zero = false;
 	}
-	
-	// Avoid divide by zero infinite loop
-	Assert( !zero );
-	if ( zero ) return 0;
-
-	// Handle negative time periods
+	if ( zero )
+		return 0;
 	bool flipSign = false;
 	if( target < start )
 	{
@@ -399,95 +350,71 @@ int CRTimeDuration::Divide( RTime32 start, RTime32 target ) const
 		start = newStart;
 		flipSign = true;
 	}
-
 	int min = 0;
 	int max = 1;
-
-	// We are looking for the maximum value of "scale" such that
-	//    start + (period * scale) <= target
-
-	// First, grow max until we pass target
 	for ( ;; )
 	{
-		RTime32 testTarget = CRTime::RTime32Add( start, period * max );
-
-		// REI: not sure how to handle failure here
+		RTime32 testTarget = CRTime::RTime32Add( start, *this * max );
 		if ( testTarget < k_RTime32MinValid )
 			return 0;
-
 		if(testTarget > target)
 			break;
-
 		min = max;
 		max *= 2;
 	}
-
-	// Invariant at this point
-	//     start + (period * min) <= target
-	//     start + (period * max) >  target
 	while ( max - min > 1 )
 	{
 		int mid = ( min + max ) / 2;
-		RTime32 testTarget = CRTime::RTime32Add( start, period * mid );
-
-		// REI: not sure how to handle failure here
+		RTime32 testTarget = CRTime::RTime32Add( start, *this * mid );
 		if ( testTarget < k_RTime32MinValid )
 			return 0;
-
 		if ( testTarget > target )
 			max = mid;
 		else
 			min = mid;
 	}
-
-	Assert( max - min == 1 );
-
-	// Now we have
-	//   start + (period * min    ) <= target
-	//   start + (period * (min+1)) >  target
-	//
-	// Therefore floor( (target - start) / period ) = min
 	return flipSign ? ( -min ) : min;
 }
 
-// Display as a string to a temporary buffer
 const char* CRTimeDuration::Render() const
 {
-	char* result = GetPchTempTextBuffer();
+	static char result[64];
 	char* buf = result;
-
 	*buf++ = 'P';
-
 	bool bAny = false;
 	bool bShort = false;
 	for ( int i = 0; i < kNumDiff; ++i )
 	{
 		if ( m_nDiffs[i] == 0 )
 			continue;
-
 		bAny = true;
 		if ( i >= kDiffHours && !bShort )
 		{
 			bShort = true;
 			*buf++ = 'T';
 		}
-
 		buf += sprintf( buf, "%d", m_nDiffs[i] );
-
 		static const char diffChars[] = "YMDHMS";
-		COMPILE_TIME_ASSERT( V_ARRAYSIZE( diffChars ) == kNumDiff + 1 ); // +1 for implicit \0 at end of string
 		*buf++ = diffChars[i];
 	}
-
 	if ( !bAny )
 	{
 		*buf++ = '0';
 		*buf++ = 'S';
 	}
-
 	*buf = '\0';
-
 	return result;
+}
+
+RTime32 CRTime::RTime32Add( const RTime32 rtime32, const CRTimeDuration& duration )
+{
+	time_t timeCur = rtime32;
+	struct tm tmStruct;
+	struct tm *ptmCur = Plat_localtime( &timeCur, &tmStruct );
+	if ( !ptmCur )
+		return k_RTime32Nil;
+	ptmCur->tm_isdst = -1;
+	return duration.ApplyToTm( ptmCur );
 }
 
 
@@ -532,7 +459,7 @@ void CRTime::UpdateRealTime()
 	if ( sm_nTimeCur < nTimePrev )
 	{
 		// time can go backwards sometimes if clock sync adjusts system time; warn when this happens
-		EmitInfo( SPEW_SYSTEM_MISC, SPEW_ALWAYS, LOG_ALWAYS, "Warning: system time went backward by %d seconds\n", ( nTimePrev - sm_nTimeCur ) );
+		EmitInfo( GCSDK::SPEW_SYSTEM_MISC, SPEW_ALWAYS, LOG_ALWAYS, "Warning: system time went backward by %d seconds\n", ( nTimePrev - sm_nTimeCur ) );
 	}
 
 	// update our time from file time once per second
@@ -596,19 +523,24 @@ void CRTime::SetSystemClock( RTime32 rTime32Current )
 // Purpose: Renders the time
 // Output :	ptr to time string
 //-----------------------------------------------------------------------------
-const char* CRTime::Render() const
+const char* CRTime::Render( char (&buf)[k_RTimeRenderBufferSize] ) const
 {
-	return Render( m_nStartTime );
+	return Render( m_nStartTime, buf );
 }
-
 
 //-----------------------------------------------------------------------------
 // Purpose: Renders the time - static function
 // Input  : rTime32 - time to render
 // Output :	ptr to time string
 //-----------------------------------------------------------------------------
-const char* CRTime::Render( const RTime32 rTime32 )
+const char* CRTime::Render( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize] )
 {
+	if ( !buf )
+	{
+		Assert( buf );
+		return nullptr;
+	}
+
 	// The return value string contains exactly 26 characters and has the form:	Wed Jan 02 02:03:55 1980\n\0
 	time_t tTime = rTime32;
 	char pchTime[32];
@@ -619,19 +551,16 @@ const char* CRTime::Render( const RTime32 rTime32 )
 	Assert( Q_strlen( pchTime ) == 25 );
 	pchTime[ 24 ] = '\0';
 
-	// Store the result in a temporary buffer, so that you can use several in a single printf.
-	char *pchRet = GetPchTempTextBuffer();
-
 	if ( rTime32 == k_RTime32Infinite )
-		Q_strncpy( pchRet, "Infinite time value", GetCchTempTextBuffer() );
-	if ( rTime32 == k_RTime32Nil )
-		Q_strncpy( pchRet, "Nil time value", GetCchTempTextBuffer() );
-	if ( rTime32 < k_RTime32MinValid )
-		Q_strncpy( pchRet, "Invalid time value", GetCchTempTextBuffer() );
+		Q_strncpy( buf, "Infinite time value", k_RTimeRenderBufferSize );
+	else if ( rTime32 == k_RTime32Nil )
+		Q_strncpy( buf, "Nil time value", k_RTimeRenderBufferSize );
+	else if ( rTime32 < k_RTime32MinValid )
+		Q_strncpy( buf, "Invalid time value", k_RTimeRenderBufferSize );
+	else
+		Q_strncpy( buf, pchTime, k_RTimeRenderBufferSize );
 
-	Q_strncpy( pchRet, pchTime, GetCchTempTextBuffer() );
-
-	return pchRet;
+	return buf;
 }
 
 //-----------------------------------------------------------------------------
@@ -753,10 +682,6 @@ int CRTime::GetISOWeekOfYear() const
 		return false; /* no leap */
 }
 
-#if (defined ( _MSC_VER ) && _MSC_VER >= 1900)
-#define timezone _timezone
-#define daylight _daylight
-#endif // _MSC_VER
 
 //-----------------------------------------------------------------------------
 // Purpose: Calculate and return a time value corresponding to given sting
@@ -826,7 +751,7 @@ RTime32 CRTime::RTime32FromFmtString( const char *pchFmt, const char* pchValue )
 		int i;
 		for ( i = 0; i < 12; i++ )
 		{
-			if ( StringHasPrefix( rgszMonthNames[i], pchMnt ) )
+			if ( !V_strnicmp( rgszMonthNames[i], pchMnt, 3 ) )
 				break;
 		}
 		if ( i < 12 )
@@ -874,6 +799,11 @@ RTime32 CRTime::RTime32FromFmtString( const char *pchFmt, const char* pchValue )
 		// The rational thing to do here would be to call mkgmtime() instead of mktime(),
 		// but that function isn't available in unix-land.
 		// SO, instead we will MANUALLY convert this tm back to local time
+
+#if ( defined( _MSC_VER ) && _MSC_VER >= 1900 )
+		#define timezone _timezone
+		#define daylight _daylight
+#endif
 
 		// subtract timezone, which is in SECONDS. timezone is (UTC - local), so local = UTC - timezone
 		tm.tm_sec -= timezone;
@@ -940,10 +870,15 @@ RTime32 CRTime::RTime32FromRFC3339UTCString( const char* pchValue )
 // Purpose: Output time in RFC3339 format (assumes UTC)
 //-----------------------------------------------------------------------------
 // STATIC
-const char* CRTime::RTime32ToRFC3339UTCString( const RTime32 rTime32 )
+const char* CRTime::RTime32ToRFC3339UTCString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize] )
 {
+	if ( !buf )
+	{
+		Assert( buf );
+		return nullptr;
+	}
+
 	// Store the result in a temporary buffer, so that you can use several in a single printf.
-	char *pchTime = GetPchTempTextBuffer();
 	time_t tTime = rTime32; 
 	struct tm tmStruct;
 	struct tm *ptm = Plat_gmtime( &tTime, &tmStruct );
@@ -957,8 +892,8 @@ const char* CRTime::RTime32ToRFC3339UTCString( const RTime32 rTime32 )
 	if ( rTime32 < k_RTime32MinValid || !ptm )
 		return "Invalid time value";
 
-	Q_snprintf( pchTime, GetCchTempTextBuffer(), "%04u-%02u-%02uT%02u:%02u:%02uZ", ptm->tm_year+1900, ptm->tm_mon+1, ptm->tm_mday, ptm->tm_hour, ptm->tm_min, ptm->tm_sec );	
-	return pchTime;
+	Q_snprintf( buf, k_RTimeRenderBufferSize, "%04u-%02u-%02uT%02u:%02u:%02uZ", ptm->tm_year+1900, ptm->tm_mon+1, ptm->tm_mday, ptm->tm_hour, ptm->tm_min, ptm->tm_sec );	
+	return buf;
 }
 
 
@@ -1018,10 +953,14 @@ RTime32 CRTime::RTime32FromString( const char* pszValue )
 // Output:	const char * -- only usable till the next yield
 //-----------------------------------------------------------------------------
 // STATIC
-const char* CRTime::RTime32ToString( const RTime32 rTime32, bool bNoPunct /*=false*/, bool bOnlyDate /*= false*/ )
+const char* CRTime::RTime32ToString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize], bool bNoPunct /*=false*/, bool bOnlyDate /*= false*/ )
 {
+	if ( !buf )
+	{
+		return nullptr;
+	}
+
 	// Store the result in a temporary buffer, so that you can use several in a single printf.
-	char *pchTime = GetPchTempTextBuffer();
 	time_t tTime = rTime32; 
 	struct tm tmStruct;
 	struct tm *ptm = Plat_localtime( &tTime, &tmStruct );
@@ -1039,17 +978,17 @@ const char* CRTime::RTime32ToString( const RTime32 rTime32, bool bNoPunct /*=fal
 
 	if ( bOnlyDate )
 	{
-		Q_snprintf( pchTime, GetCchTempTextBuffer(), pchOnlyDateFmt, 
+		Q_snprintf( buf, k_RTimeRenderBufferSize, pchOnlyDateFmt, 
 			ptm->tm_year+1900, ptm->tm_mon+1, ptm->tm_mday );
 	}
 	else
 	{
-		Q_snprintf( pchTime, GetCchTempTextBuffer(), pchDateTimeFmt, 
+		Q_snprintf( buf, k_RTimeRenderBufferSize, pchDateTimeFmt, 
 			ptm->tm_year+1900, ptm->tm_mon+1, ptm->tm_mday,
 			ptm->tm_hour, ptm->tm_min, ptm->tm_sec );
 	}
 
-	return pchTime;
+	return buf;
 }
 
 
@@ -1060,16 +999,20 @@ const char* CRTime::RTime32ToString( const RTime32 rTime32, bool bNoPunct /*=fal
 // Output:	const char * -- only usable till the next yield
 //-----------------------------------------------------------------------------
 // STATIC
-const char* CRTime::RTime32ToDayString( const RTime32 rTime32, bool bGMT )
+const char* CRTime::RTime32ToDayString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize], bool bGMT )
 {
+	if ( !buf )
+	{
+		return nullptr;
+	}
+
 	// Store the result in a temporary buffer, so that you can use several in a single printf.
-	char *pchTime = GetPchTempTextBuffer();
 	time_t tTime = rTime32; 
 	struct tm tmStruct;
 	struct tm *ptm = bGMT ? Plat_gmtime( &tTime, &tmStruct ) : Plat_localtime( &tTime, &tmStruct );
 
-	DbgVerify( strftime( pchTime, GetCchTempTextBuffer(), "%b %d", ptm ) );
-	return pchTime;
+	DbgVerify( strftime( buf, k_RTimeRenderBufferSize, "%b %d", ptm ) );
+	return buf;
 }
 
 
@@ -1079,11 +1022,8 @@ const char* CRTime::RTime32ToDayString( const RTime32 rTime32, bool bGMT )
 //			the day represented by rtime32
 //-----------------------------------------------------------------------------
 // STATIC
-RTime32 CRTime::RTime32BeginningOfDay( const RTime32 rtime32, bool bGMT )
+RTime32 CRTime::RTime32BeginningOfDay( const RTime32 rtime32 )
 {
-	if ( bGMT )
-		return ( rtime32 / (24*3600) ) * (24*3600); // round it to GMT 0:00:00
-
 	time_t timeCur = rtime32;
 	struct tm tmStruct;
 	struct tm *ptmCur = Plat_localtime( &timeCur, &tmStruct );
@@ -1321,26 +1261,6 @@ RTime32 CRTime::RTime32MonthAddChooseDay( int nNthDayOfMonth, RTime32 rtime32Sta
 	return rtime32Target;
 }
 
-
-//-----------------------------------------------------------------------------
-// Purpose: Add or subtract a time duration from the current value
-// Input:	rtime32 -				Reference time
-//			diff -					A time duration to modify by
-//
-// Return:	The newly calculated offset time (the input is unmodified)
-//-----------------------------------------------------------------------------
-// STATIC
-RTime32 CRTime::RTime32Add( const RTime32 rtime32, const CRTimeDuration& duration )
-{
-	time_t timeCur = rtime32;
-	struct tm tmStruct;
-	struct tm *ptmCur = Plat_localtime( &timeCur, &tmStruct );
-	if ( !ptmCur )
-		return k_RTime32Nil;
-
-	ptmCur->tm_isdst = -1;
-	return duration.ApplyToTm( ptmCur );
-}
 
 //-----------------------------------------------------------------------------
 // Purpose: Add or subtract N units of time from the current value.

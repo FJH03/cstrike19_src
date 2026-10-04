@@ -192,7 +192,7 @@ $Project "client"
 
 $Project "client_panorama"
 {
-	"game/client/client_cstrike15_panorama.vpc"	[($OSXALL || $WIN32 || $X360 || $PS3 || $POSIX) ]
+	"game/client/client_cstrike15_panorama.vpc"	[($OSXALL || $WIN32 || $WIN64 || $X360 || $PS3 || $POSIX) ]
 }
 
 $Project "client_sf_panorama"
@@ -1053,28 +1053,28 @@ $Project "particles"
 
 $Project "panorama"
 {
-	"panorama/panorama.vpc"	[$WIN32 || $POSIX]
+	"panorama/panorama.vpc"	[$WIN32 || $WIN64 || $POSIX]
 
 }
 
 $Project "panorama_s1wrapper"
 {
-	"panorama_s1wrapper/panorama_s1wrapper.vpc" [$WIN32 || $POSIX]
+	"panorama_s1wrapper/panorama_s1wrapper.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panorama_text_pango"
 {
-	"panorama/panorama_text_pango.vpc" [$WIN32 || $POSIX]
+	"panorama/panorama_text_pango.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panorama_client"
 {
-	"panorama/panorama_client.vpc" [$WIN32 || $POSIX]
+	"panorama/panorama_client.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panoramauiclient"
 {
-	"panoramauiclient/panoramauiclient.vpc" [$WIN32 || $POSIX]
+	"panoramauiclient/panoramauiclient.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "vpklib"
