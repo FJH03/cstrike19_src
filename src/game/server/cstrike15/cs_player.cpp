@@ -17791,6 +17791,47 @@ bool CCSPlayer::TakeControlOfBot( CCSBot *pBot, bool bSkipTeamCheck )
 
 	CWeaponCSBase * pBotWeapon = pBot->GetActiveCSWeapon();
 	CBaseViewModel * pBotVM = pBot->GetViewModel();
+	struct BotLoadoutWeapon_t
+	{
+		CWeaponCSBase *pWeapon;
+		int nClip1;
+		int nClip2;
+		int nReserve1;
+		int nReserve2;
+	};
+	CUtlVector< BotLoadoutWeapon_t > botLoadoutWeapons;
+	for ( int i = 0; i < MAX_WEAPONS; ++i )
+	{
+		CWeaponCSBase *pLoadoutWeapon = dynamic_cast< CWeaponCSBase * >( pBot->GetWeapon( i ) );
+		if ( !pLoadoutWeapon )
+			continue;
+
+		const int nGearSlot = pLoadoutWeapon->GetGearSlot();
+		if ( nGearSlot != GEAR_SLOT_RIFLE && nGearSlot != GEAR_SLOT_PISTOL && nGearSlot != GEAR_SLOT_KNIFE )
+			continue;
+
+		BotLoadoutWeapon_t &restore = botLoadoutWeapons[ botLoadoutWeapons.AddToTail() ];
+		restore.pWeapon = pLoadoutWeapon;
+		restore.nClip1 = pLoadoutWeapon->m_iClip1;
+		restore.nClip2 = pLoadoutWeapon->m_iClip2;
+		restore.nReserve1 = pLoadoutWeapon->GetReserveAmmoCount( AMMO_POSITION_PRIMARY );
+		restore.nReserve2 = pLoadoutWeapon->GetReserveAmmoCount( AMMO_POSITION_SECONDARY );
+	}
+	CEconItemView botWeaponItem;
+	const bool bBotWeaponItemValid = pBotWeapon && pBotWeapon->GetEconItemView() &&
+		pBotWeapon->GetEconItemView()->IsValid();
+	if ( bBotWeaponItemValid )
+		botWeaponItem = *pBotWeapon->GetEconItemView();
+
+	const int nBotClip1 = pBotWeapon ? pBotWeapon->m_iClip1 : WEAPON_NOCLIP;
+	const int nBotClip2 = pBotWeapon ? pBotWeapon->m_iClip2 : WEAPON_NOCLIP;
+	const int nBotReserveAmmo1 = pBotWeapon ? pBotWeapon->GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) : 0;
+	const int nBotReserveAmmo2 = pBotWeapon ? pBotWeapon->GetReserveAmmoCount( AMMO_POSITION_SECONDARY ) : 0;
+	const float flBotAccuracyPenalty = pBotWeapon ? pBotWeapon->m_fAccuracyPenalty : 0.0f;
+	const float flBotRecoilIndex = pBotWeapon ? pBotWeapon->m_flRecoilIndex : 0.0f;
+	const bool bBotBurstMode = pBotWeapon ? pBotWeapon->m_bBurstMode : false;
+	const bool bBotSilencerOn = pBotWeapon ? pBotWeapon->m_bSilencerOn : false;
+	const float flBotDoneSwitchingSilencer = pBotWeapon ? pBotWeapon->m_flDoneSwitchingSilencer : 0.0f;
 	
 	const float flBotNextAttack = pBot->GetNextAttack();
 	const float flBotWeaponNextPrimaryAttack = pBotWeapon ? pBotWeapon->m_flNextPrimaryAttack : gpGlobals->curtime;
@@ -17922,11 +17963,66 @@ bool CCSPlayer::TakeControlOfBot( CCSBot *pBot, bool bSkipTeamCheck )
 	pBot->DispatchUpdateTransmitState();
 	DispatchUpdateTransmitState();
 
-	CBaseCombatWeapon* pWeapon = pBotWeapon ? CSWeapon_OwnsThisType( pBotWeapon->GetEconItemView() ) : NULL;
+	CBaseCombatWeapon* pWeapon = NULL;
+	for ( int iLoadoutWeapon = 0; iLoadoutWeapon < botLoadoutWeapons.Count(); ++iLoadoutWeapon )
+	{
+		CWeaponCSBase *pBotLoadoutWeapon = botLoadoutWeapons[ iLoadoutWeapon ].pWeapon;
+		if ( !pBotLoadoutWeapon || !pBotLoadoutWeapon->GetEconItemView() || !pBotLoadoutWeapon->GetEconItemView()->IsValid() )
+			continue;
+
+		const CEconItemView *pLoadoutItem = pBotLoadoutWeapon->GetEconItemView();
+		CBaseCombatWeapon *pCurrentWeapon = NULL;
+		for ( int i = 0; i < MAX_WEAPONS; ++i )
+		{
+			CWeaponCSBase *pOwnedWeapon = dynamic_cast< CWeaponCSBase * >( GetWeapon( i ) );
+			if ( pOwnedWeapon && pOwnedWeapon->GetEconItemView() &&
+				*pOwnedWeapon->GetEconItemView() == *pLoadoutItem )
+			{
+				pCurrentWeapon = pOwnedWeapon;
+				break;
+			}
+		}
+
+		if ( !pCurrentWeapon )
+		{
+			pCurrentWeapon = dynamic_cast< CBaseCombatWeapon * >( GiveNamedItem( pBotLoadoutWeapon->GetClassname(), 0, pLoadoutItem ) );
+		}
+
+		if ( !pCurrentWeapon )
+			pCurrentWeapon = Weapon_OwnsThisType( pBotLoadoutWeapon->GetClassname() );
+		if ( pCurrentWeapon )
+		{
+			if ( pBotLoadoutWeapon == pBotWeapon )
+				pWeapon = pCurrentWeapon;
+
+			pCurrentWeapon->m_iClip1 = botLoadoutWeapons[ iLoadoutWeapon ].nClip1;
+			pCurrentWeapon->m_iClip2 = botLoadoutWeapons[ iLoadoutWeapon ].nClip2;
+			pCurrentWeapon->SetReserveAmmoCount( AMMO_POSITION_PRIMARY, botLoadoutWeapons[ iLoadoutWeapon ].nReserve1, true );
+			pCurrentWeapon->SetReserveAmmoCount( AMMO_POSITION_SECONDARY, botLoadoutWeapons[ iLoadoutWeapon ].nReserve2, true );
+		}
+	}
+
+	// If the active item is not a primary, pistol, or knife, retain the old
+	// classname fallback so grenades and other utility items still work.
+	if ( !pWeapon && pBotWeapon && szBotWeaponClassname[ 0 ] )
+		pWeapon = Weapon_OwnsThisType( szBotWeaponClassname );
 
 	if ( pWeapon )
 	{
 		Weapon_Switch( pWeapon );
+		pWeapon->m_iClip1 = nBotClip1;
+		pWeapon->m_iClip2 = nBotClip2;
+		pWeapon->SetReserveAmmoCount( AMMO_POSITION_PRIMARY, nBotReserveAmmo1, true );
+		pWeapon->SetReserveAmmoCount( AMMO_POSITION_SECONDARY, nBotReserveAmmo2, true );
+
+		if ( CWeaponCSBase *pCSWeapon = dynamic_cast< CWeaponCSBase * >( pWeapon ) )
+		{
+			pCSWeapon->m_fAccuracyPenalty = flBotAccuracyPenalty;
+			pCSWeapon->m_flRecoilIndex = flBotRecoilIndex;
+			pCSWeapon->m_bBurstMode = bBotBurstMode;
+			pCSWeapon->m_bSilencerOn = bBotSilencerOn;
+			pCSWeapon->m_flDoneSwitchingSilencer = flBotDoneSwitchingSilencer;
+		}
 
 		pWeapon->SendWeaponAnim( eBotWeaponActivity );
 		pWeapon->SetCycle( flBotWeaponCycle );

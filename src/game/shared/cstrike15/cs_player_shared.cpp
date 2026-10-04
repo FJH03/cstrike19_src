@@ -3593,7 +3593,27 @@ AcquireResult::Type CCSPlayer::CanAcquire( const CEconItemView *pItem, AcquireMe
 //-----------------------------------------------------------------------------
 CWeaponCSBase* CCSPlayer::CSWeapon_OwnsThisType( const CEconItemView *pItem ) const
 {
-	/** Removed for partner depot **/
+	if ( !pItem || !pItem->IsValid() )
+		return NULL;
+
+	const CEconItemDefinition *pItemDef = pItem->GetItemDefinition();
+	if ( !pItemDef )
+		return NULL;
+
+	// Econ item views are the authoritative identity for CS weapons. Match the
+	// definition rather than the entity classname so custom knives and painted
+	// weapons are handled the same way as their base entities.
+	for ( int i = 0; i < MAX_WEAPONS; ++i )
+	{
+		CWeaponCSBase *pWeapon = dynamic_cast< CWeaponCSBase * >( GetWeapon( i ) );
+		if ( !pWeapon || !pWeapon->GetEconItemView() || !pWeapon->GetEconItemView()->IsValid() )
+			continue;
+
+		const CEconItemDefinition *pWeaponDef = pWeapon->GetEconItemView()->GetItemDefinition();
+		if ( pWeaponDef && pWeaponDef->GetDefinitionIndex() == pItemDef->GetDefinitionIndex() )
+			return pWeapon;
+	}
+
 	return NULL;
 }
 
