@@ -17,6 +17,11 @@
 
 #include "uicomponent_common.h"
 
+// [CSGO2019] Offline build stand-in for the GC SO-cache "inventory arrived" notification: flips
+// IsInventoryValid() and dispatches PanoramaComponent_MyPersona_InventoryUpdated to the UI. Called
+// right after the main menu layout has been applied (see csgo_mainmenu.cpp).
+void NotifyMyPersonaInventoryUpdatedToUI();
+
 class CUiComponent_MyPersona : public CUiComponentGlobalInstanceHelper< CUiComponent_MyPersona >
 {
 	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_MyPersona );
@@ -30,7 +35,7 @@ public:
 	const char *GetLicenseType();									// "purchased" in this (GC-less) build
 	void ActionBuyLicense();										// [TODO RE]
 	void RequestAccountPrivacySettings();							// [TODO RE]
-	bool IsInventoryValid();										// true while the item schema is loaded
+	bool IsInventoryValid();										// true once the inventory has been delivered to the UI
 	int IsVacBanned();												// [TODO RE]
 	int GetCompetitiveRank();										// [TODO RE]
 	int GetCompetitiveWins();										// [TODO RE]

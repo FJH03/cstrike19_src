@@ -1081,7 +1081,12 @@ CCSPlayerInventory::CCSPlayerInventory()
 
 static void Helper_NotifyMyPersonaInventoryUpdated( const CSteamID &steamIDOwner )
 {
-	/** Removed for partner depot **/
+#if defined( CLIENT_DLL ) && defined( PANORAMA_ENABLE )
+	// [CSGO2019] The partner depot source stripped this body. Official pushes the inventory update to the
+	// client UI here; the JS side (mainmenu.js InventoryUpdated -> _InitVanity) depends on it.
+	extern void NotifyMyPersonaInventoryUpdatedToUI();
+	NotifyMyPersonaInventoryUpdatedToUI();
+#endif
 };
 
 

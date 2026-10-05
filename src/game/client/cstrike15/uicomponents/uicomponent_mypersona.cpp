@@ -12,11 +12,16 @@
 
 #include "uicomponent_mypersona.h"
 #include "panorama/csgo_panorama_script_bindings.h"
+#include "panorama/uievent.h"
 
 #include "steam/steam_api.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
+
+// [CSGO2019] The event object is declared (DECLARE) and defined in uicomponent_uievents.cpp;
+// this TU only needs the class declaration to dispatch it.
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_InventoryUpdated );
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -119,11 +124,24 @@ const char *CUiComponent_MyPersona::GetLicenseType()
 }
 void CUiComponent_MyPersona::ActionBuyLicense()							{}
 void CUiComponent_MyPersona::RequestAccountPrivacySettings()			{}
+static bool s_bMyPersonaInventoryValid = false;
+
 bool CUiComponent_MyPersona::IsInventoryValid()
 {
-	// The local inventory/loadout (base items) is driven by the item schema, which this build
-	// parses out of scripts/items/items_game.txt - no GC push required.
-	return GetItemSchema() != NULL && GetItemSchema()->GetItemDefinitionCount() > 0;
+	// [CSGO2019] Official semantics = "has the inventory actually been delivered to the client UI yet".
+	// The GC SO cache announces that through Helper_NotifyMyPersonaInventoryUpdated (see
+	// cstrike15_item_inventory.cpp). The offline build has no GC, so
+	// NotifyMyPersonaInventoryUpdatedToUI() (called once the main menu layout has been applied) plays
+	// that role. Staying false while mainmenu.js is being evaluated is what lets its top-level IIFE
+	// finish: MainMenu.InitVanity() early-outs at mainmenu.js:648 before touching the CharacterAnims
+	// global that only exists after the later common/characteranims.js include.
+	return s_bMyPersonaInventoryValid;
+}
+
+void NotifyMyPersonaInventoryUpdatedToUI()
+{
+	s_bMyPersonaInventoryValid = true;
+	panorama::DispatchEvent( PanoramaComponent_MyPersona_InventoryUpdated(), NULL );
 }
 int CUiComponent_MyPersona::IsVacBanned()								{ return 0; }
 int CUiComponent_MyPersona::GetCompetitiveRank()						{ return 0; }

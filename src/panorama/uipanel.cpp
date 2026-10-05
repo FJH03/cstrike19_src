@@ -1433,38 +1433,9 @@ bool CUIPanel::BApplyLayoutFile( LayoutFilePtr_t pLayoutFile, CUtlVector< IUIPan
 	{
 		m_bLayoutIncludesScripts = true;
 	}
-	// [CSGO2019] The shipped layouts do not agree on the order of their <scripts> includes:
-	//
-	//   panorama/layout/mainmenu.xml : mainmenu.js first, then common/characteranims.js, ...
-	//   panorama/layout/friendslist.xml / playercard.xml : dependencies first, own script last
-	//
-	// mainmenu.js ends with an IIFE that immediately calls MainMenu.InitVanity() (which needs the
-	// CharacterAnims global) and then MainMenu.InitFriendsList() - evaluating in document order
-	// throws "ReferenceError: CharacterAnims is not defined" and the rest of that init block never
-	// runs (that is why the main menu sidebar stayed empty), while evaluating bottom-up breaks
-	// party.js/playercard.js instead. So: evaluate in document order, then re-run only the
-	// include(s) that threw - by then every global from every include exists.
-	//
-	// Re-running *all* includes instead would execute the layout's own script twice and
-	// double-create the panels it owns (JsFriendsList got created twice, and the second
-	// friendslist.js instance then early-returns in _SetLocalPlayerAvatar() because
-	// 'JsLocalPlayercard' was already taken - which hid the local player card).
-	CUtlVector< int > vecFailedIncludes;
 	FOR_EACH_VEC( vecScripts, i )
 	{
-		const int nBefore = UIEngineInternal()->GetJSExceptionCount();
 		UIEngine()->RunScript( this, vecScripts[i].GetScriptContents(), vecScripts[i].strFilename.String(), vecScripts[i].nLine, vecScripts[i].nCol, false, bIsReload );
-		if ( UIEngineInternal()->GetJSExceptionCount() != nBefore )
-			vecFailedIncludes.AddToTail( i );
-	}
-
-	// Re-run only the include(s) that bailed out, now that every include has been evaluated (and
-	// therefore every global they define exists).
-	FOR_EACH_VEC( vecFailedIncludes, i )
-	{
-		const int n = vecFailedIncludes[i];
-		DevMsg( "[panorama] layout '%s': re-running include '%s' after a JS exception\n", pLayoutFile->GetLayoutFileSymbol().String(), vecScripts[n].strFilename.String() );
-		UIEngine()->RunScript( this, vecScripts[n].GetScriptContents(), vecScripts[n].strFilename.String(), vecScripts[n].nLine, vecScripts[n].nCol, false, bIsReload );
 	}
 
 	// now that we have created all children in this layout file, parse panel events. Delaying allows for us to specify IDs in the panel events

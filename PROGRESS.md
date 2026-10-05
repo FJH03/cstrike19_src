@@ -8,6 +8,7 @@
 
 - **能玩**：启动 → 主菜单 → 离线 Play 选模式/地图 → 进图；主菜单、库存页、购买菜单、记分板、好友栏都正常，JS 异常 0。
 - **武器**：有模型、有后坐力、消音器可切换、killfeed 图标正确、买到的枪与装备一致。
+- **接管人机**：武器 / 防暴服 / 护甲 / 钱随库存转移（问题 22）。
 - **没有 GC 客户端**（官方后端已随 CS2 下线）：等级 / 经验 / 段位 / 库存拥有状态、官匹匹配、市场都用不了；库存 / 商城里显示的是本地数据。
 - **已知遗留**：
   - base loadout 里 `GenerateRandomItem` 的 criteria 匹配不到物品 → 发枪实际走"按 item 定义建实体"的兜底路径。
@@ -20,8 +21,8 @@
 |---|---|---|---|
 | 1 | 主菜单起不来：`Unable to load layout mainmenu.xml` | `mainmenu.xml` 用到的 `CSGOChat` 面板在 VPC 里被注释掉，且它依赖的 3 个 UI 组件源码缺失 | 放回 `csgo_chat.cpp`，按官方接口补 FriendsList / GameTypes / Lobby 组件并注册 |
 | 2 | 进图后满屏 `XxxAPI is not defined`（MatchStats / PartyList / MyPersona / Inventory …） | 29 个 Panorama 组件整块缺失 | 从官方 DLL 提取 API 面生成组件（`tools/gen_uicomponent.py`），补齐事件；现在 JS 异常 0 |
-| 3 | 主菜单右侧好友栏整块空白 | `mainmenu.js` 初始化时依赖的脚本还没执行（布局里脚本顺序问题），初始化直接中断，好友列表没被创建 | 改 `panorama.dll` 的布局脚本执行逻辑：按序执行，只把抛异常的那条重跑一次 |
-| 4 | 好友栏回来了，但"本人卡片"（头像 / 名字 / 军衔）没了 | ① 上面那个"重跑"跑多了 → 侧栏被创建两次；② `PartyListAPI` 的阈值为 0（桩），队伍逻辑走了"隐藏本人卡片"分支 | ① 引擎只重跑失败脚本；② 阈值按官方值 2、人数/成员列表改从会话读（`uicomponent_partylist.cpp`） |
+| 3 | 主菜单右侧好友栏整块空白 | `mainmenu.js` 初始化时依赖的脚本还没执行（布局里脚本顺序问题），初始化直接中断，好友列表没被创建 | 最早用"只重跑抛异常的脚本"绕过，后按官方时序根治、重跑已删（见 23） |
+| 4 | 好友栏回来了，但"本人卡片"（头像 / 名字 / 军衔）没了 | ① 上面那个"重跑"跑多了 → 侧栏被创建两次；② `PartyListAPI` 的阈值为 0（桩），队伍逻辑走了"隐藏本人卡片"分支 | ① "重跑"已删（见 23）；② 阈值按官方值 2、人数/成员列表改从会话读（`uicomponent_partylist.cpp`） |
 | 5 | 选人后崩溃 / 进图没武器 | 武器的 econ item view 被掏空（`CBaseCombatWeapon` 相关空桩），武器数据取不到 | 补武器属性容器与联网表（`basecombatweapon_shared.*`）；服务端按 item 定义建武器实体兜底（`cs_player.cpp`） |
 | 6 | 枪完全没有后坐力 | `CWeaponCSBase::Recoil()` 空桩 | 按官方 server.dll 恢复表驱动后坐力（`weapon_csbase.cpp`） |
 | 7 | 按 B 开购买菜单直接崩 | 本构建没有 GC → item schema 恒为空 → 物品定义空指针 | 在 econ item system 初始化时本地解析 `scripts/items/items_game.txt` |
@@ -39,6 +40,8 @@
 | 19 | 聊天按 Y 打字后发不出去 | `SendChatMessage()` 被裁成空实现 | 按官方 DLL 还原：`say` / `say_team` 走 `engine->ClientCmd()`（`csgo_hudchat.cpp`） |
 | 20 | 聊天 / 击杀 / 无线电消息左下角不显示 | `CS15ForwardStatusMsg()` 被裁成空实现 | 按官方 DLL 还原：转发 `CCSGO_HudVoiceStatus::PushNotice()`（`hud_basechat.cpp`） |
 | 21 | 中文输入法在聊天框打字无反应（英文正常） | 换官方 DLL 复测同样打不了 → 非自编译代码问题（环境 / 输入法侧） | 不再追；游戏内用英文输入或控制台 `say` 代替 |
+| 22 | 接管人机后自己只剩手枪/刀，bot 的装备没了 | `CCSPlayer::TransferInventory` 只剩"清空自己"的半截（partner depot 裁掉），`UpdateVoicePitch` 也丢了重甲分支 | 逆向官方 server.dll 730 还原：先清 target → 逐武器带 econ item view 移交 → 防暴服/护甲/钱随库存走；重甲音调 90（`cs_player.cpp`） |
+| 23 | 库存里点一次"检视"弹两个窗 | 离线版 `IsInventoryValid()` 太早为 true，且 `Helper_NotifyMyPersonaInventoryUpdated` 被裁空 → `mainmenu.js` 顶层 IIFE 抛 `ReferenceError: CharacterAnims`；当时的"失败重跑"补丁把 mainmenu.js 跑了第二遍，`InventoryItemPreview` 注册两次 | 按官方时序修：`IsInventoryValid()` 改为"库存已投递"标志；还原 `Helper_NotifyMyPersonaInventoryUpdated`（发 `PanoramaComponent_MyPersona_InventoryUpdated`）；`csgo_mainmenu.cpp` 在主菜单布局应用完后触发一次；引擎回官方单遍、删除重跑 hack（`uipanel.cpp`） |
 
 ## 踩过的坑
 
@@ -57,8 +60,11 @@
 | `src\game\shared\cstrike15\cs_gamerules.cpp` | killfeed 事件 |
 | `src\game\client\cstrike15\uicomponents\*` | Panorama 组件（Inventory / Loadout / Lobby / FriendsList / PartyList / MyPersona …） |
 | `src\game\client\panorama\ui_itempreview_panel.cpp` | 购买菜单预览 |
-| `src\panorama\uipanel.cpp` / `uiengine.cpp` | 布局脚本执行逻辑（好友栏相关） |
-| `src\game\server\cstrike15\cs_player.cpp` | 服务端发枪 / loadout 同步 |
+| `src\panorama\uipanel.cpp` / `uiengine.cpp` | 布局脚本执行（官方单遍，无重跑） |
+| `src\game\server\cstrike15\cs_player.cpp` | 服务端发枪 / loadout 同步 / 接管人机 `TransferInventory` |
+| `src\game\client\cstrike15\uicomponents\uicomponent_mypersona.cpp` | `IsInventoryValid`（时序）/ 库存更新通知 |
+| `src\game\client\cstrike15\panorama\csgo_mainmenu.cpp` | 主菜单布局应用后触发库存更新事件 |
+| `src\game\shared\cstrike15\cstrike15_item_inventory.cpp` | `Helper_NotifyMyPersonaInventoryUpdated`（还原官方通知） |
 | `src\game\client\hud_basechat.cpp` | 聊天消息转发 `CS15ForwardStatusMsg` → `CCSGO_HudVoiceStatus::PushNotice` |
 | `src\game\client\cstrike15\panorama\hud\csgo_hudchat.cpp` | 游戏内聊天面板（输入 / 发送 `SendChatMessage`） |
 | `tools\gen_uicomponent.py`、`tools\gen_uievent_shim.py` | 组件与事件生成 |
