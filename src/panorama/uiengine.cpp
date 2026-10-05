@@ -7745,6 +7745,51 @@ void CUIEngine::UnregisterJSForUnhandledEvent( CPanoramaSymbol symMsg, uint32 un
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
+// Purpose: [CSGO2019] Drop every JS unhandled-event handler registered after the given
+// watermark. CUIPanel::BApplyLayoutFile calls this before re-running an include that threw,
+// so the second pass does not register the same handlers again (duplicates fire twice).
+//-----------------------------------------------------------------------------
+void CUIEngine::RollbackJSUnhandledEventHandlers( uint32 unWatermarkHandlerId )
+{
+	VPROF_BUDGET( "CUIEngine::RollbackJSUnhandledEventHandlers", VPROF_BUDGETGROUP_TENFOOT );
+
+	// Collect first - UnregisterJSForUnhandledEvent() mutates the maps we are walking.
+	struct RollbackEntry_t
+	{
+		CPanoramaSymbol symEvent;
+		uint32 unHandlerId;
+	};
+	CUtlVector< RollbackEntry_t > vecRollback;
+
+	// m_mapPanelToJSUnhandledEventHandlers holds exactly the JS registrations (CUtlMap, so it can
+	// be walked with FOR_EACH_MAP_FAST - unlike the CUtlHashMap the event-keyed map is).
+	FOR_EACH_MAP_FAST( m_mapPanelToJSUnhandledEventHandlers, iMap )
+	{
+		VecEventHandlers_t *pvecHandlers = m_mapPanelToJSUnhandledEventHandlers.Element( iMap );
+		FOR_EACH_VEC( *pvecHandlers, i )
+		{
+			EventHandler_t &handler = pvecHandlers->Element( i );
+
+			if ( handler.pjsHandler && handler.unHandlerId > unWatermarkHandlerId )
+			{
+				RollbackEntry_t entry;
+				entry.symEvent = handler.symEvent;
+				entry.unHandlerId = handler.unHandlerId;
+				vecRollback.AddToTail( entry );
+			}
+		}
+	}
+
+	FOR_EACH_VEC( vecRollback, i )
+	{
+		UnregisterJSForUnhandledEvent( vecRollback[i].symEvent, vecRollback[i].unHandlerId );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
 JSGenericCallbackHandle_t CUIEngine::RegisterJSGenericCallback( panorama::IUIPanel *pContextPanel, 
 	v8::Handle< v8::Function > callbackFunc )
 {

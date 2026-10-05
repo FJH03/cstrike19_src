@@ -1453,9 +1453,18 @@ bool CUIPanel::BApplyLayoutFile( LayoutFilePtr_t pLayoutFile, CUtlVector< IUIPan
 	FOR_EACH_VEC( vecScripts, i )
 	{
 		const int nBefore = UIEngineInternal()->GetJSExceptionCount();
+		const uint32 unHandlerIdBefore = UIEngineInternal()->GetUnhandledEventHandlerIdWatermark();
 		UIEngine()->RunScript( this, vecScripts[i].GetScriptContents(), vecScripts[i].strFilename.String(), vecScripts[i].nLine, vecScripts[i].nCol, false, bIsReload );
 		if ( UIEngineInternal()->GetJSExceptionCount() != nBefore )
+		{
+			// The script bailed out part way through, but whatever it got through has already
+			// happened - and that includes registering unhandled-event handlers. Drop those before
+			// the re-run below, otherwise the second pass registers them all again and each of
+			// them fires twice (the inventory "inspect" entry opened two popups because
+			// mainmenu.js registers InventoryItemPreview -> MainMenu.OnInventoryInspect).
+			UIEngineInternal()->RollbackJSUnhandledEventHandlers( unHandlerIdBefore );
 			vecFailedIncludes.AddToTail( i );
+		}
 	}
 
 	// Re-run only the include(s) that bailed out, now that every include has been evaluated (and

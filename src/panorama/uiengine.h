@@ -530,6 +530,14 @@ public:
 	// the include set once - see the comment there.
 	int GetJSExceptionCount() const { return m_nJSExceptionCount; }
 
+	// [CSGO2019] Watermark + rollback for the include re-run in CUIPanel::BApplyLayoutFile.
+	// A script that threw has already registered every unhandled-event handler it reached
+	// before the throw, so those have to go before the include runs a second time; otherwise
+	// each of them ends up registered twice and fires twice (that is why the inventory
+	// "inspect" entry opened two popups - mainmenu.js is re-run on every main menu load).
+	uint32 GetUnhandledEventHandlerIdWatermark() const { return m_unNextEventHandlerId; }
+	void RollbackJSUnhandledEventHandlers( uint32 unWatermarkHandlerId );
+
 	// Add a function template to global namespace, by default this is really panorama., but you can specify to make it really global as well
 	virtual void AddGlobalV8FunctionTemplate( const char *pchJSFuncName, v8::Handle< v8::FunctionTemplate > *pFunc, bool bTrueGlobal = false ) OVERRIDE;
 	
