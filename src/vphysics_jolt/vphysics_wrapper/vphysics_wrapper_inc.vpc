@@ -1,0 +1,56 @@
+//-----------------------------------------------------------------------------
+//	VPHYSICS_WRAPPER.VPC
+//
+//	Project Script
+//-----------------------------------------------------------------------------
+
+$MacroRequired		"WRAPPER_NAME"
+
+$Macro SRCDIR		"..\.."
+$Macro OUTBINNAME	"$WRAPPER_NAME"
+$Macro OUTBINDIR	"$SRCDIR\..\game\bin"
+
+$Include "$SRCDIR\vpc_scripts\source_dll_base.vpc"
+
+$Configuration
+{
+	$Linker
+	{
+		// For Alien Swarm, we don't get the ability to build our own tier1 or mathlib
+		// which means we need to be compatible with the .libs provided built for
+		// ancient Visual Studio.
+		$AdditionalDependencies			"$BASE legacy_stdio_definitions.lib" [$GAME_ASW]
+	}
+}
+
+$Project "vphysics_wrapper"
+{
+	$Folder	"Source Files"
+	{
+		// 同 vphysics_jolt：crtoverride.cpp 用的老 CRT 内部符号在 v143 UCRT 下会崩，去掉。
+		-$File	"$SRCDIR\public\tier0\crtoverride.cpp"
+
+		$File	"vphysics_wrapper.cpp"
+	}
+
+	$Folder	"Header Files"
+	{				
+	}
+	
+	$Folder "Interface"
+	{
+		$File	"$SRCDIR\public\vphysics_interface.h"
+		$File	"$SRCDIR\public\vphysics\collision_set.h"
+		$File	"$SRCDIR\public\vphysics\constraints.h"
+		$File	"$SRCDIR\public\vphysics\friction.h"
+		$File	"$SRCDIR\public\vphysics\object_hash.h"
+		$File	"$SRCDIR\public\vphysics\performance.h"
+		$File	"$SRCDIR\public\vphysics\player_controller.h"
+		$File	"$SRCDIR\public\vphysics\stats.h"
+		$File	"$SRCDIR\public\vphysics\vehicles.h"
+	}
+
+	$Folder	"Link Libraries"
+	{
+	}
+}

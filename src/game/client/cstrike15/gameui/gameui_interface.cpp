@@ -1388,7 +1388,11 @@ void CGameUI::StartProgressBar()
 	if ( GameUI().IsPanoramaEnabled() )
 	{
 #ifdef PANORAMA_ENABLE
-		CCSGO_LoadingScreen::GetInstance()->LoadingScreenInit();
+		// The loading screen panel is created by the Panorama layout; it may not exist yet.
+		if ( CCSGO_LoadingScreen *pLoadingScreen = CCSGO_LoadingScreen::GetInstance() )
+		{
+			pLoadingScreen->LoadingScreenInit();
+		}
 #endif
 	}
 #if defined( INCLUDE_SCALEFORM )
@@ -1476,7 +1480,10 @@ void CGameUI::SetSecondaryProgressBar(float progress /* range [0..1] */)
 #endif
 
 #if defined( PANORAMA_ENABLE )
-	CCSGO_LoadingScreen::GetInstance()->SetSecondaryProgressBar(progress);
+	if ( CCSGO_LoadingScreen *pLoadingScreen = CCSGO_LoadingScreen::GetInstance() )
+	{
+		pLoadingScreen->SetSecondaryProgressBar( progress );
+	}
 #endif
 }
 
@@ -1493,7 +1500,10 @@ void CGameUI::SetSecondaryProgressBarText( const wchar_t *desc )
 #endif
 
 #if defined( PANORAMA_ENABLE )
-	CCSGO_LoadingScreen::GetInstance()->SetSecondaryProgressText(desc);
+	if ( CCSGO_LoadingScreen *pLoadingScreen = CCSGO_LoadingScreen::GetInstance() )
+	{
+		pLoadingScreen->SetSecondaryProgressText( desc );
+	}
 #endif
 }
 
@@ -1694,7 +1704,17 @@ void CGameUI::CreateMainMenuCommandMsgBox( const char* pszTitle, const char* psz
 #ifdef PANORAMA_ENABLE
 	if( m_bPanoramaEnabled )
 	{
-		CreateCommandMsgBoxForPopupManager( CCSGO_MainMenu::GetInstance()->GetPopupManager(), pszTitle, pszMessage, showOk, showCancel, okCommand, cancelCommand, closedCommand, pszLegend, szPanelID );
+		// The engine can raise events (e.g. OnClientInsecureBlocked from Host_Init) before the
+		// main menu panel exists; GetInstance() is NULL then and would crash. Fall back to logging.
+		CCSGO_MainMenu *pMainMenu = CCSGO_MainMenu::GetInstance();
+		if ( pMainMenu )
+		{
+			CreateCommandMsgBoxForPopupManager( pMainMenu->GetPopupManager(), pszTitle, pszMessage, showOk, showCancel, okCommand, cancelCommand, closedCommand, pszLegend, szPanelID );
+		}
+		else
+		{
+			Msg( "No main menu for popup message box: %s %s\n", pszTitle, pszMessage );
+		}
 	}
 	else
 #endif
@@ -2217,7 +2237,8 @@ bool CGameUI::PlayUISoundScript( const char* szSoundScriptName, panorama::IUIPan
 
 bool CGameUI::IsLoadingScreenVisible()
 {
-	return CCSGO_LoadingScreen::GetInstance()->GetParentWindow()->BIsVisible();
+	CCSGO_LoadingScreen *pLoadingScreen = CCSGO_LoadingScreen::GetInstance();
+	return pLoadingScreen && pLoadingScreen->GetParentWindow() && pLoadingScreen->GetParentWindow()->BIsVisible();
 }
 
 //-----------------------------------------------------------------------------

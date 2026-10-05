@@ -1061,6 +1061,17 @@ int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdL
 	// Switch to the directory where the executable is running
 	_wchdir( g_pwchBaseDir );
 
+	// x64: modules live in <base>\bin\x64 (launcher.dll is loaded from there), but the engine
+	// and materialsystem load several DLLs by bare file name (e.g. shaderapidx9.dll through
+	// Sys_LoadModule), which would not find them via the default search order.
+#ifdef _WIN64
+	{
+		wchar_t wszBinDir[ 2 * MAX_PATH ];
+		wsprintfW( wszBinDir, L"%sbin\\x64", g_pwchBaseDir );
+		SetDllDirectoryW( wszBinDir );
+	}
+#endif
+
 	// See if we are requested to verify the install?
 	if ( strstr( lpCmdLine, "-validate" ) )
 	{

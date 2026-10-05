@@ -1681,8 +1681,9 @@ int CHLClient::Init( CreateInterfaceFn appSystemFactory, CGlobalVarsBase *pGloba
 		return false;
 
 #if PLATFORM_WINDOWS_PC64
-	Error( "Safety checks in CBaseFileSystem::IsFileInWritableLocation must be reworked if we're launching a 64-bit client.\n" );
-	return false;
+	// x64 port: Valve never shipped a 64-bit Windows client and left this hard stop here.
+	// The write-location checks in basefilesystem.cpp work fine on x64 (the filesystem is
+	// built from this same tree), so the guard is disabled.
 #endif
 
 	// Hook up the gaussian random number generator

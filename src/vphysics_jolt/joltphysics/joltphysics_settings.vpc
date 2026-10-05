@@ -1,0 +1,42 @@
+//
+// Configuration settings for Jolt Physics
+//
+
+$MacroRequired		"VOLTARCH"
+
+$Configuration
+{
+	$Compiler
+	{
+		// VPhysics-Jolt 用到 C++20 的 designated initializer；v143 默认 C++14。
+		// 本仓库只有 vjolt 这几工程用 v143 编译。
+		$AdditionalOptions			"$BASE /std:c++20"
+
+		$AdditionalIncludeDirectories	"$BASE;$SRCDIR\vphysics_jolt\joltphysics\src"
+
+		$PreprocessorDefinitions		"$BASE;JPH_DISABLE_CUSTOM_ALLOCATOR;JPH_DEBUG_RENDERER"
+
+		// Feature test stuff for the AVX2 build
+		$PreprocessorDefinitions		"$BASE;JPH_USE_SSE4_1;JPH_USE_SSE4_2;JPH_USE_AVX;JPH_USE_AVX2;JPH_USE_LZCNT;JPH_USE_TZCNT;JPH_USE_F16C;JPH_USE_FMADD"	[$VOLT_AVX2]
+		$GCC_ExtraCompilerFlags			"$BASE -msse4.1 -msse4.2 -mavx2 -mlzcnt -mf16c -mfma -mbmi"	[$VOLT_AVX2]
+		// 本仓库的 VPC 太老，不认识 "Advanced Vector Extensions 2 (/arch:AVX2)" 这个 ordinal，用原始编译选项代替。
+		$AdditionalOptions			"$BASE /arch:AVX2"											[$VOLT_AVX2]
+
+		// Feature test stuff for the SSE 4.2 build
+		$PreprocessorDefinitions		"$BASE;JPH_USE_SSE4_1;JPH_USE_SSE4_2"			[$VOLT_SSE42]
+		$GCC_ExtraCompilerFlags			"$BASE -msse4.1 -msse4.2"						[$VOLT_SSE42]
+		$EnableEnhancedInstructionSet	"Streaming SIMD Extensions 2 (/arch:SSE2)"		[$WIN32 && $VOLT_SSE42]		// Source 2013 doesn't enable this by default
+		
+		// Feature test stuff for the SSE 2 build
+		$EnableEnhancedInstructionSet	"Streaming SIMD Extensions 2 (/arch:SSE2)"		[$WIN32 && $VOLT_SSE2]		// Source 2013 doesn't enable this by default
+	}
+}
+
+$Configuration "Debug"
+{
+	$Compiler
+	{
+		$PreprocessorDefinitions		"$BASE;JPH_ENABLE_ASSERTS"
+		//$PreprocessorDefinitions		"$BASE;JPH_PROFILE_ENABLED"
+	}
+}

@@ -1264,16 +1264,21 @@ $Project
 
 		$Lib "$LIBPUBLIC\panorama_client" 	[$PANORAMA_ENABLE]
 		$Lib "$LIBCOMMON\win32\video"		[$WIN32 && $PANORAMA_ENABLE]
+		$File "$SRCDIR\lib\common\$PLATFORM\video64.lib" [$WIN64 && $PANORAMA_ENABLE]
 		
 		$Lib "$LIBCOMMON\win32\v8"				[$WIN32 && $PANORAMA_ENABLE && !$VS2015]
 
 		$File "$SRCDIR\lib\common\$PLATFORM\2015\v8.dll.lib" [$WIN32 && $PANORAMA_ENABLE && $VS2015]		
+		$File "$SRCDIR\lib\common\$PLATFORM\2015\v8.dll.lib" [$WIN64 && $PANORAMA_ENABLE && $VS2015]
 		$File "$SRCDIR\lib\common\$PLATFORM\libv8.so"	[$LINUXALL && $PANORAMA_ENABLE]
 		$File "$SRCDIR\lib\common\$PLATFORM\libv8.dylib"	[$OSXALL && $PANORAMA_ENABLE]
 		
 		$Lib "$LIBCOMMON\win32\pcre" 		[$WIN32 && $PANORAMA_ENABLE && !$VS2015]
 		$Lib "$LIBCOMMON\win32\2015\pcre" 	[$WIN32 && $PANORAMA_ENABLE && $VS2015]
 		$Lib "$LIBCOMMON\win32\pcrecpp" 	[$WIN32 && $PANORAMA_ENABLE]
+		$File "$SRCDIR\lib\common\$PLATFORM\pcre.lib" [$WIN64 && $PANORAMA_ENABLE && $VS2015]
+		$File "$SRCDIR\lib\common\$PLATFORM\pcrecpp.lib" [$WIN64 && $PANORAMA_ENABLE]
+		$Lib "$LIBPUBLIC\appframework" [$WIN64]
 		$ImplibExternal "video" [$LINUXALL && $PANORAMA_ENABLE]
 		$File "$SRCDIR\lib\common\$PLATFORM\libvideo.dylib" [$OSXALL && $PANORAMA_ENABLE]
 		$File "$LIBCOMMON\libpcre.a" 			[$POSIX && $PANORAMA_ENABLE]

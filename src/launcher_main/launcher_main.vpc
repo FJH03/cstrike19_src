@@ -17,6 +17,10 @@ $Macro OUTBINNAME	"csgo_osx64" [$OSX64]
 $Macro OUTBINNAME	"csgo_linux" [$LINUX32]
 $Macro OUTBINNAME	"csgo_linux64" [$LINUX64]
 
+// newdat.exe lives in the platform bin dir (see utils\newdat\newdat.vpc)
+$Macro NEWDAT		"$OUTBINDIR\bin\newdat"				[$WIN32]
+$Macro NEWDAT		"$OUTBINDIR\bin\x64\newdat"			[$WIN64]
+
 $Include "$SRCDIR\vpc_scripts\source_exe_base.vpc"
 
 $include "$SRCDIR\external\external.vpc" [$WINDOWS]
@@ -117,7 +121,7 @@ $Configuration
 									"if exist $(TargetDir)$(TargetName).map copy $(TargetDir)$(TargetName).map $OUTBINDIR\$OUTBINNAME.map" "\n" \
 									"if exist $(TargetDir)$(TargetName).pdb copy $(TargetDir)$(TargetName).pdb $OUTBINDIR\$OUTBINNAME.pdb" "\n" \
 									"call $SRCDIR\vpc_scripts\valve_p4_edit.cmd $OUTBINDIR\$OUTBINNAME.dat $SRCDIR" "\n"								\
-									"$OUTBINDIR\bin\newdat $OUTBINDIR\$OUTBINNAME.exe" "\n"					\
+									"$NEWDAT $OUTBINDIR\$OUTBINNAME.exe" "\n"					\
 									"goto BuildEventOK" "\n" \
 									":BuildEventFailed" "\n" \
 									"echo *** ERROR! PostBuildStep FAILED for $(ProjectName)! EXE or DLL is probably running. ***" "\n" \

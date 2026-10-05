@@ -2196,7 +2196,8 @@ void *Hunk_AllocNameAlignedClear_( int size, int alignment, const char *pHunkNam
 	Assert(IsPowerOfTwo(alignment));
 	void *pMem = Hunk_AllocName( alignment + size, pHunkName );
 	memset( pMem, 0, size + alignment );
-	pMem = (void *)( ( ( ( unsigned long )pMem ) + (alignment-1) ) & ~(alignment-1) );
+	// [CSGO2019 x64] uintp, not unsigned long: on Win64 the latter is 32 bits and truncated the pointer
+	pMem = (void *)( ( ( uintp )pMem + (alignment-1) ) & ~( ( uintp )(alignment-1) ) );
 
 	return pMem;
 }

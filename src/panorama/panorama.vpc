@@ -549,7 +549,8 @@ $Project "panorama"
 			$Configuration "Release" { $ExcludedFromBuild "Yes" }
 		}
 
-		$File "$SRCDIR\lib\common\parsifal.lib" [$WINDOWS]
+		$File "$SRCDIR\lib\common\parsifal.lib" [$WINDOWS && $WIN32]
+		$File "$SRCDIR\panorama\thirdparty\libparsifal-0.8.3\src\parsifal.cpp" [$WIN64]
 		$File "$SRCDIR\lib\common\$PLATFORM\libparsifal.a" [$POSIX]
 		$File "$SRCDIR\thirdparty\gperftools-2.0\.libs\libprofiler.so" [$GPROFILER]
 

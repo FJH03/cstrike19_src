@@ -178,27 +178,12 @@ $Project "classcheck"
 	"utils/classcheck/classcheck.vpc" [$WINDOWS]
 }
 
-$Project "client"
-{
-//	"game/client/client_episodic.vpc"	[($WINDOWS) && $EPISODIC]
-//	"game/client/client_tf.vpc"			[($WINDOWS) && $TF]
-//	"game/client/client_portal2.vpc"	[($WINDOWS || $X360 || $PS3 || $POSIX) && $PORTAL2]
-//	"game/client/client_swarm.vpc"		[($WINDOWS || $X360) && $SWARM]
-//	"game/client/client_dota.vpc"		[($WINDOWS) && $DOTA]
-//	"game/client/client_sob.vpc"		[($WINDOWS) && $SOB]
-//	"game/client/client_cstrike.vpc"	[($WINDOWS) && $CSTRIKE]
-	"game/client/client_cstrike15.vpc"	[($OSXALL || $WINDOWS || $X360 || $PS3 || $POSIX) ]
-}
 
 $Project "client_panorama"
 {
-	"game/client/client_cstrike15_panorama.vpc"	[($OSXALL || $WIN32 || $X360 || $PS3 || $POSIX) ]
+	"game/client/client_cstrike15_panorama.vpc"	[($OSXALL || $WIN32 || $WIN64 || $X360 || $PS3 || $POSIX) ]
 }
 
-$Project "client_sf_panorama"
-{
-	"game/client/client_cstrike15_sf_panorama.vpc"	[($OSXALL || $WIN32 || $X360 || $PS3 || $POSIX) && $CSGO]
-}
 
 $Project "client_sdk"
 {
@@ -1053,28 +1038,28 @@ $Project "particles"
 
 $Project "panorama"
 {
-	"panorama/panorama.vpc"	[$WIN32 || $POSIX]
+	"panorama/panorama.vpc"	[$WIN32 || $WIN64 || $POSIX]
 
 }
 
 $Project "panorama_s1wrapper"
 {
-	"panorama_s1wrapper/panorama_s1wrapper.vpc" [$WIN32 || $POSIX]
+	"panorama_s1wrapper/panorama_s1wrapper.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panorama_text_pango"
 {
-	"panorama/panorama_text_pango.vpc" [$WIN32 || $POSIX]
+	"panorama/panorama_text_pango.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panorama_client"
 {
-	"panorama/panorama_client.vpc" [$WIN32 || $POSIX]
+	"panorama/panorama_client.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "panoramauiclient"
 {
-	"panoramauiclient/panoramauiclient.vpc" [$WIN32 || $POSIX]
+	"panoramauiclient/panoramauiclient.vpc" [$WIN32 || $WIN64 || $POSIX]
 }
 
 $Project "vpklib"
@@ -2391,3 +2376,7 @@ $Project "zlib"
 {
     "thirdparty\zlib-1.2.5\zlib.vpc"	[$WINDOWS || $LINUX]
 }
+
+// VPhysics-Jolt：x64 用的 vphysics 替身（src\vphysics_jolt，MIT）。
+// 详见 X64_PORT.md §11。
+$Include "vphysics_jolt/vpc_scripts/vjolt_projects.vgc"

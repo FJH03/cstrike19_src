@@ -1027,10 +1027,18 @@ void CUIEngine::PopContextPanel()
 //-----------------------------------------------------------------------------
 void CUIEngine::CancelAsyncJSONWebAPIRequest( uint32 requestID )
 {
-	HTTPRequestHandle handle = (HTTPRequestHandle)requestID;
-	int iMap = m_MapInFlightJSONHTTPRequests.Find( handle );
-	if ( iMap != m_MapInFlightJSONHTTPRequests.InvalidIndex() )
-		m_MapInFlightJSONHTTPRequests[iMap].m_bCanceled = true;
+	// [CSGO2019 x64] InitiateAsyncJSONWebAPIRequest() only hands out the low 32
+	// bits of the HTTPRequestHandle, so match those against the full handles
+	// stored in the map (casting requestID back to the 64-bit handle never
+	// matches on x64).
+	FOR_EACH_MAP_FAST( m_MapInFlightJSONHTTPRequests, i )
+	{
+		if ( (uint32)m_MapInFlightJSONHTTPRequests.Key( i ) == requestID )
+		{
+			m_MapInFlightJSONHTTPRequests[i].m_bCanceled = true;
+			return;
+		}
+	}
 }
 
 

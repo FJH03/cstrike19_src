@@ -219,6 +219,9 @@ $Project
 		$File ".\text\uitextservicespango.h"	[$PANORAMA_TEXT_PANGO]
 		$File ".\text\uitextservicespango.cpp"	[$PANORAMA_TEXT_PANGO]
 
+		// x64 链接的是 MSYS2 的 pango/fontconfig，没有 Valve 私有钩子，补 no-op stub
+		$File ".\text\pango_valve_hooks_stub_win64.cpp"	[$WIN64]
+
 		$File ".\text\source2\panorama_text_interface.cpp"
 	}
 

@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//========= Copyright Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Encapsulates real world (wall clock) time
 //
@@ -17,6 +17,8 @@ char* strptime(const char *s, const char *format, struct tm *tm);
 #include <time.h>
 #include <ctype.h>
 #include <string.h>
+#include <steam/steamtypes.h>
+#include <gcsdk/gcclientsdk.h>
 
 
 
@@ -28,6 +30,9 @@ const RTime32 k_RTime32Nil = 0;
 const RTime32 k_RTime32MinValid = 10;
 // infinite time value
 const RTime32 k_RTime32Infinite = 0x7FFFFFFF; //01-18-2038
+
+// Render buffer size
+const size_t k_RTimeRenderBufferSize = 25;
 
 // Flags for component fields. Longer durations must be > shorter ones
 // WARNING: DO NOT RENUMBER EXISTING VALUES - STORED IN DATABASE
@@ -75,17 +80,12 @@ public:
 		return false;
 	}
 
-	// We can't do comparison operators because it is unclear, for example,
-	// if CRTimeDiff("30D12H") is bigger or smaller than CRTimeDiff("1M").
-
-	// Returns true if the duration is a constant number of seconds
 	bool IsFixedLength() {
 		for ( int i = 0; i < kDiffDays; ++i )
 		{
 			if ( m_nDiffs[i] != 0 )
 				return false;
 		}
-
 		return true;
 	}
 	int32 ToSeconds() { Assert( IsFixedLength() ); return m_nDiffs[kDiffDays] * (60*60*24) + m_nDiffs[kDiffHours] * (60*60) + m_nDiffs[kDiffMinutes] * 60 + m_nDiffs[kDiffSeconds]; }
@@ -106,13 +106,11 @@ public:
 		return *this;
 	}
 
-	// negate
 	CRTimeDuration operator-()
 	{
 		CRTimeDuration result;
 		for ( int i = 0; i < kNumDiff; ++i )
 			result.m_nDiffs[i] = -m_nDiffs[i];
-
 		return result;
 	}
 
@@ -122,21 +120,12 @@ public:
 
 	void TimeAdd( int num, ETimeUnit unit );
 
-	bool ParseDurationISO8601( const char *szDuration );				// Parses a duration in ISO8601 format
-	bool ParseDurationHoursMinutesSeconds( const char *szDuration );	// Parses a duration in HH:MM:SS format (with each component optional)
-	bool ParseDuration( const char *szDuration );						// Chooses between the above two based on whether the string has a ":"
+	bool ParseDurationISO8601( const char *szDuration );
+	bool ParseDurationHoursMinutesSeconds( const char *szDuration );
+	bool ParseDuration( const char *szDuration );
 
-	// Adds this difference to the tm, normalizes it, and returns the time_t that results.
 	time_t ApplyToTm( struct tm *pTm ) const;
-
-	// Returns number of periods of this duration between start and target
-	// (rounded towards 0) via binary search.
-	//
-	// Note: Only works for positive durations.  (However, it is valid for
-	//       target < start and can return negative in that case)
 	int Divide( RTime32 start, RTime32 target ) const;
-
-	// Display as a string to a temporary buffer
 	const char* Render() const;
 
 private:
@@ -171,8 +160,8 @@ public:
 	static RTime32 RTime32TimeCur() { return sm_nTimeCur; }
 
 	// Render
-	const char *Render() const;
-	static const char *Render( const RTime32 rTime32 );
+	const char *Render( char (&buf)[k_RTimeRenderBufferSize] ) const;
+	static const char *Render( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize] );
 
 	// Return a representation of the current system time
 	static char *PchTimeCur() { return sm_rgchLocalTimeCur; }
@@ -211,7 +200,7 @@ public:
 	int GetISOWeekOfYear() const;
 
 	// Handy references to nearby time boundaries
-	static RTime32 RTime32BeginningOfDay( const RTime32, bool bGMT ); // at 00:00:00 or 00:00:00 GMT
+	static RTime32 RTime32BeginningOfDay( const RTime32 );			// at 00:00:00
 	static RTime32 RTime32BeginningOfNextDay( const RTime32 );		// at 00:00:00
 	static RTime32 RTime32FirstDayOfMonth( const RTime32 );			// at 00:00:00
 	static RTime32 RTime32LastDayOfMonth( const RTime32 );			// at 00:00:00
@@ -229,16 +218,16 @@ public:
 
 	// Parse time from string RFC3339 format (assumes UTC)
 	static RTime32 RTime32FromRFC3339UTCString( const char* pchValue );
-	static const char* RTime32ToRFC3339UTCString( const RTime32 rTime32 );
+	static const char* RTime32ToRFC3339UTCString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize] );
 
 	// parse time from string "YYYY-MM-DD hh:mm:ss" or just "YYYY-MM-DD", the ' ',':','-' are optional
 	static RTime32 RTime32FromString( const char* pszValue );
 
 	// turns RTime32 in a string like "YYYY-MM-DD hh:mm:ss"
-	static const char* RTime32ToString( const RTime32 rTime32, bool bNoPunct = false, bool bOnlyDate = false );
+	static const char* RTime32ToString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize], bool bNoPunct = false, bool bOnlyDate = false );
 
 	// turns RTime32 into a string like "Aug 21"
-	static const char* RTime32ToDayString( const RTime32 rTime32, bool bGMT = false );
+	static const char* RTime32ToDayString( const RTime32 rTime32, char (&buf)[k_RTimeRenderBufferSize], bool bGMT = false );
 
 	// If the month only has K days, K < N, returns Kth day
 	static RTime32 RTime32NthDayOfMonth( const RTime32, int nDay );	// at 00:00:00
@@ -246,7 +235,7 @@ public:
 	// Add X months but return the Nth day of that month. If the month only has K days, K < N, returns Kth day.
 	static RTime32 RTime32MonthAddChooseDay( int nNthDayOfMonth, RTime32 rtime32StartDate, int nMonthsToAdd );
 
-	RTime32 GetBeginningOfDay() const { return RTime32BeginningOfDay( m_nStartTime, m_bGMT ); }		
+	RTime32 GetBeginningOfDay() const { return RTime32BeginningOfDay( m_nStartTime ); }		
 	RTime32 GetBeginningOfNextDay() const { return RTime32BeginningOfNextDay( m_nStartTime ); }	
 	RTime32 GetFirstDayOfMonth() const { return RTime32FirstDayOfMonth( m_nStartTime ); }	
 	RTime32 GetLastDayOfMonth() const { return RTime32LastDayOfMonth( m_nStartTime ); }
@@ -255,19 +244,18 @@ public:
 	RTime32 GetNthDayOfMonth( int nDay ) const { return RTime32NthDayOfMonth( m_nStartTime, nDay ); }
 	RTime32 MonthAddChooseDay( int nNthDayOfMonth, int nMonthsToAdd ) const { return RTime32MonthAddChooseDay( nNthDayOfMonth, m_nStartTime, nMonthsToAdd ); }
 
-	// Add or subtract N days, weeks, minutes, etc from the given time
+	// Add or subtract N days, weeks, minutes, etc from the current time
 	static RTime32 RTime32DateAdd( const RTime32, int nAmount, ETimeUnit eTimeAmountType );
-	RTime32 DateAdd( int nAmount, ETimeUnit eTimeAmountType ) const { return RTime32DateAdd( m_nStartTime, nAmount, eTimeAmountType ); }
-
-	// Add or subtract a duration from the given time
 	static RTime32 RTime32Add( const RTime32, const CRTimeDuration& duration );
 	RTime32 Add( const CRTimeDuration& duration ) { return RTime32Add( m_nStartTime, duration ); }
+	RTime32 DateAdd( int nAmount, ETimeUnit eTimeAmountType ) const { return RTime32DateAdd( m_nStartTime, nAmount, eTimeAmountType ); }
 
 	// Compare two times, and return what the largest time boundary crossed between the two was.
 	// Week boundaries do not line up with Month or Year boundaries, so you must rely on pbWeekChanged for them!
 	static ETimeUnit FindTimeBoundaryCrossings( RTime32 unTime1, RTime32 unTime2, bool *pbWeekChanged );
 	
 	void	SetToGMT( bool bUseGMT ) { m_bGMT = bUseGMT;}
+	bool	BIsGMT() const { return m_bGMT; }
 
 private:
 	// prevent assignment or copy construction from the server time type

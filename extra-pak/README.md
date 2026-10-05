@@ -1,0 +1,34 @@
+# extra-pak
+
+`CSGO-2019-Libs-x64-add.zip`：x64 移植需要的**差集输入包**（在 2026-09-01 的
+`CSGO-2019-Libs.zip` 之外新增、且无法由本仓库构建直接再生成的部分）。
+
+## 内容
+
+- `game/bin/x64/`：v8 三件套、`video.dll`（stub）、`steam_api64.dll`、
+  **`offline_steam_x64.dll`**（Goldy 的离线 Steam/GC/库存桥，外部闭源、实测删除后游戏起不来）、
+  MSYS2 pango/cairo 运行时栈（`lib*.dll` + `cairo.dll` + `zlib1.dll`）
+- `src/lib/`：pcre / jpeglib / bzip2、`video64.lib`、pango/fontconfig 导入库、
+  `libeay32.lib`（AES stub）、`gcsdk_shims.lib`、steam_api 导入库、v8 导入库
+- `x64-add-manifest.txt`：包内每个文件的 md5 + 大小 + 路径
+
+不含离线三件套里的 `offline_inventory_x64.dll`（无任何模块引用，已弃用）。
+
+## 唯一副本（2026-10-06 起）
+
+`game\` 树只放构建产物：`game/bin/x64/` 的 33 个预编译 DLL（steam_api64、offline_steam_x64、
+MSYS2 pango/cairo 栈）只存在于本 zip。部署由 `tools\deploy_x64.ps1` 同步树内产物后解包
+（v8*/video.dll 用自编译的）。
+
+## 恢复 / 同步
+
+```powershell
+# 在一份干净的仓库根目录上解包（路径与仓库一致）
+Expand-Archive extra-pak\CSGO-2019-Libs-x64-add.zip -DestinationPath .
+
+# 改过 v8 / video / 导入库等树内输入后，重新打这个包
+#（预编译 DLL 不依赖树，打包时直接从现有 zip 里保留，只更新 manifest）：
+E:\py 3.12\python.exe tools\make_x64_add_zip.py
+```
+
+每个文件的来源与重建方式见 `tools/x64_inputs.md`（B/C 类）。

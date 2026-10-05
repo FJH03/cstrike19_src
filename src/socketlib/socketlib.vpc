@@ -1,0 +1,33 @@
+//-----------------------------------------------------------------------------
+//	SOCKETLIB.VPC
+//
+//	Static library used by panorama (websocket/UI networking helpers).
+//	The partner-depot drop removed both the project script and the source;
+//	socketlib.cpp was recovered from the open x64 port tree.
+//-----------------------------------------------------------------------------
+
+$macro SRCDIR		".."
+
+$include "$SRCDIR\vpc_scripts\source_lib_base.vpc"
+
+$Configuration
+{
+	$Compiler
+	{
+		$AdditionalIncludeDirectories	"$BASE;..\public;..\public\tier0;..\public\tier1;..\public\socketlib"
+	}
+}
+
+$Project "socketlib"
+{
+	$Folder	"Source Files"
+	{
+		$File	"socketlib.cpp"
+	}
+
+	$Folder	"Public Header Files"
+	{
+		$File	"$SRCDIR\public\socketlib\socketlib.h"
+		$File	"$SRCDIR\public\tier1\utlbuffer.h"
+	}
+}

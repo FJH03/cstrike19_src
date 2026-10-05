@@ -65,6 +65,8 @@ protected:
 
 private:
 	static ::google::protobuf::Message *BuildDestroyToMessage( const ::google::protobuf::Message & msg );
+	static void RecursiveAddProtoBufToKV( KeyValues *pKVDest, const ::google::protobuf::Message & msg );
+	static KeyValues *CreateKVFromProtoBuf( const ::google::protobuf::Message & msg );
 };
 
 

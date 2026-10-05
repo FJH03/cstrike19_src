@@ -27,7 +27,6 @@ $Group "csgo_partner"
 	"fgdlib"
 	"filesystem_stdio"
 	"fow"
-	"client"
 	"client_panorama"
 	"server"
 	"hammer_dll"
@@ -45,6 +44,8 @@ $Group "csgo_partner"
 	"materialsystem"
 	"shaderapiempty"
 	"shaderapidx9"
+	"kv3lib"
+	"socketlib"
 	"shaderlib"
 	"stdshader_dbg"
 	"stdshader_dx9"
@@ -1313,6 +1314,25 @@ $Group "vpc"
 	"vstdlib"
 	"p4lib"
 	"vpc"
+}
+
+// VPhysics-Jolt：x64 的 vphysics 替身（src\vphysics_jolt，MIT）。
+// 只参与 x64 生成；32 位继续用官方 vphysics.dll。
+$Group "csgo_jolt"
+{
+	"joltphysics_sse2"
+	"joltphysics_sse42"
+	"joltphysics_avx2"
+	"vphysics_jolt_sse2"
+	"vphysics_jolt_sse42"
+	"vphysics_jolt_avx2"
+	"vphysics_wrapper_external"
+}
+
+// 只生成 panorama_text_pango（x64 用，导入库从 MSYS2 DLL 生成）
+$Group "csgo_pango"
+{
+	"panorama_text_pango"
 }
 
 
