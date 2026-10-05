@@ -8961,7 +8961,57 @@ bool CCSPlayer::CSWeaponDrop( CBaseCombatWeapon *pWeapon, Vector targetPos, bool
 
 void CCSPlayer::TransferInventory( CCSPlayer* pTargetPlayer )
 {
-    // as part of transferring inventory, remove what WE have
+	if ( !pTargetPlayer || pTargetPlayer == this )
+		return;
+
+	// [CSGO2019] The partner depot source kept only the "remove what WE have" half of this
+	// function, so taking over a bot deleted the bot's inventory instead of handing it to the
+	// player - you were left with the default pistol/knife Spawn() had just given you.
+	// Restore the missing half: clean out the target, move every weapon we carry over to him
+	// (econ item view included, so the definition/paint/wear survive), then empty ourselves.
+
+	// The target receives our whole inventory, so start from a clean slate. RemoveAllItems()
+	// also drops the suit, which is why the armor block below re-applies it afterwards.
+	pTargetPlayer->RemoveAllItems( true );
+
+	for ( int i = 0; i < MAX_WEAPONS; ++i )
+	{
+		CBaseCombatWeapon *pWeapon = GetWeapon( i );
+		if ( !pWeapon )
+			continue;
+
+		const char *pszClassname = pWeapon->GetClassname();
+		if ( !pszClassname || !pszClassname[0] )
+			continue;
+
+		const CEconItemView *pItemView = NULL;
+		if ( CWeaponCSBase *pCSWeapon = dynamic_cast< CWeaponCSBase* >( pWeapon ) )
+			pItemView = pCSWeapon->GetEconItemView();
+
+		pTargetPlayer->GiveNamedItem( pszClassname, pWeapon->GetSubType(), pItemView );
+	}
+
+	// The defuse kit is a flag (m_bHasDefuser), not a weapon entity, so the loop above never
+	// sees it and RemoveAllItems() had just wiped the target's. The partner depot official
+	// hands it over explicitly (server.dll 0x1042BC18):
+	//   if ( this->m_bHasDefuser ) pTargetPlayer->GiveDefuser( false );
+	if ( m_bHasDefuser )
+		pTargetPlayer->GiveDefuser( false );
+
+	// Armor travels with the inventory (the official copies the suit flags but leaves the
+	// target's night-vision *state* alone - RemoveAllItems() already turned it off).
+	pTargetPlayer->SetArmorValue( ArmorValue() );
+	pTargetPlayer->m_bHasHelmet = m_bHasHelmet;
+	pTargetPlayer->m_bHasHeavyArmor = m_bHasHeavyArmor;
+	pTargetPlayer->m_bHasNightVision = m_bHasNightVision;
+
+	// Money moves with the inventory too. The player's own cash was stashed in
+	// m_PreControlData by SavePreControlData() and comes back on ReleaseControlOfBot().
+	// Official: a2[2616]/a2[2617] = v18[2616]/v18[2617]  (m_iAccount 0x28E0, m_iAccountMoneyEarnedForNextRound 0x28E4)
+	pTargetPlayer->m_iAccount = m_iAccount;
+	pTargetPlayer->m_iAccountMoneyEarnedForNextRound = m_iAccountMoneyEarnedForNextRound;
+
+	// as part of transferring inventory, remove what WE have
 	SetArmorValue( 0 );
 	m_flLastEquippedHelmetTime = 0;
 	m_flLastEquippedArmorTime = 0;
@@ -18976,5 +19026,8 @@ ConCommand cc_CreateFlashbangAtEyes( "CreateFlashbangAtEyes", cc_CreateFlashbang
 #endif
 void CCSPlayer::UpdateVoicePitch()
 {
-	GetExpresser()->SetVoicePitch( 100 );
+	// [CSGO2019] The partner depot source dropped the heavy-assault-suit branch. The official
+	// server.dll inlines exactly this into CCSPlayer::TransferInventory (GetExpresser()=vtable+0x7F0,
+	// m_voicePitch at +0x38): m_bHasHeavyArmor ? 90 : 100.
+	GetExpresser()->SetVoicePitch( m_bHasHeavyArmor ? 90 : 100 );
 }
