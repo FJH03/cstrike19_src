@@ -2708,7 +2708,38 @@ CBaseEntity *CSurvivalGameRules::SpawnItem( const Vector &vecPosition, const QAn
 		
 	if ( !pEnt )
 	{
+#if defined( NO_STEAM ) || defined( NO_STEAM_GAMECOORDINATOR )
+		// [CSGO2019] Partner depot compiles the item generation block above out of the
+		// build (platform.h forces NO_STEAM_GAMECOORDINATOR), so DZ loot always lands
+		// here. Retail item generation binds a schema item definition to the entity
+		// before spawning it; a raw entity keeps item definition index 0, has no
+		// weapon data, and the first GetWorldModel() during Spawn returns NULL and
+		// crashes in SetModel (reproduced with weapon_knife on dz_blacksite).
+		// Mirror the retail steps: create by the schema item class, bind the
+		// definition, then DispatchSpawn.
+		const CEconItemDefinition *pItemDef = GetItemSchema() ? GetItemSchema()->GetItemDefinitionByName( pszEntityName ) : NULL;
+		CBaseEntity *pItemEnt = CBaseEntity::CreateNoSpawn( pItemDef ? pItemDef->GetItemClass() : pszEntityName, vecSpawnLocation, angAngle, NULL );
+		if ( pItemEnt )
+		{
+			if ( pItemDef )
+			{
+				IHasAttributes *pItemInterface = dynamic_cast< IHasAttributes * >( pItemEnt );
+				if ( pItemInterface )
+				{
+					CEconItemView *pItemView = pItemInterface->GetAttributeContainer()->GetItem();
+					if ( pItemView && !pItemView->IsValid() )
+					{
+						pItemView->Init( pItemDef->GetDefinitionIndex(), AE_USE_SCRIPT_VALUE, AE_USE_SCRIPT_VALUE, 0 );
+					}
+				}
+			}
+
+			DispatchSpawn( pItemEnt );
+		}
+		pEnt = pItemEnt;
+#else
 		pEnt = CBaseEntity::Create( pszEntityName, vecSpawnLocation, angAngle, NULL );
+#endif
 	}
 		
 	if ( pEnt )
