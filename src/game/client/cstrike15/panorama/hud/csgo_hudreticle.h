@@ -135,7 +135,7 @@ private:
 	
 	// Helper functions updating panorama panels
 	void UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &renderData );
-	void UpdateCrosshairPartsPosition( panorama::CPanel2D *(&m_pPartsPanels)[CROSSHAIR_PART_COUNT], float flOffset );
+	void UpdateCrosshairPartsPosition( panorama::CPanel2D *(&m_pPartsPanels)[CROSSHAIR_PART_COUNT], float flOffset, float flOffsetX, float flOffsetY );
 	void UpdatePlayerIDsUI();
 
 	bool ShouldShowAllFriendlyTargetIDs( void );

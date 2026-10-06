@@ -45,6 +45,7 @@ static ConCommand m_cl_show_team_equipment( "-cl_show_team_equipment", IN_ShowTe
 extern bool IsTakingAFreezecamScreenshot();
 extern ConVar cl_drawhud;
 extern ConVar cl_crosshairstyle;
+extern ConVar cl_crosshair_recoil;
 extern ConVar weapon_debug_spread_show;
 extern ConVar cl_draw_only_deathnotices;
 extern ConVar mp_hostages_takedamage;
@@ -52,6 +53,11 @@ extern ConVar sv_teamid_overhead;
 extern ConVar spec_show_xray;
 extern ConVar cl_teamid_overhead_maxdist;
 extern ConVar cl_teamid_overhead_maxdist_spec;
+
+// Matches the constant used by the vgui crosshair path (weapon_csbase.cpp) so both
+// crosshair renderers move the same amount for a given cl_crosshair_recoil value.
+#define CL_RECOIL_COMPENSATE_MAGIC (-0.32f)
+
 extern ConVar voice_icons_method;
 extern ConVar crosshair;
 extern ConVar cl_fixedcrosshairgap;
@@ -929,6 +935,26 @@ void CCSGO_HudReticle::UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &r
 
 	if ( renderData.m_nDesiredReticleMode == RETICLE_MODE_WEAPON )
 	{
+		// cl_crosshair_recoil: move the reticle with the recoil punch, same math as the
+		// vgui crosshair (CWeaponCSBase::DrawCrosshair) so panorama styles and classic
+		// styles behave identically.
+		float flRecoilOffsetX = 0.0f;
+		float flRecoilOffsetY = 0.0f;
+		if ( cl_crosshair_recoil.GetFloat() > 0.0f )
+		{
+			C_CSPlayer *pRecoilPlayer = GetHudPlayer();
+			if ( pRecoilPlayer )
+			{
+				QAngle viewPunch = pRecoilPlayer->GetAimPunchAngle();
+				if ( viewPunch.x != 0.0f || viewPunch.y != 0.0f )
+				{
+					float flAngleToScreenPixel = cl_crosshair_recoil.GetFloat() * CL_RECOIL_COMPENSATE_MAGIC * 2 * ( ScreenHeight() / ( 2.0f * tanf( DEG2RAD( pRecoilPlayer->GetFOV() ) / 2.0f ) ) );
+					flRecoilOffsetX = flAngleToScreenPixel * sinf( DEG2RAD( viewPunch.y ) );
+					flRecoilOffsetY = -flAngleToScreenPixel * sinf( DEG2RAD( viewPunch.x ) );
+				}
+			}
+		}
+
 		// TODO Re-enable for Panorama
 #if 0
 		float flOffsetX = 0.0f;
@@ -982,7 +1008,7 @@ void CCSGO_HudReticle::UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &r
 			else
 			{
 				m_pCrosshairPanel->RemoveClass( k_symCrosshairArcHidden );
-				UpdateCrosshairPartsPosition( m_pArcPanels, (float)renderData.m_nDesiredSpread + m_flArcDefaultOffset );
+				UpdateCrosshairPartsPosition( m_pArcPanels, (float)renderData.m_nDesiredSpread + m_flArcDefaultOffset, flRecoilOffsetX, flRecoilOffsetY );
 			}
 
 			// pips
@@ -994,8 +1020,8 @@ void CCSGO_HudReticle::UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &r
 			else
 			{
 				m_pCrosshairPanel->RemoveClass( k_symCrosshairPipHidden );
-				UpdateCrosshairPartsPosition( m_pPipPanels, (float)renderData.m_nDesiredGap + m_flPipDefaultOffset );
-				UpdateCrosshairPartsPosition( m_pBlackPipPanels, (float)renderData.m_nDesiredGap + m_flBlackPipDefaultOffset );
+				UpdateCrosshairPartsPosition( m_pPipPanels, (float)renderData.m_nDesiredGap + m_flPipDefaultOffset, flRecoilOffsetX, flRecoilOffsetY );
+				UpdateCrosshairPartsPosition( m_pBlackPipPanels, (float)renderData.m_nDesiredGap + m_flBlackPipDefaultOffset, flRecoilOffsetX, flRecoilOffsetY );
 			}
 
 			// TODO fishtail
@@ -1009,8 +1035,8 @@ void CCSGO_HudReticle::UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &r
 			// pips at fixed position
 
 			m_pCrosshairPanel->RemoveClass( k_symCrosshairPipHidden );
-			UpdateCrosshairPartsPosition( m_pPipPanels, cl_fixedcrosshairgap.GetFloat() + m_flPipDefaultOffset );
-			UpdateCrosshairPartsPosition( m_pBlackPipPanels, cl_fixedcrosshairgap.GetFloat() + m_flBlackPipDefaultOffset );
+			UpdateCrosshairPartsPosition( m_pPipPanels, cl_fixedcrosshairgap.GetFloat() + m_flPipDefaultOffset, flRecoilOffsetX, flRecoilOffsetY );
+			UpdateCrosshairPartsPosition( m_pBlackPipPanels, cl_fixedcrosshairgap.GetFloat() + m_flBlackPipDefaultOffset, flRecoilOffsetX, flRecoilOffsetY );
 		}
 
 		// TODO Apply offset
@@ -1090,20 +1116,20 @@ void CCSGO_HudReticle::UpdateCrosshairUI( const CrosshairTargetIdRenderData_t &r
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void CCSGO_HudReticle::UpdateCrosshairPartsPosition( panorama::CPanel2D *( &m_pPartsPanels )[CROSSHAIR_PART_COUNT], float flOffset )
+void CCSGO_HudReticle::UpdateCrosshairPartsPosition( panorama::CPanel2D *( &m_pPartsPanels )[CROSSHAIR_PART_COUNT], float flOffset, float flOffsetX, float flOffsetY )
 {
 	Assert( m_vecTransforms.Count() == 1 );
 	
-	m_vecTransforms[0] = new panorama::CTransformTranslate3D( 0.0f, -flOffset, 0.0f );
+	m_vecTransforms[0] = new panorama::CTransformTranslate3D( flOffsetX, -flOffset + flOffsetY, 0.0f );
 	m_pPartsPanels[CROSSHAIR_PART_TOP]->SetTransform3D( m_vecTransforms );	// panel should now owns the transformation, no need to free it
 
-	m_vecTransforms[0] = new panorama::CTransformTranslate3D( 0.0f, flOffset, 0.0f );
+	m_vecTransforms[0] = new panorama::CTransformTranslate3D( flOffsetX, flOffset + flOffsetY, 0.0f );
 	m_pPartsPanels[CROSSHAIR_PART_BOTTOM]->SetTransform3D( m_vecTransforms );
 
-	m_vecTransforms[0] = new panorama::CTransformTranslate3D( -flOffset, 0.0f, 0.0f );
+	m_vecTransforms[0] = new panorama::CTransformTranslate3D( -flOffset + flOffsetX, flOffsetY, 0.0f );
 	m_pPartsPanels[CROSSHAIR_PART_LEFT]->SetTransform3D( m_vecTransforms );
 
-	m_vecTransforms[0] = new panorama::CTransformTranslate3D( flOffset, 0.0f, 0.0f );
+	m_vecTransforms[0] = new panorama::CTransformTranslate3D( flOffset + flOffsetX, flOffsetY, 0.0f );
 	m_pPartsPanels[CROSSHAIR_PART_RIGHT]->SetTransform3D( m_vecTransforms );
 }
 
