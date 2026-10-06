@@ -9,8 +9,9 @@
 #  game\ only carries *our* build outputs.  The prebuilt runtime modules
 #  (offline_steam_x64 / steam_api64 / MSYS2 pango+cairo stack) live only in
 #  extra-pak\CSGO-2019-Libs-x64-add.zip and are unpacked into <dst>\bin\x64
-#  here.  v8*.dll and video.dll are built by us, so the zip copies are only a
-#  backup and are skipped.
+#  here.  video.dll + vaudio_miles.dll (FFmpeg-backed) and the FFmpeg 8.1
+#  runtime DLLs: our two modules are build products and come from the tree,
+#  the FFmpeg runtime DLLs live in the zip (nothing in the tree to take).
 #
 #  Usage:
 #    powershell -NoProfile -File tools\deploy_x64.ps1 [-Dst E:\csgo_2019] [-SkipHashCheck]
@@ -25,8 +26,13 @@ $Root = Split-Path $PSScriptRoot -Parent
 $Src = Join-Path $Root 'game'
 $Zip = Join-Path $Root 'extra-pak\CSGO-2019-Libs-x64-add.zip'
 
-# built by this repo (build_v8_x64 / build_video_stub_x64) - never take the zip copy
-$BuildOwned = @('v8.dll', 'v8_libbase.dll', 'v8_libplatform.dll', 'video.dll')
+# built by this repo and deployed straight from game\bin\x64
+$BuildOwned = @('v8.dll', 'v8_libbase.dll', 'v8_libplatform.dll',
+                'video.dll', 'vaudio_miles.dll')
+
+# third-party runtime that only exists in the zip (never copied from the tree)
+$ZipOwned = @('avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
+              'swscale-9.dll', 'swresample-6.dll')
 
 if (-not (Test-Path $Src)) { throw "找不到 game 目录: $Src" }
 if (-not (Test-Path $Dst)) { throw "找不到目标目录: $Dst" }
@@ -48,6 +54,7 @@ foreach ($pair in @(@('bin\x64', 'bin\x64'), @('csgo\bin\x64', 'csgo\bin\x64')))
     $to = Join-Path $Dst $pair[1]
     if (-not (Test-Path $from)) { continue }
     foreach ($f in Get-ChildItem (Join-Path $from '*.dll')) {
+        if ($ZipOwned -contains $f.Name) { continue }
         Copy-Item $f.FullName $to -Force
         $files += [pscustomobject]@{ Src = $f.FullName; Dst = (Join-Path $to $f.Name) }
     }

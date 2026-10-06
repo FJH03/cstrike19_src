@@ -82,7 +82,7 @@ public:
 			return false;
 		}
 
-		AVCodec *pCodec = NULL;
+		const AVCodec *pCodec = NULL;
 		int nStream = av_find_best_stream( m_pFmtCtx, AVMEDIA_TYPE_VIDEO, -1, -1, &pCodec, 0 );
 		if ( nStream < 0 || !pCodec )
 		{

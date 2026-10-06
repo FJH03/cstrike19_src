@@ -5,7 +5,9 @@
 
 ## 内容
 
-- `game/bin/x64/`：v8 三件套、`video.dll`（stub）、`steam_api64.dll`、
+- `game/bin/x64/`：v8 三件套、FFmpeg 8.1 x64 运行库
+  （`avcodec-62` / `avformat-62` / `avutil-60` / `swscale-9` / `swresample-6`，
+  `video.dll` / `vaudio_miles.dll` 的运行依赖）、`steam_api64.dll`、
   **`offline_steam_x64.dll`**（Goldy 的离线 Steam/GC/库存桥，外部闭源、实测删除后游戏起不来）、
   MSYS2 pango/cairo 运行时栈（`lib*.dll` + `cairo.dll` + `zlib1.dll`）
 - `src/lib/`：pcre / jpeglib / bzip2、`video64.lib`、pango/fontconfig 导入库、
@@ -16,9 +18,13 @@
 
 ## 唯一副本（2026-10-06 起）
 
-`game\` 树只放构建产物：`game/bin/x64/` 的 33 个预编译 DLL（steam_api64、offline_steam_x64、
-MSYS2 pango/cairo 栈）只存在于本 zip。部署由 `tools\deploy_x64.ps1` 同步树内产物后解包
-（v8*/video.dll 用自编译的）。
+`game\` 树只放构建产物：`game/bin/x64/` 的预编译 DLL（steam_api64、offline_steam_x64、
+MSYS2 pango/cairo 栈、FFmpeg 8.1 运行库）只存在于本 zip。自编的 `video.dll` /
+`vaudio_miles.dll` 不进 zip，部署时由 `tools\deploy_x64.ps1` 从 `game\bin\x64\` 拷
+（`$BuildOwned`），zip 只负责解包第三方运行库。
+
+FFmpeg 8.1 来源：BtbN `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`（LGPL v3，
+<https://github.com/BtbN/FFmpeg-Builds/releases>，sha256 开头 `210fc2bb`）。
 
 ## 恢复 / 同步
 
@@ -28,6 +34,13 @@ Expand-Archive extra-pak\CSGO-2019-Libs-x64-add.zip -DestinationPath .
 
 # 改过 v8 / video / 导入库等树内输入后，重新打这个包
 #（预编译 DLL 不依赖树，打包时直接从现有 zip 里保留，只更新 manifest）：
+E:\py 3.12\python.exe tools\make_x64_add_zip.py
+```
+
+FFmpeg 运行库首次入包要加环境变量（之后从 zip 保留）：
+
+```powershell
+$env:X64_FFMPEG_DLL_DIR = '<BtbN 解包目录>\bin'
 E:\py 3.12\python.exe tools\make_x64_add_zip.py
 ```
 

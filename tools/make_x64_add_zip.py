@@ -31,7 +31,6 @@ FILES = [
     "game/bin/x64/v8.dll",
     "game/bin/x64/v8_libbase.dll",
     "game/bin/x64/v8_libplatform.dll",
-    "game/bin/x64/video.dll",
     # self-built src/lib inputs
     "src/lib/common/win64/pcre.lib",
     "src/lib/common/win64/pcrecpp.lib",
@@ -57,8 +56,23 @@ FILES = [
 ]
 
 
-# runtime files this repo builds -> keep the tree copy, never the preserved one
-BUILD_OWNED = {"v8.dll", "v8_libbase.dll", "v8_libplatform.dll", "video.dll"}
+# runtime files we build ourselves -> packed from the tree (v8) or deployed
+# from the tree and never carried in the zip (video.dll / vaudio_miles.dll,
+# they rebuild in seconds from tools\build_*_x64.cmd)
+BUILD_OWNED = {"v8.dll", "v8_libbase.dll", "v8_libplatform.dll",
+               "video.dll", "vaudio_miles.dll"}
+
+# game/bin/x64 DLLs whose only home is this zip (deploy_x64.ps1 unpacks them,
+# nothing is taken from game\bin\x64): the FFmpeg 8.1 x64 runtime needed by
+# video.dll / vaudio_miles.dll
+ZIP_OWNED = [
+    "avcodec-62.dll",
+    "avformat-62.dll",
+    "avutil-60.dll",
+    "swscale-9.dll",
+    "swresample-6.dll",
+]
+FFMPEG_DLL_DIR_ENV = "X64_FFMPEG_DLL_DIR"
 
 
 def LoadPrebuiltFromExistingZip():
@@ -81,6 +95,23 @@ def main():
     files = list(FILES)
     prebuilt = LoadPrebuiltFromExistingZip()
 
+    ffmpeg_dir = os.environ.get(FFMPEG_DLL_DIR_ENV, "")
+    for name in ZIP_OWNED:
+        key = "game/bin/x64/" + name
+        src = None
+        if ffmpeg_dir:
+            p = os.path.join(ffmpeg_dir, name)
+            if os.path.isfile(p):
+                src = p
+        if src:
+            with open(src, "rb") as f:
+                prebuilt[key] = f.read()
+            print("packed %s from %s" % (key, src))
+        elif key not in prebuilt:
+            raise SystemExit(
+                "missing %s: set %s to the FFmpeg bin dir (first packing only)"
+                % (key, FFMPEG_DLL_DIR_ENV))
+
     missing = [f for f in files if not os.path.isfile(os.path.join(ROOT, f))]
     if missing:
         raise SystemExit("missing:\n" + "\n".join(missing))
@@ -97,6 +128,7 @@ def main():
             "CSGO2019 x64 add-on libs (see tools/x64_inputs.md sections B/C)",
             "base: E:\\个人文件\\game\\CSGO-2019-Libs.zip (2026-09-01)",
             "game/bin/x64 prebuilt dlls are preserved inside this zip; deploy_x64.ps1 unpacks them",
+            "  (FFmpeg 8.1 runtime only - video.dll / vaudio_miles.dll come from game/bin/x64)",
             "",
         ]
         for path in files:

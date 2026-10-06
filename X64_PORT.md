@@ -1,13 +1,13 @@
 # CS:GO 2019 (build 730) x64 移植 — 进度 / 操作手册
 
 > 只记 64 位移植：路线、构建参数、模块状态、坑、TODO。游戏性修复记录在 `PROGRESS.md`；硬性要求（构建/部署红线、保护目录）在 `AGENTS.md`。
-> 最新现状见 §14。
+> 最新现状见 §15。
 
 ## 1. 总路线
 
 - 目标：源码树整体编 **Win64**（`csgo_win64.exe` + 各模块 DLL），x64 产物落 `game\bin\x64` / `game\csgo\bin\x64`，32 位产物不动。
 - 流程：VPC `/win64` 生成 `*_win64.vcxproj` → MSBuild（VS2015 **v140** + 本仓库 `_vctargets/v170` + Windows SDK 10.0.19041）→ 逐工程补齐缺失的 x64 输入库。
-- 构建 `tools\build_x64.cmd <proj|all>`；部署 `tools\deploy_x64.ps1` → `E:\csgo_2019`（x64 已可玩，见 §14）。
+- 构建 `tools\build_x64.cmd <proj|all>`；部署 `tools\deploy_x64.ps1` → `E:\csgo_2019`（x64 已可玩，见 §15）。
 
 ## 2. 构建步骤（可复现）
 
@@ -29,12 +29,13 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 ## 3. 当前状态
 
-- 2026-10-06：x64 全链路可玩（主菜单 / Play / HUD / 进图），编译 + 部署可复现，见 §13/§14。
+- 2026-10-06：x64 全链路可玩（主菜单 / Play / HUD / 进图 + 背景视频 / 音乐盒），编译 + 部署可复现，见 §13/§14/§15。
+- 2026-10-06 晚：FFmpeg 8.1 接入（`video.dll` 放 webm、自编 `vaudio_miles.dll` 放 MP3），退出崩溃修掉，见 §15。
 - 当时的 `x64_survey`（101 个工程、逐工程日志）只留在 `%TEMP%\csgo2019_work\`，已过期不追。
 
 ## 4. x64 输入库
 
-全部输入（构建产出 / 仓库内自制 / 外部预编译）和重建方式见 **`tools\x64_inputs.md`**；校验用 `tools\check_x64_inputs.ps1`（22 项）。
+全部输入（构建产出 / 仓库内自制 / 外部预编译）和重建方式见 **`tools\x64_inputs.md`**；校验用 `tools\check_x64_inputs.ps1`（25 项）。
 
 - `src\lib\` 受保护（AGENTS.md）。`public\x64\*.lib` 是工程产出，被 Clean 删掉后重编即回。
 - `gcsdk.lib` 无源码可编 → 用预编译 `gcsdk_gc.lib` 顶替，另补 `tools\gcsdk_shims\` 三个惰性符号（见 §6）。
@@ -81,8 +82,8 @@ tools\build_x64.cmd all                                  :: 整个 solution
 ## 9. TODO
 
 - 工具类收尾：hammer_dll / hammer_launcher / mxtoolkitwin32 / shadercompile_dll / vrad_dll / vvis_dll / FileSystemOpenDialog（约 17 个 MFC/64 位错误），低优先级。
-- 运行时替身换真实现：`phonon.dll`（Steam Audio 2.0-beta.17 + 自写 shim）、`steamnetworkingsockets.dll`（GameNetworkingSockets 自编）、`mss32` / `vaudio_miles`（32 位音频链遗留，按需）。
-- `video.dll` 启用 FFmpeg 版（§14.4）；字体根治：自带 Valve 私有钩子的 pango/fontconfig x64（§14.3）。
+- 运行时替身换真实现：`phonon.dll`（Steam Audio 2.0-beta.17 + 自写 shim）、`steamnetworkingsockets.dll`（GameNetworkingSockets 自编）。
+- 字体根治：自带 Valve 私有钩子的 pango/fontconfig x64（§14.3）。
 - vjolt 实机行为验证（载具 / 存档 / 物理）。
 
 ## 10. 2026-10-05 进展
@@ -155,9 +156,8 @@ tools\build_x64.cmd all                                  :: 整个 solution
 | `game\bin\x64\*.dll` | `E:\csgo_2019\bin\x64\`（`launcher_main` 硬编码 `<base>\bin\x64\launcher.dll`） |
 | `game\csgo\bin\x64\*.dll` | `E:\csgo_2019\csgo\bin\x64\`（GAMEBIN 在 Win64 下的 `x64\` 回退） |
 
-部署脚本 `tools\deploy_x64.ps1`：同步树内构建产物 → 从 `extra-pak` zip 解包 33 个预编译 DLL
-到 `<dst>\bin\x64\`（v8*/video.dll 用自编译的，跳过 zip 副本）→ SHA256 校验全部部署文件。
-`game\` 树只放构建产物，预编译 DLL 无树内副本。
+部署脚本 `tools\deploy_x64.ps1`：同步树内构建产物（含 v8*/video.dll/vaudio_miles.dll）→ 从 `extra-pak` zip
+解包 38 个第三方运行库到 `<dst>\bin\x64\` → SHA256 校验全部部署文件（现行规则见 §15.4）。
 `run csgo.bat` = `start csgo_win64.exe -console -insecure -worldwide`。
 
 ### 12.2 引擎需要的运行时 DLL 与来源
@@ -243,7 +243,8 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
 
 - hammer 工具类还剩 17 个 MFC/64 位错误（`static_cast` 到 `void (CWnd::*)(UINT_PTR)`、`DoModal` 协变返回等），低优先级。
 - `tools\deploy_x64.ps1` 只同步 `bin\x64` / `csgo\bin\x64` / 根 exe，`game\bin\` 里的工具不参与部署。
-- phonon / SNS 仍是空 stub：Goldy 的 phonon shim 没公开，要用真音频得自己按 2017 版 `phonon.h` 写适配层；联机要 GameNetworkingSockets 自编。
+- phonon / SNS 仍是空 stub：phonon（HRTF/空间化）要用真实现得自己按 2017 版 `phonon.h` 写适配层；联机要 GameNetworkingSockets 自编。
+  （MP3 / 音乐盒 2026-10-06 已由自编 `vaudio_miles` 解决，见 §15.3。）
 
 ### 13.4 调试工具链
 
@@ -311,11 +312,11 @@ CJK 回落系统字体（微软雅黑）。
 试过的临时修法（解码字体落盘 + 净化 fonts.conf + 指 `FONTCONFIG_PATH`）效果接近官方，但属绕路且仍有差异
 （系统同名 NotoSansSC-VF 会抢先命中），**已回退**（`uifontfileloaderlinux.{h,cpp}` 原样）。根治 = 自己带私有钩子编 pango/fontconfig x64。搁置。
 
-### 14.4 视频（背景黑，仍 stub）
+### 14.4 视频（背景黑）→ 已解决，见 §15
 
-`tools\video_player\` 有 FFmpeg 版 `IVideoPlayer`（未启用）：本机可用的是腾讯会议那套 x64
-FFmpeg（`E:\meet\WeMeet\...`，6.1/7.0），缺 7.0 头文件（GitHub 连不上，待从 ffmpeg.org/镜像拉）。
-当前 `game\bin\x64\video.dll` 仍是 stub → 主菜单背景/开场动画黑。
+当时 `tools\video_player\` 的 FFmpeg 版没法用：EVluping 那套其实是 32 位，
+腾讯会议的 6.1 是 `--disable-everything` 精简版（无 VP8/VP9/matroska）。
+后改用 BtbN 的 FFmpeg 8.1 x64，见 §15。
 
 ### 14.5 game 目录布局（2026-10-06）
 
@@ -329,7 +330,48 @@ FFmpeg（`E:\meet\WeMeet\...`，6.1/7.0），缺 7.0 头文件（GitHub 连不�
 - 保留：根 exe（csgo_win64.exe / srcds_x64.exe / .dat）、`bin\x64` 运行模块 + `newdat.exe`（post-build 必需）、`csgo\bin\x64` 三个模块。
 - **树里只留构建产物**：33 个预编译运行时 DLL（MSYS2 栈 30 + zlib1 + steam_api64 + offline_steam_x64）
   从 `game\bin\x64` 删除，唯一副本 = `extra-pak\CSGO-2019-Libs-x64-add.zip`
-  （zip 内 `game/bin/x64/` 37 个 = 33 预编译 + v8 三件套/video.dll）。
+  （zip 内 `game/bin/x64/` 37 个 = 33 预编译 + v8 三件套/video.dll；§15.4 起变 41 个 = 33 + v8 三件套 + 5 个 FFmpeg 运行库）。
 - `tools\make_x64_add_zip.py`：预编译条目从现有 zip 保留（重跑只更新 manifest 与树内文件）。
 - `tools\deploy_x64.ps1`：同步树内产物 + 解包 33 个预编译 DLL（跳过 v8*/video.dll）+ SHA256 校验；
-  最近一次 `copied 45` / `unpacked 33` / `hash OK (78)`，实机冒烟通过（菜单/HUD 正常）。
+  当时 `copied 45` / `unpacked 33` / `hash OK (78)`，实机冒烟通过（菜单/HUD 正常）；
+  2026-10-06 晚改成 zip 制，见 §15.4。
+
+## 15. 2026-10-06 晚 · FFmpeg 接入：视频背景 + 音乐盒
+
+### 15.1 FFmpeg 8.1 x64（一次搞定视频和音频）
+
+- 来源：BtbN `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`
+  （<https://github.com/BtbN/FFmpeg-Builds/releases>，sha256 `210fc2bb…17496`）。
+  LGPL 变体，DLL 依赖只有系统库；VP8/VP9（native + libvpx）、matroska/webm 都在。
+- 仓库内落 `tools\video_player\ffmpeg\{include,lib}`：公开头 + MSVC 导入库（BtbN 包里自带，不用再拿 dumpbin 生成）。
+- 踩过的废路：`O:\...\EVluping` 的 FFmpeg 4.2 是 **32 位**（README 曾记错，4.2.11 头文件方案作废）；
+  腾讯会议 `E:\meet\WeMeet\...avcodec_wm-61.dll` 是 x64 但 `--disable-everything`，没有 VP8/VP9/matroska。
+
+### 15.2 `video.dll`（主菜单背景/开场动画）✅
+
+`tools\video_player\video_player.cpp` 换 8.1 头文件后只需改 `const AVCodec *` 一处；
+`tools\build_video_player_x64.cmd` 不再拷运行库（见 15.4）。实机：主菜单背景视频播放正常。
+
+### 15.3 `vaudio_miles.dll`（音乐盒/主菜单音乐）✅
+
+- 根因：引擎 MP3 混音器要 `IVAudio`（`VAudio002`，`snd_dma.cpp` → `FileSystem_LoadModule("vaudio_miles")`）；
+  x64 没有这个模块 → `vaudio == NULL` → 所有 MP3 报
+  `Failed to load sound '%music\...mainmenu.mp3'. File is missing from disk or is invalid.`（`SE_CANT_CREATE_MIXER`）。
+  WAV 音效走引擎内置路径不受影响。
+- 做法：`tools\vaudio_miles\vaudio_ffmpeg.cpp`（FFmpeg MP3 + `av_parser` 过 ID3v2 + `swresample` 转 S16），
+  `tools\build_vaudio_miles_x64.cmd` 编成 `vaudio_miles.dll`。`CreateMilesAudioEngine()` 返回 NULL（各调用点都判空）。
+- 验证：抽 VPK 里的 `valve_csgo_01/mainmenu.mp3` 解码 5s，与官方 `ffmpeg.exe` 逐样本一致（`max|diff|=4`，
+  只差开头 2304 采样的 encoder padding）；实机主菜单音乐正常、报错归零。
+- **退出崩溃（已修）**：`S_Shutdown` 里是 `delete vaudio;`，第一版把接口做成了静态对象 →
+  引擎 free 静态地址，堆校验直接 `0xC0000374`（dump 栈：`engine!S_Shutdown` → vaudio_miles → `RtlFreeHeap`）。
+  改成 `new CVAudio` 后，退出事件日志 / dump 均干净（修复前 2/2 崩，修复后连续 2 次退出正常）。
+
+### 15.4 打包/部署：zip 只放"不方便自己编的"东西
+
+- `video.dll` / `vaudio_miles.dll` 是自编产物（本机几秒就能编），**不进 zip**：留在 `game\bin\x64\`，
+  `deploy_x64.ps1` 直接从树里拷（和 `v8*.dll` 一起走 `$BuildOwned`）。
+- `extra-pak\CSGO-2019-Libs-x64-add.zip` 只多收第三方运行库：5 个 FFmpeg DLL
+  （avcodec-62 / avformat-62 / avutil-60 / swscale-9 / swresample-6）+ 原有 33 个预编译 → **zip 13MB → 67MB**。
+- 最近一次：`copied 46` / `unpacked 38` / `hash OK (84)`。
+- `tools\make_x64_add_zip.py`：FFmpeg DLL 首次入包要设
+  `X64_FFMPEG_DLL_DIR=<解包目录>\bin`（之后从现有 zip 保留）。
