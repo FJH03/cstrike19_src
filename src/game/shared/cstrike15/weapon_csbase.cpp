@@ -117,7 +117,9 @@ ConVar weapon_sound_falloff_multiplier("weapon_sound_falloff_multiplier", "1.0",
 ConVar cl_weapon_debug_print_accuracy("cl_weapon_debug_print_accuracy", "0", FCVAR_RELEASE | FCVAR_CHEAT );
 ConVar cl_weapon_debug_show_accuracy("cl_weapon_debug_show_accuracy", "0", FCVAR_RELEASE | FCVAR_CHEAT, "Draws a circle representing the effective range with every shot." );
 ConVar cl_weapon_debug_show_accuracy_duration( "cl_weapon_debug_show_accuracy_duration", "10", FCVAR_RELEASE | FCVAR_CHEAT );
-ConVar cl_crosshair_recoil( "cl_crosshair_recoil", "0", FCVAR_RELEASE | FCVAR_CHEAT, "Recoil/aimpunch will move the user's crosshair to show the effect", true, 0.0f, true, 1.0f );
+// [CSGO2019] Client side crosshair setting like the rest of the cl_crosshair_* family,
+// it does not affect the server or give any gameplay advantage - no FCVAR_CHEAT.
+ConVar cl_crosshair_recoil( "cl_crosshair_recoil", "0", FCVAR_CLIENTDLL | FCVAR_ARCHIVE | FCVAR_SS, "Recoil/aimpunch will move the user's crosshair to show the effect", true, 0.0f, true, 1.0f );
 #define CL_RECOIL_COMPENSATE_MAGIC (-0.32f)
 #endif
 
