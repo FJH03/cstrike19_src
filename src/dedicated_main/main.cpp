@@ -87,15 +87,38 @@ int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdL
 	// Get the root directory the .exe is in
 	char* pRootDir = GetBaseDir( moduleName );
 
+#ifdef _WIN64
+	// Win64: every module lives in <base>\bin\x64.  Also register it as the
+	// DLL search directory - engine/server load modules by bare file name
+	// (Sys_LoadModule("engine_ds.dll") ...), same fix as launcher_main.
+	{
+		char szBinDir[ 4096 ];
+		_snprintf( szBinDir, sizeof( szBinDir ) - 1, "%s\\bin\\x64", pRootDir );
+		szBinDir[ sizeof( szBinDir ) - 1 ] = 0;
+		SetDllDirectoryA( szBinDir );
+	}
+#endif
+
 #ifdef _DEBUG
 	int len = 
 #endif
+#ifdef _WIN64
+	_snprintf( szBuffer, sizeof( szBuffer ) - 1, "PATH=%s\\bin\\x64\\;%s", pRootDir, pPath );
+#else
 	_snprintf( szBuffer, sizeof( szBuffer ) - 1, "PATH=%s\\bin\\;%s", pRootDir, pPath );
+#endif
 	szBuffer[ sizeof(szBuffer) - 1 ] = 0;
 	assert( len < 4096 );
 	_putenv( szBuffer );
 
+#ifdef _WIN64
+	char szLauncherPath[ 4096 ];
+	_snprintf( szLauncherPath, sizeof( szLauncherPath ) - 1, "%s\\bin\\x64\\dedicated" DLL_EXT_STRING, pRootDir );
+	szLauncherPath[ sizeof( szLauncherPath ) - 1 ] = 0;
+	HINSTANCE launcher = LoadLibraryA( szLauncherPath ); // STEAM OK ... filesystem not mounted yet
+#else
 	HINSTANCE launcher = LoadLibrary( "bin\\dedicated" DLL_EXT_STRING ); // STEAM OK ... filesystem not mounted yet
+#endif
 	if (!launcher)
 	{
 		char *pszError;
