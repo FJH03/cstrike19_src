@@ -34,14 +34,14 @@ Expand-Archive extra-pak\CSGO-2019-Libs-x64-add.zip -DestinationPath .
 
 # 改过 v8 / video / 导入库等树内输入后，重新打这个包
 #（预编译 DLL 不依赖树，打包时直接从现有 zip 里保留，只更新 manifest）：
-E:\py 3.12\python.exe tools\make_x64_add_zip.py
+python tools\make_x64_add_zip.py        # Python 路径见 tools\PATHS.md
 ```
 
 FFmpeg 运行库首次入包要加环境变量（之后从 zip 保留）：
 
 ```powershell
 $env:X64_FFMPEG_DLL_DIR = '<BtbN 解包目录>\bin'
-E:\py 3.12\python.exe tools\make_x64_add_zip.py
+python tools\make_x64_add_zip.py
 ```
 
 每个文件的来源与重建方式见 `tools/x64_inputs.md`（B/C 类）。

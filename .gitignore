@@ -5,6 +5,7 @@
 # logs and scratch dumps
 *.log
 *.err
+tools/build_env.local.cmd
 __pycache__/
 build_*.log
 build_*.err

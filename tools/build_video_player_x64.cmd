@@ -15,7 +15,8 @@ rem  extra-pak\CSGO-2019-Libs-x64-add.zip and deploy_x64.ps1 unpacks them.
 rem  After rebuilding video.dll, refresh the zip with tools\make_x64_add_zip.py.
 rem ===========================================================================
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "ROOT=%~dp0.."

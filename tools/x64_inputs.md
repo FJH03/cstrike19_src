@@ -3,6 +3,7 @@
 > `src\lib` 整个被 `src/.gitignore` 忽略（`/lib`），x64 移植需要的输入库**不会进 git**。
 > 本文档记录每个 x64 输入文件的来源与重建方式；拉原始工程后按本文档 + `tools\build_x64.cmd` 即可复现。
 > 校验：`powershell -NoProfile -File tools\check_x64_inputs.ps1`
+> 机器相关路径（本机安装位置、恢复源 zip 等）统一见 `tools\PATHS.md`。
 
 ## A. 构建输出（重跑 x64 构建即生成，不用备份）
 
@@ -28,7 +29,7 @@ vgui_surfacelib / videocfg / vpklib / vstdlib / vtf`
 | `lib\public\x64\2015\v8*.dll.lib`、`game\bin\x64\v8*.dll` | 见下方 V8 小节（`tools\build_v8_x64.cmd`，待补） |
 | `lib\common\x64\jpeglib.lib` | IJG jpeg-8d 源码自编（/MT；树内 `public\jpeglib\jpeglib.h` 为 `JPEG_LIB_VERSION 80`） |
 | `lib\common\win64\pcre.lib`、`pcrecpp.lib`、`x64\win64\pcrecpp.lib`、`x64\win64\2015\pcre.lib` | PCRE 8.45 源码自编（NON-AUTOTOOLS，`SUPPORT_UTF/UCP`，/MT） |
-| `lib\public\x64\libz.lib` | 树内 `thirdparty\zlib-1.2.5` 逐文件编译（/MT） |
+| `lib\public\x64\libz.lib` | `tools\build_zlib_x64.cmd`（nmake `win32\Makefile.msc` + `ml64`，/MT；VPC 不生成 win64 zlib 工程） |
 | `lib\public\x64\socketlib.lib` | 树内 `src\socketlib\`（vpc 为本仓库补写） |
 | `lib\public\x64\steam_api.lib`、`steam_api64.lib` | Goldy 的 steam_api_stub 源码自编（DLL 只留在 `extra-pak` zip 里，见下） |
 | `src\dx9sdk\lib\x64\*.lib`（26 个） | 从 `src\thirdparty\dxsdk\lib\x64` 复制 |

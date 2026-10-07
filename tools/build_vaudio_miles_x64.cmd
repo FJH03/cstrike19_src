@@ -11,7 +11,8 @@ rem  swresample-6) ship in extra-pak\CSGO-2019-Libs-x64-add.zip next to
 rem  video.dll; deploy_x64.ps1 unpacks them.
 rem ===========================================================================
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "ROOT=%~dp0.."

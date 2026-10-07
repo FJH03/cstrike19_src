@@ -6,7 +6,8 @@ rem  Outputs to game\bin\x64\.  These are placeholders so engine.dll can load
 rem  before the real x64 builds are in place (see X64_PORT.md).
 rem ===========================================================================
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "REPO=%~dp0.."

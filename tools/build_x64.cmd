@@ -14,6 +14,8 @@ rem    devtools\bin\vpc.exe /csgo +csgo_partner /win64 /nop4add /mksln csgo_part
 rem
 rem  Build parameters mirror the AGENTS.md 32-bit recipe, but with
 rem  vcvarsall amd64 / Platform=x64 / the x64 Windows SDK bin on PATH.
+rem  All tool/SDK paths come from tools\build_env.cmd - override the
+rem  environment variables (or tools\build_env.local.cmd) to fit your machine.
 rem ===========================================================================
 setlocal
 
@@ -24,11 +26,17 @@ set "LOG=%~3"
 if "%CONFIG%"=="" set "CONFIG=Release"
 if "%PROJ%"=="" goto usage
 
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
-set "PATH=E:\Windows Kits\10\bin\10.0.19041.0\x64;%PATH%"
+call "%~dp0build_env.cmd"
+if not exist "%VCVARS_2015_X64%" (
+	echo ERROR: VS2015 vcvarsall not found: "%VCVARS_2015_X64%"
+	echo        Set VS2015_DIR to your VS2015 install root ^(see tools\build_env.cmd^).
+	exit /b 1
+)
+call "%VCVARS_2015_X64%" amd64
+set "PATH=%WINDOWSSDK_BIN%;%PATH%"
 set VALVE_NO_AUTO_P4=1
 
-set "MSBUILD=E:\vs\MSBuild\Current\Bin\MSBuild.exe"
+set "MSBUILD=%MSBUILD_EXE%"
 rem VCInstallDir MUST point at the VS2015 VC root: some x64 projects run MASM
 rem ($(VCInstallDir)bin\x86_amd64\ml64.exe - e.g. vstdlib\getstackptr64.masm) and
 rem MSBuild (VS2022) would otherwise resolve it to the VS2022 layout where that path does not exist.
@@ -38,7 +46,7 @@ set "PLATFORM=x64"
 if /i "%PROJ%"=="all" ( set "PROJ=%REPO%\src\csgo_partner_win64.sln" & set "PLATFORM=win64" )
 if /i "%~x1"==".sln" set "PLATFORM=win64"
 
-set "PARAMS=/nologo /v:m /nodeReuse:false /p:Configuration=%CONFIG% /p:Platform=%PLATFORM% /p:PlatformToolset=v140 /p:UseEnv=true /p:CheckMSVCComponents=false /p:VCTargetsPath=E:/cstrike19_src/_vctargets/v170/ "/p:VCInstallDir=E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\\" "/p:WindowsSdkDir=E:/Windows Kits/10/" "/p:WindowsSDKVersion=10.0.19041.0/" /p:WindowsTargetPlatformVersion=10.0.19041.0"
+set "PARAMS=/nologo /v:m /nodeReuse:false /p:Configuration=%CONFIG% /p:Platform=%PLATFORM% /p:PlatformToolset=v140 /p:UseEnv=true /p:CheckMSVCComponents=false "/p:VCTargetsPath=%VCTARGETS_DIR%/" "/p:VCInstallDir=%VS2015_DIR%\VC\\" "/p:WindowsSdkDir=%WINDOWSSDK_DIR%/" "/p:WindowsSDKVersion=%WINDOWSSDK_VERSION%/" /p:WindowsTargetPlatformVersion=%WINDOWSSDK_VERSION%"
 
 if "%LOG%"=="" (
 	"%MSBUILD%" "%PROJ%" %PARAMS%

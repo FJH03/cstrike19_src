@@ -15,7 +15,7 @@ deploy_x64.ps1 unpacks them into the install.
 
 See tools/x64_inputs.md for per-file rebuild notes.  Run from anywhere:
 
-    E:\\py 3.12\\python.exe tools\\make_x64_add_zip.py
+    python tools\\make_x64_add_zip.py      (Python 3; see tools/PATHS.md)
 
 It also writes x64-add-manifest.txt (md5/size/path) into the zip.
 """
@@ -126,7 +126,7 @@ def main():
             z.writestr(name, data)
         lines = [
             "CSGO2019 x64 add-on libs (see tools/x64_inputs.md sections B/C)",
-            "base: E:\\个人文件\\game\\CSGO-2019-Libs.zip (2026-09-01)",
+            "base: CSGO-2019-Libs.zip (2026-09-01, see tools/PATHS.md)",
             "game/bin/x64 prebuilt dlls are preserved inside this zip; deploy_x64.ps1 unpacks them",
             "  (FFmpeg 8.1 runtime only - video.dll / vaudio_miles.dll come from game/bin/x64)",
             "",

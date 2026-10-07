@@ -1,7 +1,8 @@
 @echo off
 rem [CSGO2019] Build the x64 gcsdk link shims -> src\lib\public\x64\gcsdk_shims.lib
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "SRC=%~dp0gcsdk_shims"

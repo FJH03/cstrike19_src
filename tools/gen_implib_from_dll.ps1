@@ -21,14 +21,36 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Dumpbin) {
-    $candidates = @(
+    # 可用 -Dumpbin 参数或 DUMPBIN_EXE 环境变量指定；下面是常见安装位置
+    $candidates = @()
+    if ($env:DUMPBIN_EXE) { $candidates += $env:DUMPBIN_EXE }
+    if ($env:VS2015_DIR) { $candidates += (Join-Path $env:VS2015_DIR 'VC\bin\amd64\dumpbin.exe') }
+    if ($env:VS2022_DIR) {
+        $msvcRoot = Join-Path $env:VS2022_DIR 'VC\Tools\MSVC'
+        if (Test-Path $msvcRoot) {
+            $candidates += Get-ChildItem $msvcRoot -Directory | Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'bin\Hostx64\x64\dumpbin.exe' }
+        }
+    }
+    $candidates += @(
         'E:\vs\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\dumpbin.exe',
         'E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\bin\amd64\dumpbin.exe'
     )
     $Dumpbin = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $LibExe) {
-    $candidates = @(
+    # 可用 -LibExe 参数或 LIB_EXE 环境变量指定；下面是常见安装位置
+    $candidates = @()
+    if ($env:LIB_EXE) { $candidates += $env:LIB_EXE }
+    if ($env:VS2015_DIR) { $candidates += (Join-Path $env:VS2015_DIR 'VC\bin\amd64\lib.exe') }
+    if ($env:VS2022_DIR) {
+        $msvcRoot = Join-Path $env:VS2022_DIR 'VC\Tools\MSVC'
+        if (Test-Path $msvcRoot) {
+            $candidates += Get-ChildItem $msvcRoot -Directory | Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'bin\Hostx64\x64\lib.exe' }
+        }
+    }
+    $candidates += @(
         'E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\bin\amd64\lib.exe',
         'E:\vs\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\lib.exe'
     )

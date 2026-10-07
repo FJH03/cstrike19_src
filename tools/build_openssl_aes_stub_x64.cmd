@@ -6,7 +6,8 @@ rem
 rem  Output: src\lib\win64\release\libeay32.lib  (path expected by the VPC)
 rem ===========================================================================
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "REPO=%~dp0.."

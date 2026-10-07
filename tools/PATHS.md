@@ -1,0 +1,59 @@
+# 机器相关路径总表（换机器先看这里）
+
+> 脚本里的路径都有默认值（= 当前开发机布局）。**换机器不用改脚本**：改本表里的变量即可。
+> - cmd 脚本的变量由 `tools\build_env.cmd` 读取：命令行 `set`，或写进 `tools\build_env.local.cmd`
+>   （被 .gitignore 忽略，最后加载、优先级最高）。
+> - PowerShell 脚本用参数（`-Dst` / `-Zip`）或系统环境变量。
+> - `REPO_ROOT` 自动指向仓库根，无需配置。
+
+## 1. 构建工具链（tools\build_env.cmd 读取）
+
+| 变量 | 用途 | 默认 |
+|---|---|---|
+| `VS2015_DIR` | VS2015 根（v140 工具集） | `E:\Program Files (x86)\Microsoft Visual Studio 14.0` |
+| `VS2022_DIR` | VS2022 根（v143，vjolt 用） | `E:\vs` |
+| `MSBUILD_EXE` | MSBuild.exe | `%VS2022_DIR%\MSBuild\Current\Bin\MSBuild.exe` |
+| `VCVARS_2015_X64` | VS2015 x64 环境 | `%VS2015_DIR%\VC\vcvarsall.bat` |
+| `VCVARS_2022_X64` | VS2022 x64 环境 | `%VS2022_DIR%\VC\Auxiliary\Build\vcvars64.bat` |
+| `VCTARGETS_DIR` | 仓库内 v170 targets | `%REPO_ROOT%\_vctargets\v170` |
+| `WINDOWSSDK_DIR` | Win10 SDK 根 | `E:\Windows Kits\10` |
+| `WINDOWSSDK_VERSION` | SDK 版本 | `10.0.19041.0` |
+| `WINDOWSSDK_BIN` | x64 SDK 工具 | `%WINDOWSSDK_DIR%\bin\%WINDOWSSDK_VERSION%\x64` |
+
+## 2. 运行 / 部署
+
+| 变量 / 参数 | 用途 | 默认 | 用在哪 |
+|---|---|---|---|
+| `GAME_DST`（或 `-Dst`） | 游戏安装目录 | `E:\csgo_2019` | `tools\deploy_x64.ps1`、`tools\run_csgo_windowed.cmd`（也接受第一个参数） |
+| `-Zip` | 预编译运行库包 | `extra-pak\CSGO-2019-Libs-x64-add.zip` | `tools\deploy_x64.ps1` |
+
+## 3. 输入件 / 参考资料（不参与构建，恢复与对照时用）
+
+| 变量 | 用途 | 默认 | 备注 |
+|---|---|---|---|
+| `BASE_LIBS_ZIP` | `src\lib` + `src\thirdparty` 的恢复源 | 无默认，需自己设 | 见 `AGENTS.md` §4；开发机上为 `E:\个人文件\game\CSGO-2019-Libs.zip` |
+| `OFFICIAL_DUMP_DIR` | 官方 build 730 只读 dump | `O:\csgo_2019_exe` | 对照 md5 用（`AGENTS.md` §5） |
+| `PYTHON3_EXE` | Python 3 | `E:\py 3.12\python.exe` | 重打 add zip（`tools\make_x64_add_zip.py`） |
+| `IDA_PYTHONPATH` | idalib 的 PYTHONPATH | `E:\ida\idalib\python` | 跑 IDA 脚本时用 |
+| `%TEMP%\csgo2019_work\` | 临时脚本 / 日志 / 中间文件 | — | `AGENTS.md` 约定；被系统清理后重建即可 |
+| `C:\MyDump\` | WER 全内存 dump | — | 由 Windows 注册表 LocalDumps 决定，不受本仓库控制 |
+
+## 4. 覆盖示例
+
+```bat
+:: A. 一次性（只影响当前 cmd 窗口）
+set VS2015_DIR=D:\Programs\Microsoft Visual Studio 14.0
+set GAME_DST=D:\games\csgo2019
+tools\build_x64.cmd all
+```
+
+```bat
+:: B. 持久（推荐）——新建 tools\build_env.local.cmd（gitignore），内容：
+set "VS2015_DIR=D:\Programs\Microsoft Visual Studio 14.0"
+set "VS2022_DIR=D:\Programs\Microsoft Visual Studio\2022\Community"
+set "WINDOWSSDK_DIR=D:\Windows Kits\10"
+set "GAME_DST=D:\games\csgo2019"
+```
+
+注意：`build_env.local.cmd` 只对走 `build_env.cmd` 的 cmd 脚本生效；PowerShell 的
+`deploy_x64.ps1` 用 `-Dst`，或把 `GAME_DST` 设为系统环境变量。

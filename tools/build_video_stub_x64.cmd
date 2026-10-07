@@ -7,7 +7,8 @@ rem
 rem   Builds in a temp dir so no DLL/obj droppings end up under src\lib
 rem   (32-bit src\lib\common\win32 only carries video.lib as well).
 setlocal
-call "E:\Program Files (x86)\Microsoft Visual Studio 14.0\VC\vcvarsall.bat" amd64
+call "%~dp0build_env.cmd"
+call "%VCVARS_2015_X64%" amd64
 if errorlevel 1 exit /b 1
 
 set "SRC=%~dp0video_stub"

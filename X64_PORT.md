@@ -7,7 +7,7 @@
 
 - 目标：源码树整体编 **Win64**（`csgo_win64.exe` + 各模块 DLL），x64 产物落 `game\bin\x64` / `game\csgo\bin\x64`，32 位产物不动。
 - 流程：VPC `/win64` 生成 `*_win64.vcxproj` → MSBuild（VS2015 **v140** + 本仓库 `_vctargets/v170` + Windows SDK 10.0.19041）→ 逐工程补齐缺失的 x64 输入库。
-- 构建 `tools\build_x64.cmd <proj|all>`；部署 `tools\deploy_x64.ps1` → `E:\csgo_2019`（x64 已可玩，见 §15）。
+- 构建 `tools\build_x64.cmd <proj|all>`；部署 `tools\deploy_x64.ps1` → `E:\csgo_2019`（`-Dst` / `GAME_DST` 可改；x64 已可玩，见 §15）。
 
 ## 2. 构建步骤（可复现）
 
@@ -20,11 +20,25 @@ tools\build_x64.cmd src\engine\engine_win64.vcxproj      :: 单个模块
 tools\build_x64.cmd all                                  :: 整个 solution
 ```
 
+### 2.1 路径配置（换机器只改这里）
+
+机器相关路径**统一登记在 `tools\PATHS.md`**（构建工具链、部署目录、输入件/参考数据），
+默认值 = 当前开发机布局。换机器不用改脚本：
+
+- cmd 脚本：设环境变量，或写 `tools\build_env.local.cmd`（gitignore，最后加载、优先级最高）；
+- PowerShell：用参数（`-Dst` / `-Zip`）或系统环境变量。
+
+示例：`set VS2015_DIR=D:\Programs\Microsoft Visual Studio 14.0 && tools\build_x64.cmd all`
+
+部署/校验入口：`tools\deploy_x64.ps1 -Dst <安装目录> [-Zip <add.zip>]`（默认 `E:\csgo_2019`）；
+`tools\verify_build_x64.ps1 [-Dst <安装目录>]` 检查产物是否齐。
+
 要点：
 
 - `tools\build_x64.cmd` = `vcvarsall amd64` + MSBuild `Release|x64` + `PlatformToolset=v140` + **`VCInstallDir` 指向 VS2015 的 VC 根**。
   不传 `VCInstallDir` 时 MSBuild(VS2022) 会解析到 VS2022 的目录，vstdlib 的 x64 MASM 步骤（`getstackptr64.masm` → `$(VCInstallDir)bin\x86_amd64\ml64.exe`）会失败。
-- 每次重跑 VPC 之后都要再跑一遍 `tools\fix_x64_projects.ps1`（见 §5）。
+- 每次重跑 VPC 之后都要再跑一遍 `tools\fix_x64_projects.ps1`（见 §5）。它只把「仍指向 32 位路径、且 x64 版已存在」的库引用改到 `lib\public\x64\`，所以输出 `0 fix(es)` 属正常，最终以构建结果为准。
+- `zlib` 在 csgo_partner 组里但 VPC 不生成 win64 工程 → `tools\build_zlib_x64.cmd` 单独编 `lib\public\x64\libz.lib`（server / panorama / vrad / vvis 都要链它）。
 - 生成的 `*_win64.vcxproj` / `csgo_partner_win64.sln` 都是 gitignore 的，可随时重新生成。
 
 ## 3. 当前状态
@@ -148,7 +162,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 ## 12. x64 实机跑起来的过程（2026-10-05 晚）
 
-### 12.1 部署布局（目标目录 `E:\csgo_2019`）
+### 12.1 部署布局（目标目录默认 `E:\csgo_2019`，`-Dst` / `GAME_DST` 可改）
 
 | 源 | 目标 |
 |---|---|
@@ -248,10 +262,10 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
 
 ### 13.4 调试工具链
 
-- **WER 全内存 dump**：`C:\MyDump\csgo_win64.exe.<pid>.dmp`
+- **WER 全内存 dump**：`C:\MyDump\csgo_win64.exe.<pid>.dmp`（目录由注册表 LocalDumps 决定，见 `tools\PATHS.md`）
 - **调试器**：微软商店版 WinDbg 的命令行别名 `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe`
   ```bat
-  cdbX64.exe -z <dump> -y "E:\cstrike19_src\game\bin\x64;E:\cstrike19_src\game\csgo\bin\x64" ^
+  cdbX64.exe -z <dump> -y "%REPO_ROOT%\game\bin\x64;%REPO_ROOT%\game\csgo\bin\x64" ^
       -c ".ecxr; r; kb; q"
   cdbX64.exe -o -y <sym> -c "g; .ecxr; r; u @rip L10; kb; q" <exe> -insecure -novid -console   :: 直接跑并抓首次 AV
   ```
@@ -375,3 +389,32 @@ CJK 回落系统字体（微软雅黑）。
 - 最近一次：`copied 46` / `unpacked 38` / `hash OK (84)`。
 - `tools\make_x64_add_zip.py`：FFmpeg DLL 首次入包要设
   `X64_FFMPEG_DLL_DIR=<解包目录>\bin`（之后从现有 zip 保留）。
+
+## 16. 从零重建 runbook（2026-10-07 实测，路径全部可配置）
+
+`src\lib` / `src\thirdparty` 被清空后，按下面的顺序走（路径配置见 §2.1）：
+
+1. 恢复输入件
+   - `CSGO-2019-Libs.zip`（路径见 `tools\PATHS.md` 的 `BASE_LIBS_ZIP`）解到 `src\` → 得到 `src\lib` + `src\thirdparty`；
+   - `extra-pak\CSGO-2019-Libs-x64-add.zip` 里 `src/...` 的条目解到仓库根；
+   - 跑 `tools\fix_x64_projects.ps1`（缺 `gcsdk.lib` 时自动从 `gcsdk_gc.lib` 恢复）；
+   - 校验 `tools\check_x64_inputs.ps1` —— 此时缺 `video.dll` 等自编产物属正常。
+2. 预建输出目录：`game\`、`game\bin\x64`、`game\csgo\bin\x64`（postbuild 的 `copy` 不会建目录）。
+3. 重跑 VPC 生成工程（thirdparty 清过之后 `quickhull_win64.vcxproj` 这类生成文件会一起消失，
+   不重跑 sln 会报 MSB3202）：
+   `cd src && devtools\bin\vpc.exe /csgo +csgo_partner /win64 /nop4add /mksln csgo_partner_win64.sln`
+   然后 `tools\fix_x64_projects.ps1`。
+4. 编 zlib：`tools\build_zlib_x64.cmd`。
+5. 第一遍全量：`tools\build_x64.cmd all` —— **允许失败**：`launcher_main` 后处理要等
+   `newdat.exe` 编出来（失败会自删 exe），缺 `libz.lib` 会连坐 panorama / server。
+6. 第二遍全量：`tools\build_x64.cmd all`。收敛判据 = 只剩工具类工程失败。
+7. 边缘模块：`tools\build_vjolt_x64.cmd all`（v143）→ `tools\build_video_player_x64.cmd`
+   → `tools\build_vaudio_miles_x64.cmd` → `tools\build_runtime_stubs_x64.cmd`。
+8. v8 三件套：从 add zip 的 `game/bin/x64/v8*.dll` 解到 `game\bin\x64`
+   （重编走 `tools\build_v8_x64.cmd`，很慢）。
+9. `tools\verify_build_x64.ps1` 确认产物齐全。
+10. `tools\deploy_x64.ps1` 部署（末尾带 SHA256 校验）→ 冒烟 `csgo_win64.exe -insecure -novid`。
+
+预期失败白名单（工具类，不参与部署）：`hammer_dll` / `hammer_launcher` / `mxtoolkitwin32` /
+`FileSystemOpenDialog` / `shadercompile_dll` / `vrad_dll` / `vvis_dll`（缺 `vmpi.lib` /
+`dme_controls.lib` 链）。白名单之外的失败都要处理。

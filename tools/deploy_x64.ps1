@@ -1,4 +1,4 @@
-# ===========================================================================
+﻿# ===========================================================================
 #  [CSGO2019] Deploy the x64 build from the source tree to the test install.
 #
 #  Layout (matches launcher_main / GAMEBIN x64 fallback):
@@ -14,17 +14,21 @@
 #  the FFmpeg runtime DLLs live in the zip (nothing in the tree to take).
 #
 #  Usage:
-#    powershell -NoProfile -File tools\deploy_x64.ps1 [-Dst E:\csgo_2019] [-SkipHashCheck]
+#    powershell -NoProfile -File tools\deploy_x64.ps1 [-Dst E:\csgo_2019] [-Zip <add.zip>] [-SkipHashCheck]
 # ===========================================================================
 param(
-    [string]$Dst = 'E:\csgo_2019',
+    # 部署目标目录（游戏安装目录）；不传时取 GAME_DST 环境变量，未设则 E:\csgo_2019
+    [string]$Dst = '',
+    # 预编译运行库包；默认 <repo>\extra-pak\CSGO-2019-Libs-x64-add.zip
+    [string]$Zip = '',
     [switch]$SkipHashCheck
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 $Src = Join-Path $Root 'game'
-$Zip = Join-Path $Root 'extra-pak\CSGO-2019-Libs-x64-add.zip'
+if (-not $Dst) { $Dst = if ($env:GAME_DST) { $env:GAME_DST } else { 'E:\csgo_2019' } }
+if (-not $Zip) { $Zip = Join-Path $Root 'extra-pak\CSGO-2019-Libs-x64-add.zip' }
 
 # built by this repo and deployed straight from game\bin\x64
 $BuildOwned = @('v8.dll', 'v8_libbase.dll', 'v8_libplatform.dll',
