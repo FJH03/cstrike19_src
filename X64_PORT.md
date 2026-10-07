@@ -173,6 +173,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 部署脚本 `tools\deploy_x64.ps1`：同步树内构建产物（含 v8*/video.dll/vaudio_miles.dll）→ 从 `extra-pak` zip
 解包 38 个第三方运行库到 `<dst>\bin\x64\` → SHA256 校验全部部署文件（现行规则见 §15.4）。
 `run csgo.bat` = `start csgo_win64.exe -console -insecure -worldwide`。
+`run csgo_ds.bat` = `start srcds_x64.exe -console -game csgo -insecure +map de_dust2`。
 
 ### 12.2 引擎需要的运行时 DLL 与来源
 
