@@ -1130,6 +1130,8 @@ $Project
 
 	$Folder	"Link Libraries"
 	{
+		// x64: gcsdk's gcinterface.obj references CAppSystemGroup (appframework.lib)
+		$Lib	appframework	[$WIN64]
 		$lib	bitmap
 		$lib	bonesetup
 		$lib	choreoobjects

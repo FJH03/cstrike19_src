@@ -68,3 +68,20 @@
 | `src\game\client\hud_basechat.cpp` | 聊天消息转发 `CS15ForwardStatusMsg` → `CCSGO_HudVoiceStatus::PushNotice` |
 | `src\game\client\cstrike15\panorama\hud\csgo_hudchat.cpp` | 游戏内聊天面板（输入 / 发送 `SendChatMessage`） |
 | `tools\gen_uicomponent.py`、`tools\gen_uievent_shim.py` | 组件与事件生成 |
+
+## SourceMod 插件平台（2026-10-07）
+
+- gamedata 的 `windows64` 定位方式从字节串签名改成**导出符号**（`"windows64" "@名字"`，SourceMod 走 `GetProcAddress`）。
+  符号由 `src\game\server\sm_exports.cpp` / `src\engine\sm_exports.cpp` 用 `/export:别名=修饰名` 导出；对应改了 4 个 gamedata：
+  `core.games/engine.csgo.txt`、`sdkhooks.games/engine.csgo.txt`、`sdktools.games/engine.csgo.txt`、`sm-cstrike.games/game.csgo.txt`（同步在 `E:\Plugins-Platform\sourcemod` 仓库）。
+- 顺带修好一批 x64 下从来没生效过的条目：cstrike 的 `RoundRespawn` / `SwitchTeam` / `TerminateRound` / `CheckWinLimit` /
+  `SetModelFromClass` / `GetCCSWeaponData`，以及 `windows64` 原本为空的 `HandleCommand_Buy_Internal` / `CSWeaponDropBB`；
+  sdkhooks 补上它实际在用的 `AddListenerEntity` / `RemoveListenerEntity`。
+- `core.games` 的 `EntInfo` 增加 `windows64 = 8`（`offsetof(CGlobalEntityList, m_EntPtrArray)`，已按 `AddEntityAtSlot` 反汇编确认），
+  核心的 `gEntList` 路径因此可用（原来每次启动都报 `Failed lookup of gEntList`）。
+- srcds 下怎么验：`srcds_x64.exe` 要加 `-usercon` 才会开 rcon（TCP，标准 Source RCON，端口=服务器端口）。
+  srcds 里 SM 命令和扩展都正常，但 SM 收不到 level change（`_MapChange` 是唯一会开日志文件的入口），所以不生成 `logs/L*.log`；
+  要日志就看客户端 listen server。本次在 srcds 实测通过：`sm_dump_classes`（`@EntityFactory`）、`sm_dump_teprops`（`@CBaseTempEntity` + 偏移 17）、
+  `host_rules_show` 变成 1（`@NET_SendPacket` + MaxMTU）、`sm exts load sdkhooks.ext.2.csgo`（`@AddListenerEntity` + `@gEntList` + `EntInfo=8`）。
+- 校验脚本（临时目录）：`%TEMP%\csgo2019_work\check_symbols.py`（拿 gamedata 里的 `@名字` 对已部署 DLL 做 GetProcAddress）、
+  `compare_linklibs.py`（VPC 重新生成工程后，比对旧链接 tlog 里有没有丢链接库）。

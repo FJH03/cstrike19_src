@@ -42,6 +42,17 @@ $Project $SPROJ
 {
 	$Folder	"Source Files"
 	{
+		// SourceMod gamedata symbol exports (see sm_exports.cpp)
+		$File	"$SRVSRCDIR\sm_exports.cpp"
+		{
+			$Configuration
+			{
+				$Compiler
+				{
+					$Create/UsePrecompiledHeader	"Not Using Precompiled Headers"
+				}
+			}
+		}
 //		-$File	"$SRVSRCDIR\AI_ConCommands.cpp"
 		$File	"$SRVSRCDIR\hl2\Func_Monitor.cpp"
 		$File	"$SRVSRCDIR\h_cycler.cpp"

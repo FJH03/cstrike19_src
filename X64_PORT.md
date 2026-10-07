@@ -70,6 +70,8 @@ tools\build_x64.cmd all                                  :: 整个 solution
 | `src\vpc_scripts\source_base.vpc` | `PANORAMA_ENABLE` 条件补 `$WIN64`（否则 `interfaces.cpp` 里 `g_pPanoramaUIEngine`/`g_pIMEManager` 不定义） |
 | `src\vpc_scripts\groups.vgc` | `csgo_partner` 组新增 `shaderapidx9`、`kv3lib`、`socketlib`（原 group 未列；x64 需要） |
 | `src\socketlib\socketlib.{cpp,vpc}` | 新增：源码来自 Goldy 树（Valve 原版），vpc 为本仓库补写 |
+| `src\game\server\sm_exports.cpp`、`src\engine\sm_exports.cpp` | 新增：SourceMod gamedata 的符号导出（`/export:别名=修饰名`），两文件在 vpc 里标 `Not Using Precompiled Headers` |
+| `src\game\server\server_base.vpc` | x64 补 `$Lib appframework [$WIN64]`：gcsdk 的 `gcinterface.obj` 引用 `CAppSystemGroup`，VPC 重新生成不会带这个库（旧工程文件里是"手工"存在的，重生成后 server 链接必失败） |
 | `src\gcsdk\**`、`src\public\gcsdk\**` | ⚠ 从 Goldy 树恢复的 gcsdk 源码/头文件**编不过**（他发布的 .cpp 与 .h 不是同一修订，`job.cpp`/`workthreadpool.cpp` 等报成员不一致），当前未加入 group；保留作参考 |
 | `src\dx9sdk\lib\x64\*` | 新增（26 个 x64 DX 库） |
 
@@ -173,7 +175,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 部署脚本 `tools\deploy_x64.ps1`：同步树内构建产物（含 v8*/video.dll/vaudio_miles.dll）→ 从 `extra-pak` zip
 解包 38 个第三方运行库到 `<dst>\bin\x64\` → SHA256 校验全部部署文件（现行规则见 §15.4）。
 `run csgo.bat` = `start csgo_win64.exe -console -insecure -worldwide`。
-`run csgo_ds.bat` = `start srcds_x64.exe -console -game csgo -insecure +map de_dust2`。
+`run csgo_ds.bat` = `start srcds_x64.exe -console -game csgo -usercon -insecure +map de_dust2`。
 
 ### 12.2 引擎需要的运行时 DLL 与来源
 

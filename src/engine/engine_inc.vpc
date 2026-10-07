@@ -348,6 +348,16 @@ $Project $EPROJ
 		$File	"$SRCDIR\common\netmessages.cpp"
 		$File	"$SRCDIR\common\steamid.cpp"
 		$File	"$ESRCDIR\networkstringtable.cpp"
+		$File	"$ESRCDIR\sm_exports.cpp"
+		{
+			$Configuration
+			{
+				$Compiler
+				{
+					$Create/UsePrecompiledHeader	"Not Using Precompiled Headers"
+				}
+			}
+		}
 		$File	"$ESRCDIR\NetworkStringTableItem.cpp"
 		$File	"$ESRCDIR\networkstringtableserver.cpp"
 		$File	"$SRCDIR\public\networkvar.cpp"
