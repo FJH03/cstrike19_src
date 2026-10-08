@@ -85,3 +85,24 @@
   `host_rules_show` 变成 1（`@NET_SendPacket` + MaxMTU）、`sm exts load sdkhooks.ext.2.csgo`（`@AddListenerEntity` + `@gEntList` + `EntInfo=8`）。
 - 校验脚本（临时目录）：`%TEMP%\csgo2019_work\check_symbols.py`（拿 gamedata 里的 `@名字` 对已部署 DLL 做 GetProcAddress）、
   `compare_linklibs.py`（VPC 重新生成工程后，比对旧链接 tlog 里有没有丢链接库）。
+
+## 字体 `.vfont`（2026-10-09）
+
+四个问题，都在 `pango_valve_hooks_stub_win64.cpp`（纯 IAT 重定向，不改第三方 DLL）解决：
+
+1. `.vfont` 是加密容器，官方靠私有钩子 `*_ft2_new_face_substitute` 喂解密数据，MSYS2 版没这些导出
+   → 重定向 `FT_New_Face`（libpangoft2 / libfontconfig / cairo）到游戏注册的 override。
+2. pango 1.54 用 HarfBuzz 取字形，hb_face 从磁盘原文件建（没 cmap）→ 所有字形 unknown、HUD 数字/计时全空
+   → 重定向 `hb_blob_create_from_file`，改喂已解密的缓冲。
+3. 游戏用 `SDL_setenv` 设的 `FONTCONFIG_PATH` 被 msvcrt `getenv` 读不到（MSYS2 fontconfig 链 msvcrt），
+   `<include>conf.d</include>` 解析失败 → 整份 `fonts.conf` 被丢弃 → 用 `msvcrt.dll!_putenv` 补写并提前建配置。
+4. `<fontpattern>` 白名单是 Valve 私有扩展，stock fontconfig 不认，系统雅黑/Adobe Song 会顶掉自带字体 →
+   按同一清单过滤（文件名不区分大小写子串匹配），并把自带字体优先于同族系统字体（fontconfig 2.15 把系统
+   `NotoSansSC-VF.ttf` 展开成每字重一个实例，不然任何字重请求都被它抢先）。
+
+实机：Stratum2 / Monodigit / Noto Sans / CJK 全部走游戏自带 `.vfont`，无 unknown 字形。
+
+遗留：官方 freetype 是 2.5.3、这边 2.13.3，CFF 字形轮廓本身不同（同字 `电` 官方 50 点/ink 17269，
+这边 46 点/13608，CJK 看着略细）。Valve 自己的 64 位 freetype（CS:S x64）也是 2.13.3、渲染和这边完全
+一致。要对齐只能移植旧 CFF 引擎（需要 2.5.3 源码，本地没有）或做 embolden 近似补偿（实测 2.3% px 可对上
+ink，未采用）。详见 `X64_PORT.md` §14.3。

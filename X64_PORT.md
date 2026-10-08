@@ -319,15 +319,42 @@ src\vphysics_jolt\                  VPhysics-Jolt + Jolt（见 §11）
   存进 `int handleValue`、`game\server\ai_network.cpp`（`AI_NODE_TREE` 未开）、
   `tier0\stacktools.cpp`（Xbox）、`sys_dll2.cpp` 的 breakpad 栈回溯（崩溃上传才走）。
 
-### 14.3 字体跟官方不一致（已定位，修复回退）
+### 14.3 字体 `.vfont`（2026-10-09）
 
-官方 pango/fontconfig 带私有钩子 `*_ft2_new_face_substitute`（把解密后的 `.vfont` 直接喂 freetype）；
-x64 用的 MSYS2 栈没有 → fontconfig 读不了 `.vfont`。且 `panorama\fonts\fonts.conf` 在 stock
-fontconfig 下解析失败（`<fontpattern>` 不认识、`conf.d` include 按 CWD 解析），配置整体丢弃 →
-CJK 回落系统字体（微软雅黑）。
+问题：`.vfont` 是加密容器，官方靠 pango/fontconfig 私有钩子 `*_ft2_new_face_substitute` 把解密数据喂给
+freetype；MSYS2 那套 64 位 DLL 没有这个导出，而且 pango 从 1.36（官方）换到 1.54，光补一个入口不够。
 
-试过的临时修法（解码字体落盘 + 净化 fonts.conf + 指 `FONTCONFIG_PATH`）效果接近官方，但属绕路且仍有差异
-（系统同名 NotoSansSC-VF 会抢先命中），**已回退**（`uifontfileloaderlinux.{h,cpp}` 原样）。根治 = 自己带私有钩子编 pango/fontconfig x64。搁置。
+四个坑和解法（都在 `src\panorama\text\pango_valve_hooks_stub_win64.cpp`，纯 IAT 重定向，不改第三方 DLL）：
+
+1. **face 加载**：重定向 `libpangoft2` / `libfontconfig` / `cairo` 里的 `FT_New_Face` 导入槽，转发给游戏
+   注册的 `UI_Font_New_Face_Override`（它自己解 `.vfont`，普通文件回退原函数）。
+2. **字形映射**：pango 1.54 用 HarfBuzz，hb_face 是 `pango_fc_font_map_get_hb_face()` 通过
+   `hb_blob_create_from_file(FC_FILE)` 从**磁盘原文件**建的 —— 加密文件没有可用 cmap，所有字形被打成
+   `PANGO_GLYPH_UNKNOWN_FLAG`（HUD 数字/金钱/计时全空白，而 FT face 本身是好的）。重定向该调用，改喂
+   `CUIFontLoaderLinux::FindFontData()` 的解密缓冲（为此把它从 private 提到 public）。
+3. **fonts.conf 不加载**：游戏用 `SDL_setenv`（`SetEnvironmentVariable`）设 `FONTCONFIG_PATH`，而 MSYS2
+   fontconfig 链的是 `msvcrt.dll`，它的 `getenv` 读不到 → `<include>conf.d</include>` 相对路径解析失败 →
+   整份 `fonts.conf` 被丢弃。解法：`SyncFontConfigEnv()` 用 `msvcrt.dll!_putenv` 再写一份，并提前
+   `FcConfigGetCurrent()` 建配置（跑在 substitute 注册时 = 建 font map 和 `FcConfigAppFontAddDir` 之前）。
+4. **字体选择**：`panorama\fonts\fonts.conf` 里的 `<fontpattern>` 是 Valve 私有扩展，stock fontconfig 只
+   报 warning，系统字体（微软雅黑 / Adobe Song / 系统 NotoSansSC-VF）会在扫描阶段留在字体集里、
+   顶掉自带字体。按同一清单过滤（文件名不区分大小写子串匹配：Arial / `*.vfont` / `notosans*` /
+   `notoserif*` / `notomono-regular`），并且在 `FcFontSetSort` 结果里把「系统字体占的槽位、游戏也有同族同
+   slant」的换成自带字体（fontconfig 2.15 把系统 `NotoSansSC-VF.ttf` 展开成每字重一个实例，任何字重请求
+   都是距离 0；官方 freetype 2.5.3 读不出实例，所以天然是自带静态字重胜出）。
+
+实机：Stratum2 / Stratum2 Monodigit / Noto Sans / CJK 全部走游戏自带 `.vfont`，无 unknown 字形。
+
+遗留：
+- 官方 `libfreetype-6.dll` 是 **2.5.3**、这边是 MSYS2 **2.13.3**，CFF 字形轮廓本身不同 —— 同字 `电`
+  @13.5px：官方 50 点 / bbox 宽 823 / 灰度 ink 17269，这边 46 点 / 604 / 13608，所以 CJK 看着略细；
+  扫了 14 组 load flags 都得不到官方的点集，是解释器代差不是设置问题。
+- Valve 自己的 64 位 freetype（`Counter-Strike Source\bin\x64\libfreetype-6.dll`）是 **2.13.3**，
+  渲染结果和这边完全一致 —— 官方那套 2.5.3 行为没有 64 位版本。
+- 要对齐只能二选一：移植旧 CFF 引擎（需要 freetype 2.5.3 源码，本地只有 2.5.3 头文件，完整源码树是
+  2.11；不能联网下载），或做近似补偿（`FT_Outline_Embolden`，实测 ~2.3% 像素尺寸可把 ink 拉到官方水平，
+  未采用）。
+- 钩子生效前跑过的机器要清一次 `%LOCALAPPDATA%\fontconfig\cache\` 的负缓存。
 
 ### 14.4 视频（背景黑）→ 已解决，见 §15
 

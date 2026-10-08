@@ -37,9 +37,12 @@ public:
 
     FT_Error NewFaceOverride( FT_Library library, const char *pszFilePathname, FT_Long iFace, FT_Face *pFace );
 
+	// Decrypted font data for an encrypted font (pango_valve_hooks_stub_win64.cpp feeds
+	// the same buffer to HarfBuzz, which builds its face from the raw file otherwise).
+	const CUtlBuffer *FindFontData( const char *pszFilePathname );
+
 private:
 	bool RegisterFont( const char *pszRegisterName, const char *pszFullPath, CUIFontPackage *pPackage, int iPackageFont );
-	const CUtlBuffer *FindFontData( const char *pszFilePathname );
 
 	CUtlHashMap<uint32, CUtlBuffer *> m_mapFonts;
 	FT_NewFace_Ptr m_pfnNewFaceOriginal;
