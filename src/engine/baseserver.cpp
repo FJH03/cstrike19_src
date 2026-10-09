@@ -3556,7 +3556,7 @@ CBaseClient *CBaseServer::CreateFakeClient(const char *name)
 	fakeclient->SetUserCVar( "cl_lagcompensation", "1" );
 	fakeclient->SetUserCVar( "closecaption","0" );
 	fakeclient->SetUserCVar( "english", "1" );
-	fakeclient->SetUserCVar( "cl_clanid", "0" );
+	fakeclient->SetUserCVar( "cl_clantag", "" );
 	// fakeclient->SetUserCVar( "cl_team", "blue" );
 	fakeclient->SetUserCVar( "hud_classautokill", "1" );
 	fakeclient->SetUserCVar( "tf_medigun_autoheal", "0" );

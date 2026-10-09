@@ -7,6 +7,8 @@
 #include "cbase.h"
 #include "uicomponent_settings.h"
 
+#include "localpersona.h"
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
 
@@ -163,9 +165,55 @@ UI_SETTINGS_CVAR_ALIAS_NAME( lobby_default_privacy_bits, lobby_default_privacy_b
 UI_SETTINGS_CVAR_ALIAS_BITFIELD( lobby_default_privacy_clan_enabled, lobby_default_privacy_bits1, 2 );
 UI_SETTINGS_CVAR_ALIAS_BITFIELD( lobby_default_privacy_nearby_enabled, lobby_default_privacy_bits1, 4 );
 
-// Custom clan id behaviour for UI: everywhere in script 765xxx 64-bit CSteamID is expected, but everywhere in code 32-bit clan accountID is used
-ConVar  cl_clanid( "cl_clanid", "0", FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_HIDDEN, "Current clan ID for name decoration" ); // linking this cvar with engine.dll version
-UI_SETTINGS_CVAR_ALIAS_TRUNCATEUINT64ASUINT32( lobby_clanid, cl_clanid, uint32( ( CSteamID( 0, k_EUniversePublic, k_EAccountTypeClan ).ConvertToUint64() >> 32 ) & 0xFFFFFFFF ) );
+//-----------------------------------------------------------------------------
+// [CSGO2019] Offline clan tag selection.
+//
+// Settings -> Team -> "Steam Group Clan Tag" is a CSGOSettingsEnumDropDown that writes the
+// selected option's value straight into the *convar* "cl_clanid"
+// (panorama/layout/settings/settings_game.xml), and the lobby permissions popup stores its
+// choice in the "lobby_clanid" UI setting. The offline build has no Steam groups, so
+// MyPersonaAPI exposes one local pseudo clan (id 1) whose tag text is whatever cl_clantag
+// holds; this convar therefore only records the selection:
+//
+//     "" / "0"                      -> no tag: clear cl_clantag (and cl_clanname)
+//     anything else (our id is "1") -> keep the tag stored in cl_clantag
+//
+// It is deliberately NOT FCVAR_ARCHIVE: an archived "cl_clanid 0" would be replayed from
+// config.cfg on every start and would clear the saved tag - exactly the "tag disappears
+// after restarting the game" bug. The menus re-derive the value from cl_clantag instead
+// (see LocalPersona_SyncClanSelection in uicomponent_mypersona.cpp).
+//-----------------------------------------------------------------------------
+static void CL_ClanIdChanged( IConVar *pConVar, const char *pOldValue, float flOldValue )
+{
+	ConVarRef var( pConVar );
+	if ( !var.IsValid() )
+		return;
+
+	const char *szValue = var.GetString();
+	if ( !szValue )
+		szValue = "";
+
+	const bool bSelected = szValue[ 0 ] && V_stricmp( szValue, "0" ) && V_stricmp( szValue, "clantagoption_none" );
+	if ( bSelected )
+		return;	// our local pseudo clan: the tag text already lives in cl_clantag
+
+	// Only react to a real de-selection, so the default value (or a leftover "cl_clanid 0"
+	// line in an old config.cfg) cannot wipe a saved tag on startup.
+	const bool bWasSelected = pOldValue && pOldValue[ 0 ] && V_stricmp( pOldValue, "0" ) && V_stricmp( pOldValue, "clantagoption_none" );
+	if ( !bWasSelected )
+		return;
+
+	ConVarRef varClanTag( "cl_clantag" );
+	if ( varClanTag.IsValid() )
+		varClanTag.SetValue( "" );
+
+	ConVarRef varClanName( "cl_clanname" );
+	if ( varClanName.IsValid() )
+		varClanName.SetValue( "" );
+}
+
+ConVar cl_clanid( "cl_clanid", "0", FCVAR_RELEASE, "Selected clan for name decoration (offline build: 1 = local pseudo clan)", CL_ClanIdChanged );
+UI_SETTINGS_CVAR_ALIAS_NAME( lobby_clanid, cl_clanid );
 
 ConVar key_bind_version( "key_bind_version", "0", FCVAR_CLIENTDLL | FCVAR_RELEASE | FCVAR_HIDDEN | FCVAR_ARCHIVE );
 

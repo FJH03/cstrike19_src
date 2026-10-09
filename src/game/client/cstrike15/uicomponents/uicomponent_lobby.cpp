@@ -13,6 +13,7 @@
 
 #include "uicomponent_lobby.h"
 #include "panorama/csgo_panorama_script_bindings.h"
+#include "clientsteamcontext.h"
 #include "matchmaking/mm_helpers.h"
 #include "cdll_client_int.h"
 
@@ -131,6 +132,40 @@ static void Helper_NotifyLobbySessionUpdate( const char *szState )
 	panorama::UIEngine()->DispatchEvent( PanoramaComponent_Lobby_MatchmakingSessionUpdate::MakeEvent( NULL, szState ) );
 }
 
+//-----------------------------------------------------------------------------
+// [CSGO2019] The Play menu's player context menu reads the party through
+//   LobbyAPI.GetSessionSettings().members.{numPlayers,machineN.playerN.xuid}
+// (context_menu_playercard.js, "join" / "kick_from_lobby" / "leave_lobby" entries).
+// The offline session has no GC/Steam lobby behind it, so seed the member block with the
+// local player. Without it the JS reads `members` as undefined and the whole context menu
+// script aborts ("Cannot read property 'numPlayers' of undefined").
+//-----------------------------------------------------------------------------
+static void Helper_EnsureSessionMembers( KeyValues *pSettings )
+{
+	if ( !pSettings )
+		return;
+
+	// Never overwrite a member list that is already populated (real lobby / echoed session).
+	KeyValues *pMembers = pSettings->FindKey( "members" );
+	if ( pMembers && pMembers->GetInt( "numPlayers" ) > 0 )
+		return;
+
+	if ( !pMembers )
+		pMembers = pSettings->FindKey( "members", true );
+	if ( !pMembers )
+		return;
+
+	char szLocalXuid[ 32 ] = { 0 };
+	V_sprintf_safe( szLocalXuid, "%llu", ClientSteamContext().GetLocalPlayerSteamID().ConvertToUint64() );
+
+	pMembers->SetInt( "numPlayers", 1 );
+	pMembers->SetInt( "numMachines", 1 );
+
+	KeyValues *pMachine = pMembers->FindKey( "machine0", true );
+	pMachine->SetInt( "numPlayers", 1 );
+	pMachine->SetString( "player0/xuid", szLocalXuid );
+}
+
 static KeyValues *Helper_LoadGameModesKV()
 {
 	KeyValues *pKV = new KeyValues( "gamemodes" );
@@ -235,6 +270,7 @@ KeyValues * CUiComponent_Lobby::GetSessionSettingsKV() const
 	// fills in game/map from the selected map group while the session is alive).
 	IMatchSession *pSession = GetSession();
 	KeyValues *pSettings = ( pSession && pSession->GetSessionSettings() ) ? pSession->GetSessionSettings() : Helper_FallbackLobbySettings();
+	Helper_EnsureSessionMembers( pSettings );
 	Helper_EnsureMapGroupName( pSettings );
 	return pSettings;
 }

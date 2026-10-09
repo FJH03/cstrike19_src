@@ -10,6 +10,9 @@
 #include "gcsdk/gcclientjob.h"
 #include "panorama/controls/panel2d.h"
 
+#include "clientsteamcontext.h"
+#include "localpersona.h"
+
 #ifdef DOTA_DLL
 #include "dota_gcmessages_msgid.pb.h"
 #include "dota_gcmessages_client_chat.pb.h"
@@ -472,6 +475,16 @@ bool CSteamController::BYldHTTPDownloadFileToBuffer( const char *pszURL, CUtlBuf
 
 const char *CSteamController::YldGetPersonaName( const CSteamID &steamID )
 {
+	// [CSGO2019] Offline build: the local player's name comes from the "name" cvar / userinfo.
+	// The Steam emulator never answers RequestUserInformation() for us, so yielding on it would
+	// spin this job forever.
+	if ( steamID.GetAccountID() == ClientSteamContext().GetLocalPlayerSteamID().GetAccountID() )
+	{
+		const char *pszLocalName = LocalPersona_GetName();
+		if ( pszLocalName[ 0 ] )
+			return pszLocalName;
+	}
+
 	while ( steamapicontext->SteamFriends()->RequestUserInformation( steamID, true /* name only */ ) )
 	{
 		GClientJobCur().BYieldingWaitOneFrame();

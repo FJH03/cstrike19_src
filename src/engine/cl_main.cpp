@@ -96,7 +96,6 @@ AVIHandle_t g_hCurrentAVI = AVIHANDLE_INVALID;
 
 extern ConVar rcon_password;
 extern ConVar host_framerate;
-extern ConVar cl_clanid;
 
 ConVar sv_unlockedchapters( "sv_unlockedchapters", "1", FCVAR_ARCHIVE, "Highest unlocked game chapter." );
 
@@ -1795,15 +1794,11 @@ void CL_FullyConnected( void )
 	}
 #endif
 
-	// Now that we're connected, toggle the clan tag so it gets sent to the server
-	//ConVarRef cl_clanid( "cl_clanid" );
-	//const char *pClanID = cl_clanid.GetString();
-	//cl_clanid.SetValue( 0 );
-	//cl_clanid.SetValue( id );
-
-	SplitScreenConVarRef varOption( "cl_clanid" );
-	const char *pClanID = varOption.GetString( 0 );
-	varOption.SetValue( 0, pClanID );
+	// [CSGO2019] Now that we're connected, re-write the clan tag so it gets relayed to the
+	// server again (the engine only sends "ClanTagChanged" for actual value changes).
+	SplitScreenConVarRef varClanTag( "cl_clantag" );
+	const char *pClanTag = varClanTag.GetString( 0 );
+	varClanTag.SetValue( 0, pClanTag );
 
 	g_pMemAlloc->CompactHeap();
 

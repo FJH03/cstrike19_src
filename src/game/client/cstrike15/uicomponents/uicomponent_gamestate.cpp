@@ -23,6 +23,8 @@
 #include "cs_hud_chat.h"
 #include "dangerzone_controller.h"
 
+#include "localpersona.h"
+
 #if defined ( PANORAMA_ENABLE )
 #include "panorama/hud/csgo_hudvoicestatus.h"
 #endif
@@ -1352,8 +1354,14 @@ char const * CUiComponent_GameState::GetPlayerClanTag( char const* szXuid )
 		return "";
 
 	int nPlayerIndex = GetPlayerIndex( szXuid );
+	const char *pszNetTag = GetCSState()->GetClanTag( nPlayerIndex );
 
-	return GetCSState()->GetClanTag( nPlayerIndex );
+	// [CSGO2019] Offline build: until the server echoes our userinfo tag back through
+	// m_szClan, answer the local (Steam-free) clan tag for our own player.
+	if ( ( !pszNetTag || !pszNetTag[ 0 ] ) && szXuid && !V_stricmp( szXuid, GetLocalPlayerXuid() ) )
+		return LocalPersona_GetClanTag();
+
+	return pszNetTag ? pszNetTag : "";
 }
 
 int CUiComponent_GameState::GetPlayerActiveCoinRank( char const* szXuid )

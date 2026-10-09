@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Entity that propagates general data needed by clients for every player.
 //
@@ -10,6 +10,8 @@
 #include "gamestringpool.h"
 #include "hltvreplaysystem.h"
 #include "clientsteamcontext.h"
+
+#include "localpersona.h"
 
 #if !defined( _X360 )
 #include "xbox/xboxstubs.h"
@@ -429,6 +431,18 @@ char const * Helper_GetFriendPersonaNameSanitized( CSteamID steamID )
 	{
 		return g_staticPlayerNames.GetName( steamID.GetAccountID() % ( MAX_PLAYERS + 1 ) );
 	}
+
+	// [CSGO2019] The local player's name lives in the "name" cvar / userinfo; asking Steam
+	// would either return the emulator's fake persona or NULL out from under us.
+	if ( steamID.GetAccountID() == ClientSteamContext().GetLocalPlayerSteamID().GetAccountID() )
+	{
+		const char *pszLocalName = LocalPersona_GetName();
+		if ( pszLocalName[ 0 ] )
+			return pszLocalName;
+	}
+
+	if ( !steamapicontext || !steamapicontext->SteamFriends() )
+		return "";
 
 	return steamapicontext->SteamFriends()->GetFriendPersonaName( steamID );
 }

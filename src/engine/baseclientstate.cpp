@@ -43,6 +43,8 @@
 #include "eiface.h"
 #include "cl_broadcast.h"
 
+#include "localpersona.h"
+
 #include "csgo_limits.h"
 #include "csgo_limits.inl"
 
@@ -84,8 +86,22 @@ void UpdateNameFromSteamID( IConVar *pConVar, CSteamID *pSteamID )
 #else
 
 	Assert( pSteamID->GetAccountID() != 0 || CommandLine()->FindParm( "-ignoreSteamAsserts" ) );
-	const char *pszName = Steam3Client().SteamFriends()->GetFriendPersonaName( *pSteamID );
-	pConVar->SetValue( pszName );
+	// [CSGO2019] Offline build: the local "name" cvar is the source of truth. Steam is only
+	// consulted while it is still at its default value, so a name loaded from config.cfg (or
+	// typed in the console) survives both startup and connection attempts.
+	ConVarRef varName( pConVar ? pConVar->GetName() : "name" );
+	const char *pszCurrentName = varName.IsValid() ? varName.GetString() : NULL;
+	const bool bHaveLocalName = pszCurrentName && pszCurrentName[ 0 ] &&
+								Q_stricmp( pszCurrentName, varName.GetDefault() ) != 0 &&
+								Q_stricmp( pszCurrentName, "#empty" ) != 0;
+	if ( !bHaveLocalName )
+	{
+		const char *pszName = Steam3Client().SteamFriends()->GetFriendPersonaName( *pSteamID );
+		if ( pszName && pszName[ 0 ] )
+		{
+			pConVar->SetValue( pszName );
+		}
+	}
 
 #endif  // _PS3
 #endif
@@ -154,6 +170,9 @@ extern IVEngineClient *engineClient;
 // ---------------------------------------------------------------------------------------- //
 static void SendClanTag( const char *pTag, const char *pName )
 {
+	if ( !engineClient )
+		return;
+
 	KeyValues *kv = new KeyValues( "ClanTagChanged" );
 	kv->SetString( "tag", pTag );
 	kv->SetString( "name", pName );
@@ -161,48 +180,41 @@ static void SendClanTag( const char *pTag, const char *pName )
 }
 #endif
 
-// ---------------------------------------------------------------------------------------- //
-void CL_ClanIdChanged( IConVar *pConVar, const char *pOldString, float flOldValue )
+//////////////////////////////////////////////////////////////////////////
+//
+// [CSGO2019] Local (Steam-free) persona
+//
+// The tag text lives in an archived + userinfo convar, so it is saved in config.cfg and
+// travels to the game server with the other userinfo values. Whenever it changes we also
+// replay the official "ClanTagChanged" KeyValues command, which is what actually decorates
+// the player name in game (CCSGameRules::ClientCommandKeyValues -> CCSPlayer::SetClanTag).
+//
+//////////////////////////////////////////////////////////////////////////
+
+static void CL_ClanTagChanged( IConVar *pConVar, const char *pOldString, float flOldValue );
+
+ConVar cl_clantag( "cl_clantag", "", FCVAR_ARCHIVE | FCVAR_USERINFO,
+				   "Current clan tag for name decoration (offline build: local text, no Steam group)",
+				   CL_ClanTagChanged );
+ConVar cl_clanname( "cl_clanname", "", FCVAR_ARCHIVE,
+					"Full clan name for name decoration (offline build: local text, no Steam group)",
+					CL_ClanTagChanged );
+
+void LocalPersona_SendClanTag( void )
 {
 #ifndef SWDS
-	// Get the clan ID we're trying to select
-	ConVarRef var( pConVar );
-	uint32 newId = var.GetInt();
-	if ( newId == 0 )
-	{
-		// Default value, equates to no tag
-		SendClanTag( "", "" );
+	SendClanTag( cl_clantag.GetString(), cl_clanname.GetString() );
+#endif
+}
+
+static void CL_ClanTagChanged( IConVar *pConVar, const char *pOldString, float flOldValue )
+{
+	// Don't spam the server before we are actually in a game; the tag is re-sent on connect
+	// anyway (see CBaseClientState::ConnectInternal).
+	if ( !GetBaseLocalClient().IsConnected() )
 		return;
-	}
 
-#if !defined( NO_STEAM )
-	// Make sure this player is actually part of the desired clan
-	ISteamFriends *pFriends = Steam3Client().SteamFriends();
-	if ( pFriends )
-	{
-		int iGroupCount = pFriends->GetClanCount();
-		for ( int k = 0; k < iGroupCount; ++ k )
-		{
-			CSteamID clanID = pFriends->GetClanByIndex( k );
-			if ( clanID.GetAccountID() == newId )
-			{
-				CSteamID clanID2( newId, Steam3Client().SteamUtils()->GetConnectedUniverse(), k_EAccountTypeClan );
-				// valid clan, accept the change
-				const char *szClanTag = pFriends->GetClanTag( clanID2 );
-				char chLimitedTag[ MAX_CLAN_TAG_LENGTH ];
-				CopyStringTruncatingMalformedUTF8Tail( chLimitedTag, szClanTag, MAX_CLAN_TAG_LENGTH );
-
-				const char *szClanName = pFriends->GetClanName( clanID2 );
-				SendClanTag( chLimitedTag, szClanName );
-				return;
-			}
-		}
-	}
-#endif // NO_STEAM
-
-	// Couldn't validate the ID, so clear to the default (no tag)
-	var.SetValue( 0 );
-#endif // !SWDS
+	LocalPersona_SendClanTag();
 }
 
 ConVar	cl_resend	( "cl_resend", "2", FCVAR_RELEASE, "Delay in seconds before the client will resend the 'connect' attempt", true, CL_MIN_RESEND_TIME, true, CL_MAX_RESEND_TIME );
@@ -210,7 +222,6 @@ ConVar	cl_resend_timeout	( "cl_resend_timeout", "60", FCVAR_RELEASE, "Total time
 ConVar	cl_name		( "name","unnamed", FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_SS | FCVAR_PRINTABLEONLY | FCVAR_SERVER_CAN_EXECUTE, "Current user name", CL_NameCvarChanged );
 ConVar	password	( "password", "", FCVAR_ARCHIVE | FCVAR_SERVER_CANNOT_QUERY | FCVAR_DONTRECORD, "Current server access password" );
 static ConVar cl_interpolate( "cl_interpolate", "1", FCVAR_RELEASE, "Enables or disables interpolation on listen servers or during demo playback" );
-ConVar  cl_clanid( "cl_clanid", "0", FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_HIDDEN, "Current clan ID for name decoration", CL_ClanIdChanged );
 ConVar  cl_color( "cl_color", "0", FCVAR_ARCHIVE | FCVAR_USERINFO, "Preferred teammate color", true, 0, true, 4 );
 ConVar  cl_decryptdata_key( "cl_decryptdata_key", "", FCVAR_RELEASE, "Key to decrypt encrypted GOTV messages" );
 ConVar  cl_decryptdata_key_pub( "cl_decryptdata_key_pub", "", FCVAR_RELEASE, "Key to decrypt public encrypted GOTV messages" );
@@ -1096,6 +1107,10 @@ void CBaseClientState::ConnectInternal( const char *pchPublicAddress, char const
 		{
 			SetNameToSteamIDName( pVar );
 		}
+
+		// [CSGO2019] Replay the local clan tag once we are about to join a server; the
+		// server treats "ClanTagChanged" as the authoritative way to decorate our name.
+		LocalPersona_SendClanTag();
 	}
 #endif
 #endif

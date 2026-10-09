@@ -19,6 +19,9 @@
 #include "matchmaking/iplayermanager.h"
 #include "matchmaking/iplayer.h"
 
+#include "clientsteamcontext.h"
+#include "localpersona.h"
+
 #include "steam/steam_api.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -68,7 +71,34 @@ const char *CUiComponent_FriendsList::GetPlayerNameInternal( XUID xuid )
 {
 	const char *szName = NULL;
 
-	if ( engine->IsConnected() && g_PR )
+	// [CSGO2019] The main menu playercard reads the local name through FriendsListAPI
+	// (friendslist.js -> FriendsListAPI.GetFriendName(localXuid)), so the offline persona
+	// has to win over both the in-game player resource entry and the Steam emulator.
+	// Note: the local xuid comes from the engine userinfo (slot 1), not ClientSteamContext -
+	// that one still holds a zero/invalid id while the main menu is being built.
+	// The engine's userinfo table still carries the emulator's "Player" for the local slot
+	// until a map is joined, so xuid comparison alone is not enough: the caller may be the
+	// main menu playercard with MyPersonaAPI's xuid. Match on xuid first, then on the name the
+	// engine reports for our own slot.
+	player_info_t localInfo;
+	const bool bHaveLocalInfo = engine->GetPlayerInfo( 1, &localInfo );
+	const uint64 nLocalXuid = bHaveLocalInfo ? localInfo.xuid : 0;
+	const bool bQueriedLocal = xuid && ( xuid == nLocalXuid ||
+										 xuid == ClientSteamContext().GetLocalPlayerSteamID().ConvertToUint64() );
+	ConVarRef varLocalName( "name" );
+	const char *szLocalNameCvar = varLocalName.IsValid() ? varLocalName.GetString() : "";
+	const bool bQueriedOwnUserInfoName = bHaveLocalInfo && localInfo.name[ 0 ] &&
+										 ( !Q_stricmp( szName ? szName : "", localInfo.name ) ||
+										   !Q_stricmp( szLocalNameCvar, localInfo.name ) );
+
+	if ( bQueriedLocal || bQueriedOwnUserInfoName )
+	{
+		const char *szLocalName = LocalPersona_GetName();
+		if ( szLocalName[ 0 ] )
+			szName = szLocalName;
+	}
+
+	if ( !szName && engine->IsConnected() && g_PR )
 	{
 		for ( int iPlayer = 1; iPlayer <= MAX_PLAYERS; ++iPlayer )
 		{

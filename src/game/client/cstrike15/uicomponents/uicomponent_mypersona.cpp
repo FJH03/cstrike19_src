@@ -14,6 +14,8 @@
 #include "panorama/csgo_panorama_script_bindings.h"
 #include "panorama/uievent.h"
 
+#include "localpersona.h"
+
 #include "steam/steam_api.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -22,6 +24,35 @@
 // [CSGO2019] The event object is declared (DECLARE) and defined in uicomponent_uievents.cpp;
 // this TU only needs the class declaration to dispatch it.
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_InventoryUpdated );
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_NameChanged );
+
+//-----------------------------------------------------------------------------
+// [CSGO2019] The main menu's local playercard only refreshes its name when it receives
+// PanoramaComponent_MyPersona_NameChanged (playercard.js -> playerCard.UpdateName). The
+// official client dispatches that from the GC/Steam persona callback; this offline build
+// has none, so watch the "name" convar instead and dispatch it ourselves.
+//-----------------------------------------------------------------------------
+static void CL_LocalPersonaNameChanged( IConVar *pConVar, const char *pOldValue, float flOldValue )
+{
+	// Only when the name actually differs - the convar callback also fires for identical rewrites.
+	if ( pOldValue && Q_stricmp( pOldValue, LocalPersona_GetName() ) == 0 )
+		return;
+
+	panorama::DispatchEvent( PanoramaComponent_MyPersona_NameChanged(), NULL );
+}
+
+static void EnsureLocalPersonaNameWatch( void )
+{
+	static bool s_bInstalled = false;
+	if ( s_bInstalled )
+		return;
+
+	s_bInstalled = true;
+
+	ConVar *pNameVar = g_pCVar ? g_pCVar->FindVar( "name" ) : NULL;
+	if ( pNameVar )
+		pNameVar->InstallChangeCallback( &CL_LocalPersonaNameChanged, false );
+}
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -73,6 +104,14 @@ const char *CUiComponent_MyPersona::GetXuid()
 
 const char *CUiComponent_MyPersona::GetName()
 {
+	EnsureLocalPersonaNameWatch();
+
+	// [CSGO2019] Offline build: the local name lives in the "name" cvar / userinfo, not in
+	// Steam. Prefer it so a renamed player shows up immediately, Steam is only the fallback.
+	const char *szLocalName = LocalPersona_GetName();
+	if ( szLocalName && szLocalName[ 0 ] )
+		return szLocalName;
+
 	if ( steamapicontext && steamapicontext->SteamFriends() )
 		return steamapicontext->SteamFriends()->GetPersonaName();
 
@@ -163,11 +202,59 @@ const char *CUiComponent_MyPersona::GetMyMedalAdditionalInfo( const char *szType
 int CUiComponent_MyPersona::GetMyDisplayItemDefCount()					{ return 0; }
 uint16 CUiComponent_MyPersona::GetMyDisplayItemDefByIndex( int idx )	{ return 0; }
 uint16 CUiComponent_MyPersona::GetMyDisplayItemDefFeatured()			{ return 0; }
-int CUiComponent_MyPersona::GetMyClanCount()							{ return 0; }
-uint64 CUiComponent_MyPersona::GetMyClanIdByIndex( int idx )			{ return 0; }
-uint32 CUiComponent_MyPersona::GetMyClanId32BitByIndex( int idx )		{ return 0; }
-const char *CUiComponent_MyPersona::GetMyClanTagById( const char *szClanId )	{ return ""; }
-const char *CUiComponent_MyPersona::GetMyClanNameById( const char *szClanId )	{ return ""; }
+// [CSGO2019] Steam-free clan support: instead of enumerating Steam groups we expose the
+// locally stored tag as a single pseudo clan. The tag text lives in cl_clantag (the value the
+// server decorates the player name with), the menus only select it.
+//
+// The settings dropdown (settings_game.xml) writes its option value into the convar
+// "cl_clanid", so the pseudo clan uses the stable id 1 there; the lobby permissions popup
+// stores the same id in the "lobby_clanid" UI setting. Both go through CL_ClanIdChanged
+// (uicomponent_settings.cpp), which only owns the "no tag" case - the tag text itself is
+// never derived from the id.
+//
+// Keep the "cl_clanid" selection in sync with the local tag. The menus build the option list
+// through the getters below and then refresh the dropdown from the convar value, so this is
+// also what makes the saved tag show up as selected again after restarting the game.
+static void LocalPersona_SyncClanSelection( void )
+{
+	ConVarRef varClanId( "cl_clanid" );
+	if ( !varClanId.IsValid() )
+		return;
+
+	const char *szWanted = LocalPersona_GetClanTag()[ 0 ] ? "1" : "0";
+	if ( Q_stricmp( varClanId.GetString(), szWanted ) != 0 )
+		varClanId.SetValue( szWanted );
+}
+
+int CUiComponent_MyPersona::GetMyClanCount()
+{
+	LocalPersona_SyncClanSelection();
+	return LocalPersona_GetClanTag()[ 0 ] ? 1 : 0;
+}
+
+uint64 CUiComponent_MyPersona::GetMyClanIdByIndex( int idx )
+{
+	// Settings/permissions dropdowns use this value as the option id and feed it straight back
+	// into the UI setting (see the comment above), so hand out a stable, printable id.
+	// "0" means "no tag" - it is what the dropdown's first entry uses.
+	return ( idx == 0 && LocalPersona_GetClanTag()[ 0 ] ) ? 1 : 0;
+}
+
+uint32 CUiComponent_MyPersona::GetMyClanId32BitByIndex( int idx )
+{
+	LocalPersona_SyncClanSelection();
+	return ( uint32 )GetMyClanIdByIndex( idx );
+}
+
+const char *CUiComponent_MyPersona::GetMyClanTagById( const char *szClanId )
+{
+	return LocalPersona_GetClanTag();
+}
+
+const char *CUiComponent_MyPersona::GetMyClanNameById( const char *szClanId )
+{
+	return LocalPersona_GetClanName();
+}
 int CUiComponent_MyPersona::GetMyOfficialTeamID()						{ return 0; }
 const char *CUiComponent_MyPersona::GetMyOfficialTeamName()				{ return ""; }
 const char *CUiComponent_MyPersona::GetMyOfficialTeamTag()				{ return ""; }
@@ -202,7 +289,7 @@ const char *CUiComponent_MyPersona::GetClientAuthKeyCode( uint32 nEventId )	{ re
 
 void CUiComponent_MyPersona::GetMyClanTagByIdCensored( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), LocalPersona_GetClanTag() ) );
 }
 
 void CUiComponent_MyPersona::GetMyClanUsersById( const v8::FunctionCallbackInfo< v8::Value > &args )

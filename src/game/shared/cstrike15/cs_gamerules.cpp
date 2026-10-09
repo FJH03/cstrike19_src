@@ -5146,10 +5146,6 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 				if ( pPlayer && !pPlayer->IsBot() )
 				{
 					pClanName = pPlayer->GetClanName();
-
-					const char *pClanID = engine->GetClientConVarValue( pPlayer->entindex(), "cl_clanid" );
-					uiClanID = Q_atoi( pClanID );
-
 					break;
 				}
 			}	
@@ -15142,10 +15138,12 @@ void ServerThinkReplayUploader()
 	/** Removed for partner depot **/
 	}
 
-    // Helper to determine if all players on a team are playing for the same clan
+    // Helper to determine if all players on a team are playing for the same clan.
+    // [CSGO2019] Offline build: compared by clan *tag* text (cl_clantag) instead of a Steam
+    // group id. The default is the empty string - an empty tag never counts as a clan.
     bool CCSGameRules::IsClanTeam( CTeam *pTeam )
     {
-        uint32 iTeamClan = 0;
+		const char *szTeamClanTag = NULL;
 		bool bTeamInitialized = false;
 
         for ( int iPlayer = 0; iPlayer < pTeam->GetNumPlayers(); iPlayer++ )
@@ -15157,21 +15155,20 @@ void ServerThinkReplayUploader()
 			if ( pPlayer->IsBot() )
 				continue;
 
-            const char *pClanID = engine->GetClientConVarValue( pPlayer->entindex(), "cl_clanid" );
-            uint32 iPlayerClan = atoi( pClanID );
+			const char *szClanTag = engine->GetClientConVarValue( pPlayer->entindex(), "cl_clantag" );
+			if ( !szClanTag || !szClanTag[ 0 ] )
+				return false;
 
-			// Initialize the team clan
 			if ( !bTeamInitialized )
 			{
-				iTeamClan = iPlayerClan;
+				szTeamClanTag = szClanTag;
 				bTeamInitialized = true;
 			}
 
-            if ( iPlayerClan != iTeamClan || iPlayerClan == 0 )
+            if ( Q_strcmp( szClanTag, szTeamClanTag ) != 0 )
 				return false;
-
         }
-        return iTeamClan != 0;
+        return bTeamInitialized;
     }
     void CCSGameRules::ModifyRealtimeBotDifficulty( CCSPlayer* pOnlyBotToProcess /* = NULL */ )
     {
@@ -17953,6 +17950,18 @@ void CCSGameRules::ClientSettingsChanged( CBasePlayer *pPlayer )
 			if ( pszOldName[0] != 0 && Q_strcmp( pszOldName, szNewName ) )		
 			{
 				pCSPlayer->ChangeName( szNewName );		
+			}
+
+			// [CSGO2019] Offline clan tag: the tag text travels as a userinfo convar
+			// (cl_clantag) instead of a Steam group id. Apply it here so it is picked up
+			// no matter whether the client used the server command or a plain cvar change.
+			char szNewClanTag[MAX_CLAN_TAG_LENGTH];
+			V_UTF8_strncpy( szNewClanTag, engine->GetClientConVarValue( pCSPlayer->entindex(), "cl_clantag" ), sizeof( szNewClanTag ) );
+			if ( Q_strcmp( pCSPlayer->GetClanTag(), szNewClanTag ) )
+			{
+				pCSPlayer->SetClanTag( szNewClanTag );
+				UpdateTeamClanNames( TEAM_TERRORIST );
+				UpdateTeamClanNames( TEAM_CT );
 			}
 		}
 

@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2009, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2009, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -899,33 +899,17 @@ void CMatchTitleGameSettingsMgr::InitializeGameSettings( KeyValues *pSettings, c
 	{
 #if !defined (NO_STEAM)
 		//
-		// Clan information
+		// [CSGO2019] Clan information - offline build: the tag is local text (cl_clantag /
+		// cl_clanname) instead of a Steam group id, so there is no group list to look up.
 		//
-		SplitScreenConVarRef varOption( "cl_clanid" );
-		const char *pClanID = varOption.GetString( 0 );
-		uint32 iPlayerClanID = atoi( pClanID );
-
-		kvLocalPlayer->SetInt( "game/clanID", iPlayerClanID );
-		ISteamFriends *pFriends = steamapicontext->SteamFriends();
-		if ( pFriends )
+		SplitScreenConVarRef varClanTag( "cl_clantag" );
+		SplitScreenConVarRef varClanName( "cl_clanname" );
+		const char *szClanTag = varClanTag.GetString( 0 );
+		if ( szClanTag && szClanTag[ 0 ] )
 		{
-			int iGroupCount = pFriends->GetClanCount();
-			for ( int k = 0; k < iGroupCount; ++ k )
-			{
-				if ( pFriends->GetClanByIndex( k ).GetAccountID() == iPlayerClanID )
-				{
-					CSteamID clanID( iPlayerClanID, steamapicontext->SteamUtils()->GetConnectedUniverse(), k_EAccountTypeClan );
-					// valid clan, accept the change
-					const char *szClanTag = pFriends->GetClanTag( clanID );
-					char chLimitedTag[ MAX_CLAN_TAG_LENGTH ];
-					CopyStringTruncatingMalformedUTF8Tail( chLimitedTag, szClanTag, MAX_CLAN_TAG_LENGTH );
-					
-					const char *szClanName = pFriends->GetClanName( clanID );
-
-					kvLocalPlayer->SetString( "game/clantag", chLimitedTag );
-					kvLocalPlayer->SetString( "game/clanname", szClanName );
-				}
-			}
+			kvLocalPlayer->SetString( "game/clanID", "" );
+			kvLocalPlayer->SetString( "game/clantag", szClanTag );
+			kvLocalPlayer->SetString( "game/clanname", varClanName.GetString( 0 ) );
 		}
 
 		//
@@ -949,26 +933,12 @@ void CMatchTitleGameSettingsMgr::InitializeGameSettings( KeyValues *pSettings, c
 		}
 
 		// If we are joining via clan discovery then pass it to the host
+		// [CSGO2019] Offline build: there is no Steam group to look the tag up in - the local
+		// cl_clantag text is the authoritative tag.
 		if ( char const *szClanIdOption = pSettings->GetString( "options/clanid", NULL ) )
 		{
 			kvLocalPlayer->SetString( "game/jclanid", szClanIdOption );
-
-			if ( pFriends )
-			{
-				int iGroupCount = pFriends->GetClanCount();
-				for ( int k = 0; k < iGroupCount; ++k )
-				{
-					if ( pFriends->GetClanByIndex( k ).GetAccountID() == iPlayerClanID )
-					{
-						CSteamID clanID( iPlayerClanID, steamapicontext->SteamUtils()->GetConnectedUniverse(), k_EAccountTypeClan );
-						// valid clan, accept the change
-						const char *szClanTag = pFriends->GetClanTag( clanID );
-						char chLimitedTag[ MAX_CLAN_TAG_LENGTH ];
-						CopyStringTruncatingMalformedUTF8Tail( chLimitedTag, szClanTag, MAX_CLAN_TAG_LENGTH );
-						kvLocalPlayer->SetString( "game/jclantag", chLimitedTag );
-					}
-				}
-			}
+			kvLocalPlayer->SetString( "game/jclantag", varClanTag.GetString( 0 ) );
 		}
 
 		// If local player has prime, then initialize the session with it

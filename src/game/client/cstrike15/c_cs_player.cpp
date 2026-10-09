@@ -151,7 +151,6 @@ extern ConVar	spec_freeze_distance_max;
 extern ConVar	spec_freeze_target_fov;
 extern ConVar	spec_freeze_target_fov_long;
 extern ConVar	spec_freeze_deathanim_time;
-extern ConVar	cl_clanid;
 extern ConVar	mp_teammates_are_enemies;
 extern ConVar	mp_use_respawn_waves;
 extern ConVar	mp_respawn_on_death_ct;
@@ -7893,9 +7892,11 @@ void C_CSPlayer::TeamChange( int iNewTeam )
 	}
 #endif 
 
-	SplitScreenConVarRef varOption( "cl_clanid" );
-	const char *pClanID = varOption.GetString( 0 );
-	varOption.SetValue( 0, pClanID );
+	// [CSGO2019] Re-write the local clan tag so the engine relays it to the server again
+	// (the "ClanTagChanged" command is only sent on actual value changes).
+	SplitScreenConVarRef varOption( "cl_clantag" );
+	const char *pClanTag = varOption.GetString( 0 );
+	varOption.SetValue( 0, pClanTag );
 }
 
 void C_CSPlayer::PlayWeaponSound( const char* pSoundEvent, float timestamp, const Vector *pOrigin )

@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2009, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2009, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -234,7 +234,13 @@ void CMatchTitle::PrepareClientForConnect( KeyValues *pSettings )
 
 		// Set "name"
 		static SplitScreenConVarRef s_cl_name( "name" );
-		char const *szName = pPlayerLocal->GetName();
+		// [CSGO2019] Offline build: the "name" cvar (config.cfg / console) is the source of
+		// truth. PlayerLocal::GetName() comes from Steam (the offline emulator reports a fixed
+		// "Player" persona), and this code runs right before connecting to a server, so it used
+		// to clobber whatever name the user had set.
+		const char *szName = s_cl_name.GetString( iController );
+		if ( !szName || !szName[ 0 ] )
+			szName = pPlayerLocal->GetName();
 		s_cl_name.SetValue( k, szName );
 
 		// Set "networkid_force"
