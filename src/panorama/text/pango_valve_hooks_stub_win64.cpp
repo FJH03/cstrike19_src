@@ -348,6 +348,27 @@ static const char *FontSetFile( FcPattern *pFont, FcChar8 **ppszFile )
 }
 
 
+// True when fontconfig actually loaded the shipped panorama/fonts/fonts.conf. When it did not
+// (install without that file) the whitelist must be skipped: filtering would leave almost no
+// fonts at all instead of degrading to the system fonts.
+static bool IsShippedFontConfigLoaded( FcConfig *pConfig )
+{
+	FcStrList *pFiles = pConfig ? FcConfigGetConfigFiles( pConfig ) : NULL;
+	if ( !pFiles )
+		return false;
+
+	bool bFound = false;
+	FcStrListFirst( pFiles );
+	for ( const FcChar8 *pszFile = FcStrListNext( pFiles ); pszFile && !bFound; pszFile = FcStrListNext( pFiles ) )
+	{
+		bFound = ContainsNoCase( (const char *)pszFile, "panorama" ) &&
+				 ContainsNoCase( (const char *)pszFile, "fonts.conf" );
+	}
+	FcStrListDone( pFiles );
+	return bFound;
+}
+
+
 // Drop non-whitelisted fonts from a set (in place, the set is ours). Never return an empty set -
 // the best match survives if nothing is whitelisted.
 static void FilterFontSetByFontPatterns( FcFontSet *pSet )
@@ -575,7 +596,12 @@ static FcFontSet *Hook_FcFontSetSort( FcConfig *pConfig, FcFontSet **ppSets, int
 	if ( pAppFirstSet )
 		FcFontSetDestroy( pAppFirstSet );
 
-	FilterFontSetByFontPatterns( pSorted );
+	// Only apply the whitelist while the shipped faces are actually registered - otherwise the
+	// page would be left with almost no fonts instead of falling back to the system ones.
+	FcFontSet *pAppFonts = pConfig ? FcConfigGetFonts( pConfig, FcSetApplication ) : NULL;
+	if ( pAppFonts && pAppFonts->nfont > 0 )
+		FilterFontSetByFontPatterns( pSorted );
+
 	PreferShippedFontsForShippedFamilies( pConfig, pPattern, pSorted );
 
 	return pSorted;
@@ -687,11 +713,31 @@ static void SyncFontConfigEnv()
 	SyncEnvVarToMsvcrt( "FONTCONFIG_PATH" );
 	SyncEnvVarToMsvcrt( "FONTCONFIG_FILE" );
 
+	// Force a rescan of the shipped font directory. fontconfig's per-directory cache is sticky: a
+	// scan that happened while the hooks were not in place (first start of a fresh install, an
+	// older build) records the .vfont files as unusable and is reused afterwards, so the shipped
+	// faces never show up. Bumping the directory mtime invalidates exactly that one cache entry -
+	// the Windows font cache is untouched - and the rescan costs ~50ms once per start.
+	char szFontDir[1024];
+	if ( GetEnvironmentVariableA( "FONTCONFIG_PATH", szFontDir, sizeof( szFontDir ) ) > 0 )
+	{
+		HANDLE hFontDir = CreateFileA( szFontDir, FILE_WRITE_ATTRIBUTES,
+									   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+									   NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL );
+		if ( hFontDir != INVALID_HANDLE_VALUE )
+		{
+			FILETIME ftNow;
+			GetSystemTimeAsFileTime( &ftNow );
+			SetFileTime( hFontDir, NULL, NULL, &ftNow );
+			CloseHandle( hFontDir );
+		}
+	}
+
 	// Build the config here (instead of at the game's first Fc call) so the shipped fonts.conf is
 	// in effect for everything that follows, then apply the <fontpattern> whitelist to the sets it
 	// just built - the official fontconfig drops those fonts while scanning.
 	FcConfig *pConfig = FcConfigGetCurrent();
-	if ( !pConfig )
+	if ( !pConfig || !IsShippedFontConfigLoaded( pConfig ) )
 		return;
 
 	FilterFontSetByFontPatterns( FcConfigGetFonts( pConfig, FcSetSystem ) );

@@ -354,7 +354,19 @@ freetype；MSYS2 那套 64 位 DLL 没有这个导出，而且 pango 从 1.36（
 - 要对齐只能二选一：移植旧 CFF 引擎（需要 freetype 2.5.3 源码，本地只有 2.5.3 头文件，完整源码树是
   2.11；不能联网下载），或做近似补偿（`FT_Outline_Embolden`，实测 ~2.3% 像素尺寸可把 ink 拉到官方水平，
   未采用）。
-- 钩子生效前跑过的机器要清一次 `%LOCALAPPDATA%\fontconfig\cache\` 的负缓存。
+
+字体目录缓存（2026-10-09 追加）：fontconfig 的目录缓存是**粘性**的 —— 在钩子失效的情况下跑过一次
+（新装机第一次跑、旧 DLL、或 `bin\x64` 里的 pango/fontconfig/harfbuzz 与源码不匹配导致钩子装不上），
+`.vfont` 会被记为"用不了"，之后一直沿用，自带字体会彻底不出现。现在每次启动都会 bump 一次
+`panorama\fonts` 的目录 mtime，让 fontconfig 只对这一条缓存失效并重扫（实测 `FcConfigAppFontAddDir`
+2ms → 32ms，Windows 字体缓存不受影响），不再需要手工清缓存。
+缓存位置随状态变：加载了自带 `fonts.conf` 时在 `%TEMP%\fontconfig\cache\`
+（fonts.conf 的 `<cachedir>WINDOWSTEMPDIR_FONTCONFIG_CACHE</cachedir>`），没加载配置时才是
+`%LOCALAPPDATA%\fontconfig\cache\`。
+
+另外两处容错：`fonts.conf` 不存在时跳过 `<fontpattern>` 白名单（否则系统字体被滤光、只剩方块）；
+自带字体没注册时同样跳过白名单，退回系统字体。钩子装不上会打 `[font-hook] ... not found / failed`
+（`-condebug` 可见），其余日志已清空。
 
 ### 14.4 视频（背景黑）→ 已解决，见 §15
 
