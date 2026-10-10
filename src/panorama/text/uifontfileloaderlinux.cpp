@@ -320,38 +320,50 @@ CUIFontLoaderLinux &CUIFontLoaderLinux::GetInstance()
 //-----------------------------------------------------------------------------
 bool CUIFontLoaderLinux::RegisterDir( const char *pszDirPath )
 {
-	if ( !m_pfnNewFaceOriginal )
-		Initialize();
+    if ( !m_pfnNewFaceOriginal )
+        Initialize();
 
-	bool bSuccess = true;
-	CUtlString strDirPath( pszDirPath );
-	CDirIterator dirIter( strDirPath, "*.*" );
-	while ( dirIter.BNextFile() )
-	{
-		if ( dirIter.BCurrentIsDir() )
-			continue;
-
-		// Register .vfont files
-		if ( V_striEndsWith( dirIter.CurrentFileName(), ".vfont" ) )
-		{
-			CUtlString strFullPath = pszDirPath;
-			strFullPath += dirIter.CurrentFileName();
-			if( !RegisterFont( strFullPath, strFullPath, nullptr, -1 ))
-			{
-				bSuccess = false;
-			}
-		}
-	}
-
-	CFastTimer fontTimer;
-	fontTimer.Start();
-	FcConfigAppFontAddDir( NULL, (const FcChar8 *)pszDirPath );
-	fontTimer.End();
-	Msg( "FcConfigAppFontAddDir %s took %4.3f ms.\n", pszDirPath, (float)fontTimer.GetDuration().GetMillisecondsF() );
-
-	return bSuccess;
+    bool bSuccess = true;
+    CFastTimer fontTimer;
+    fontTimer.Start();
+    CUtlString strDirPath( pszDirPath );
+    CDirIterator dirIter( strDirPath, "*.*" );
+    while ( dirIter.BNextFile() )
+    {
+        if ( dirIter.BCurrentIsDir() )
+            continue;
+        CUtlString strFullPath = pszDirPath;
+        strFullPath += dirIter.CurrentFileName();
+        const bool bEncrypted = V_striEndsWith( dirIter.CurrentFileName(), ".vfont" );
+        if ( bEncrypted && !RegisterFont( strFullPath, strFullPath, nullptr, -1 ) )
+        {
+            bSuccess = false;
+            Warning( "[font-hook] cannot decode %s\n", strFullPath.String() );
+            continue;
+        }
+#if defined( _WIN64 )
+        // FcConfigAppFontAddFile scans this file directly. A cached directory scanned before
+        // the decryption hook was available must not hide .vfont faces on another machine.
+        if ( bEncrypted || V_striEndsWith( dirIter.CurrentFileName(), ".ttf" ) ||
+             V_striEndsWith( dirIter.CurrentFileName(), ".otf" ) ||
+             V_striEndsWith( dirIter.CurrentFileName(), ".ttc" ) )
+        {
+            if ( !FcConfigAppFontAddFile( NULL, (const FcChar8 *)strFullPath.String() ) )
+            {
+                bSuccess = false;
+                Warning( "[font-hook] cannot register %s\n", strFullPath.String() );
+            }
+        }
+#endif
+    }
+#if !defined( _WIN64 )
+    if ( !FcConfigAppFontAddDir( NULL, (const FcChar8 *)pszDirPath ) )
+        bSuccess = false;
+#endif
+    fontTimer.End();
+    Msg( "Font registration %s took %4.3f ms.\n", pszDirPath, (float)fontTimer.GetDuration().GetMillisecondsF() );
+    return bSuccess;
 }
-
 
 //-----------------------------------------------------------------------------
 // Purpose: Register a single font file. Register encrypted fonts specially.

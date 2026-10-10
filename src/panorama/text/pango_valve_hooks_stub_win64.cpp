@@ -14,16 +14,17 @@
 //     container. HarfBuzz finds no usable cmap, every glyph gets PANGO_GLYPH_UNKNOWN_FLAG and the
 //     HUD numbers/money/timers render blank. Feed it the buffer the loader already decrypted.
 //
-//  3) FcFontSetSort - libpangoft2-1.0-0.dll
-//     a) <fontpattern> in panorama/fonts/fonts.conf (a font *file* whitelist) is a Valve fontconfig
-//        extension that stock fontconfig only warns about, so system fonts (Microsoft YaHei,
-//        Adobe Song, ...) stay in the sets and win over the shipped faces. Filter them out.
-//     b) The official fontconfig keeps application fonts ahead of system fonts, so a shipped face
-//        wins over an installed font of the same family (the 32-bit build gets that for free - its
-//        old freetype cannot read variable-font instances, which is what outranks us). Move the
-//        shipped face into every slot a same-family system font would take.
+//  3) FcFontSetMatch / FcFontSetSort - libpangoft2-1.0-0.dll
+//     Filter candidates before matching/charset trimming, preserving their input order.
+//     Suppress modern variable faces only when a shipped static face supplies the same family.
+//     This is compatibility with the old font stack, not an official app-font priority rule.
 //
-//  4) FONTCONFIG_PATH / FONTCONFIG_FILE -> msvcrt, config built early
+//  4) FT_Set_Char_Size / hb_font_set_scale - libpangoft2-1.0-0.dll only
+//     Official x86 Pango rounds to 26.6 units, subtracts 64, then requests a nominal size.
+//     Modern Pango measures with HarfBuzz independently of FT; apply the same size there,
+//     otherwise advances and baselines describe a larger font than the one being drawn.
+//
+//  5) FONTCONFIG_PATH / FONTCONFIG_FILE -> msvcrt, config built early
 //     The game sets those with SDL_setenv (SetEnvironmentVariable), but the MSYS2 fontconfig links
 //     msvcrt.dll and its getenv() cannot see that change: <include>conf.d</include> then fails to
 //     resolve, the whole fonts.conf is rejected and fontconfig falls back to its built-in default.
@@ -37,6 +38,7 @@
 
 #include <tier0/dbg.h>
 #include <tier0/platform.h>
+#include <tier0/icommandline.h>
 #include <tier1/strtools.h>
 
 #include <ft2build.h>
@@ -50,12 +52,19 @@ typedef FT_Error ( *FTNewFaceFunc )( FT_Library, const char *, FT_Long, FT_Face 
 typedef FT_Error ( *PangoFT2NewFaceOverrideFunc )( FT_Library, const char *, FT_Long, FT_Face * );
 typedef FT_Error ( *FontConfigFT2NewFaceOverrideFunc )( FT_Library, const char *, FT_Long, FT_Face * );
 typedef FcFontSet *( *FcFontSetSortFunc )( FcConfig *, FcFontSet **, int, FcPattern *, FcBool, FcCharSet **, FcResult * );
+typedef FcPattern *( *FcFontSetMatchFunc )( FcConfig *, FcFontSet **, int, FcPattern *, FcResult * );
+typedef FT_Error ( *FTRequestSizeFunc )( FT_Face, FT_Size_Request );
+typedef void ( *HBFontSetScaleFunc )( void *, int, int );
 typedef void ( *PangoFT2RenderTransformedFunc )( void *, const void *, void *, void *, int, int );
 typedef void *( *PangoFT2FontGetFaceFunc )( void * );
 
 static FontConfigFT2NewFaceOverrideFunc	s_pfnOverride = NULL;
 static FTNewFaceFunc					s_pfnOriginalFTNewFace = NULL;
 static FcFontSetSortFunc				s_pfnFcFontSetSortOriginal = NULL;
+static FcFontSetMatchFunc s_pfnFcFontSetMatchOriginal = NULL;
+static FTRequestSizeFunc s_pfnFTRequestSize = NULL;
+static bool s_bSizeHookInstalled = false;
+static HBFontSetScaleFunc s_pfnHBFontSetScale = NULL;
 static PangoFT2RenderTransformedFunc	s_pfnPangoFT2RenderTransformed = NULL;
 static PangoFT2FontGetFaceFunc			s_pfnPangoFT2FontGetFace = NULL;
 
@@ -304,326 +313,210 @@ static bool InstallHbBlobCreateFromFileHook( const char *pszModule )
 
 
 //-----------------------------------------------------------------------------
-// 3a) <fontpattern> equivalent (font *file* whitelist)
-//
-// panorama/fonts/fonts.conf only lets fontconfig see Arial / *.vfont / notosans* / notoserif* /
-// notomono-regular files. Stock fontconfig only warns about that element, so the system fonts
-// would otherwise stay in the font sets and CJK text falls back to Microsoft YaHei / Adobe Song.
+// Shared candidate policy. Official fontconfig filters before matching and trimming;
+// never delete entries from a sorted set (that can discard the only remaining fallback).
 //-----------------------------------------------------------------------------
-static const char *FontFileBaseName( const char *pszPath )
+static const char *FontSetFile( FcPattern *pFont, FcChar8 **ppszFile )
 {
-	if ( !pszPath )
-		return NULL;
-
-	const char *pszBase = pszPath;
-	for ( const char *p = pszPath; *p; ++p )
-	{
-		if ( *p == '\\' || *p == '/' )
-			pszBase = p + 1;
-	}
-	return pszBase;
+    *ppszFile = NULL;
+    if ( pFont )
+        FcPatternGetString( pFont, FC_FILE, 0, ppszFile );
+    return (const char *)*ppszFile;
 }
-
 
 static bool IsWhitelistedFontFile( const char *pszPath )
 {
-	const char *pszName = FontFileBaseName( pszPath );
-	if ( !pszName || !pszName[0] )
-		return true;	// no FC_FILE (in-memory pattern) - do not touch it
-
-	return ContainsNoCase( pszName, "Arial" ) ||
-		   ContainsNoCase( pszName, ".vfont" ) ||
-		   ContainsNoCase( pszName, "notosans" ) ||
-		   ContainsNoCase( pszName, "notoserif" ) ||
-		   ContainsNoCase( pszName, "notomono-regular" );
+    // Official fontconfig 730: case-insensitive substring of the complete path.
+    return !pszPath || ContainsNoCase( pszPath, "Arial" ) || ContainsNoCase( pszPath, ".vfont" ) ||
+        ContainsNoCase( pszPath, "notosans" ) || ContainsNoCase( pszPath, "notoserif" ) ||
+        ContainsNoCase( pszPath, "notomono-regular" );
 }
 
-
-static const char *FontSetFile( FcPattern *pFont, FcChar8 **ppszFile )
-{
-	*ppszFile = NULL;
-	if ( pFont )
-		FcPatternGetString( pFont, FC_FILE, 0, ppszFile );
-	return *ppszFile ? (const char *)*ppszFile : NULL;
-}
-
-
-// True when fontconfig actually loaded the shipped panorama/fonts/fonts.conf. When it did not
-// (install without that file) the whitelist must be skipped: filtering would leave almost no
-// fonts at all instead of degrading to the system fonts.
 static bool IsShippedFontConfigLoaded( FcConfig *pConfig )
 {
-	FcStrList *pFiles = pConfig ? FcConfigGetConfigFiles( pConfig ) : NULL;
-	if ( !pFiles )
-		return false;
-
-	bool bFound = false;
-	FcStrListFirst( pFiles );
-	for ( const FcChar8 *pszFile = FcStrListNext( pFiles ); pszFile && !bFound; pszFile = FcStrListNext( pFiles ) )
-	{
-		bFound = ContainsNoCase( (const char *)pszFile, "panorama" ) &&
-				 ContainsNoCase( (const char *)pszFile, "fonts.conf" );
-	}
-	FcStrListDone( pFiles );
-	return bFound;
+    FcStrList *pFiles = pConfig ? FcConfigGetConfigFiles( pConfig ) : NULL;
+    if ( !pFiles )
+        return false;
+    bool bFound = false;
+    FcStrListFirst( pFiles );
+    for ( const FcChar8 *p = FcStrListNext( pFiles ); p && !bFound; p = FcStrListNext( pFiles ) )
+        bFound = ContainsNoCase( (const char *)p, "panorama" ) && ContainsNoCase( (const char *)p, "fonts.conf" );
+    FcStrListDone( pFiles );
+    return bFound;
 }
-
-
-// Drop non-whitelisted fonts from a set (in place, the set is ours). Never return an empty set -
-// the best match survives if nothing is whitelisted.
-static void FilterFontSetByFontPatterns( FcFontSet *pSet )
-{
-	if ( !pSet || pSet->nfont <= 1 )
-		return;
-
-	int nKeep = 0;
-	for ( int i = 0; i < pSet->nfont; ++i )
-	{
-		FcChar8 *pszFile = NULL;
-		if ( IsWhitelistedFontFile( FontSetFile( pSet->fonts[i], &pszFile ) ) )
-			++nKeep;
-	}
-
-	if ( nKeep == pSet->nfont || nKeep == 0 )
-		return;
-
-	int nOut = 0;
-	for ( int i = 0; i < pSet->nfont; ++i )
-	{
-		FcPattern *pFont = pSet->fonts[i];
-		FcChar8 *pszFile = NULL;
-		if ( IsWhitelistedFontFile( FontSetFile( pFont, &pszFile ) ) )
-			pSet->fonts[nOut++] = pFont;
-		else
-			FcPatternDestroy( pFont );
-	}
-	pSet->nfont = nOut;
-}
-
-
-//-----------------------------------------------------------------------------
-// 3b) Application fonts first + shipped faces over same-family system fonts
-//
-// The official fontconfig keeps the application fonts (the game's own .vfont faces) ahead of the
-// system ones, so a shipped face wins over an installed font of the same family - e.g.
-// notosanssc-regular.vfont over a system NotoSansSC-VF.ttf. The 32-bit build gets that for free
-// (its old freetype reads the variable font's weight as 0, while fontconfig 2.15 expands the VF
-// into one instance per named weight and matches every weight request exactly). pango 1.54 hands
-// FcFontSetSort one merged set with the system fonts first, so rebuild it app-first and move the
-// shipped face into every slot a same-family system font would take.
-//-----------------------------------------------------------------------------
-static FcFontSet *BuildAppFontsFirstSet( FcConfig *pConfig, FcFontSet **ppSets, int nSets )
-{
-	if ( !pConfig || !ppSets || nSets <= 0 )
-		return NULL;
-
-	FcFontSet *pAppFonts = FcConfigGetFonts( pConfig, FcSetApplication );
-	if ( !pAppFonts || pAppFonts->nfont <= 0 || pAppFonts == ppSets[0] )
-		return NULL;
-
-	FcFontSet *pMerged = FcFontSetCreate();
-	if ( !pMerged )
-		return NULL;
-
-	for ( int i = 0; i < pAppFonts->nfont; ++i )
-	{
-		FcPatternReference( pAppFonts->fonts[i] );
-		FcFontSetAdd( pMerged, pAppFonts->fonts[i] );
-	}
-
-	for ( int iSet = 0; iSet < nSets; ++iSet )
-	{
-		FcFontSet *pSet = ppSets[iSet];
-		if ( !pSet || pSet == pAppFonts )
-			continue;
-
-		for ( int i = 0; i < pSet->nfont; ++i )
-		{
-			FcPattern *pFont = pSet->fonts[i];
-			bool bAlreadyAdded = false;
-			for ( int j = 0; j < pAppFonts->nfont && !bAlreadyAdded; ++j )
-				bAlreadyAdded = ( pAppFonts->fonts[j] == pFont );
-			if ( !bAlreadyAdded )
-			{
-				FcPatternReference( pFont );
-				FcFontSetAdd( pMerged, pFont );
-			}
-		}
-	}
-
-	return pMerged;
-}
-
-
-static bool IsAppFontPattern( FcFontSet *pAppFonts, FcPattern *pFont )
-{
-	if ( !pAppFonts )
-		return false;
-
-	for ( int i = 0; i < pAppFonts->nfont; ++i )
-	{
-		if ( pAppFonts->fonts[i] == pFont )
-			return true;
-	}
-	return false;
-}
-
 
 static int PatternInt( FcPattern *pFont, const char *pszObject )
 {
-	int nValue = 0;
-	FcPatternGetInteger( pFont, pszObject, 0, &nValue );
-	return nValue;
+    int nValue = 0;
+    FcPatternGetInteger( pFont, pszObject, 0, &nValue );
+    return nValue;
 }
 
-
-static void PreferShippedFontsForShippedFamilies( FcConfig *pConfig, FcPattern *pRequest, FcFontSet *pSet )
+static bool IsVariableFace( FcPattern *pFont )
 {
-	if ( !pConfig || !pSet || pSet->nfont < 2 )
-		return;
-
-	FcFontSet *pAppFonts = FcConfigGetFonts( pConfig, FcSetApplication );
-	if ( !pAppFonts || pAppFonts->nfont <= 0 )
-		return;
-
-	int nRequestWeight = pRequest ? PatternInt( pRequest, FC_WEIGHT ) : 0;
-
-	for ( int i = 0; i < pSet->nfont; ++i )
-	{
-		FcPattern *pFont = pSet->fonts[i];
-		if ( IsAppFontPattern( pAppFonts, pFont ) )
-			continue;
-
-		FcChar8 *pszFamily = NULL;
-		if ( FcPatternGetString( pFont, FC_FAMILY, 0, &pszFamily ) || !pszFamily )
-			continue;
-
-		int nSlant = PatternInt( pFont, FC_SLANT );
-		int nWantedWeight = ( i == 0 && pRequest ) ? nRequestWeight : PatternInt( pFont, FC_WEIGHT );
-
-		// (a) same family already sorted behind this slot? swap it in (pure permutation)
-		int iSwap = -1;
-		int nSwapDistance = 0;
-		for ( int k = i + 1; k < pSet->nfont; ++k )
-		{
-			FcPattern *pCandidate = pSet->fonts[k];
-			if ( !IsAppFontPattern( pAppFonts, pCandidate ) )
-				continue;
-
-			FcChar8 *pszCandidateFamily = NULL;
-			if ( FcPatternGetString( pCandidate, FC_FAMILY, 0, &pszCandidateFamily ) || !pszCandidateFamily )
-				continue;
-			if ( _stricmp( (const char *)pszCandidateFamily, (const char *)pszFamily ) != 0 )
-				continue;
-			if ( PatternInt( pCandidate, FC_SLANT ) != nSlant )
-				continue;
-
-			int nDistance = PatternInt( pCandidate, FC_WEIGHT ) - nWantedWeight;
-			if ( nDistance < 0 )
-				nDistance = -nDistance;
-			if ( iSwap < 0 || nDistance < nSwapDistance )
-			{
-				iSwap = k;
-				nSwapDistance = nDistance;
-			}
-		}
-		if ( iSwap >= 0 )
-		{
-			FcPattern *pShipped = pSet->fonts[iSwap];
-			pSet->fonts[iSwap] = pFont;
-			pSet->fonts[i] = pShipped;
-			continue;
-		}
-
-		// (b) the shipped face did not make the sorted list at all: put it in anyway
-		FcPattern *pBest = NULL;
-		int nBestDistance = 0;
-		for ( int j = 0; j < pAppFonts->nfont; ++j )
-		{
-			FcPattern *pShipped = pAppFonts->fonts[j];
-
-			FcChar8 *pszShippedFamily = NULL;
-			if ( FcPatternGetString( pShipped, FC_FAMILY, 0, &pszShippedFamily ) || !pszShippedFamily )
-				continue;
-			if ( _stricmp( (const char *)pszShippedFamily, (const char *)pszFamily ) != 0 )
-				continue;
-			if ( PatternInt( pShipped, FC_SLANT ) != nSlant )
-				continue;
-
-			bool bAlreadyListed = false;
-			for ( int k = 0; k < pSet->nfont && !bAlreadyListed; ++k )
-				bAlreadyListed = ( pSet->fonts[k] == pShipped );
-			if ( bAlreadyListed )
-				continue;
-
-			int nDistance = PatternInt( pShipped, FC_WEIGHT ) - nWantedWeight;
-			if ( nDistance < 0 )
-				nDistance = -nDistance;
-			if ( !pBest || nDistance < nBestDistance )
-			{
-				pBest = pShipped;
-				nBestDistance = nDistance;
-			}
-		}
-		if ( !pBest )
-			continue;
-
-		FcPatternReference( pBest );
-		FcPatternDestroy( pFont );
-		pSet->fonts[i] = pBest;
-	}
+    FcBool bVariable = FcFalse;
+    FcPatternGetBool( pFont, "variable", 0, &bVariable );
+    return bVariable || ( PatternInt( pFont, FC_INDEX ) & 0x7fff0000 ) != 0;
 }
 
-
-static FcFontSet *Hook_FcFontSetSort( FcConfig *pConfig, FcFontSet **ppSets, int nSets, FcPattern *pPattern,
-									  FcBool bTrim, FcCharSet **ppCsp, FcResult *pResult )
+static bool IsShippedFace( FcPattern *pFont )
 {
-	FcFontSet *pAppFirstSet = BuildAppFontsFirstSet( pConfig, ppSets, nSets );
-	FcFontSet *pAppFirstArray[1];
-	FcFontSet **ppSetsToUse = ppSets;
-	int nSetsToUse = nSets;
-	if ( pAppFirstSet )
-	{
-		pAppFirstArray[0] = pAppFirstSet;
-		ppSetsToUse = pAppFirstArray;
-		nSetsToUse = 1;
-	}
-
-	FcFontSet *pSorted = s_pfnFcFontSetSortOriginal
-		? s_pfnFcFontSetSortOriginal( pConfig, ppSetsToUse, nSetsToUse, pPattern, bTrim, ppCsp, pResult )
-		: NULL;
-
-	if ( pAppFirstSet )
-		FcFontSetDestroy( pAppFirstSet );
-
-	// Only apply the whitelist while the shipped faces are actually registered - otherwise the
-	// page would be left with almost no fonts instead of falling back to the system ones.
-	FcFontSet *pAppFonts = pConfig ? FcConfigGetFonts( pConfig, FcSetApplication ) : NULL;
-	if ( pAppFonts && pAppFonts->nfont > 0 )
-		FilterFontSetByFontPatterns( pSorted );
-
-	PreferShippedFontsForShippedFamilies( pConfig, pPattern, pSorted );
-
-	return pSorted;
+    FcChar8 *pszFile;
+    return ContainsNoCase( FontSetFile( pFont, &pszFile ), ".vfont" ) && !IsVariableFace( pFont );
 }
 
-
-static bool InstallFcFontSetSortHook( const char *pszModule )
+static bool HasShippedFamily( FcFontSet *pAppFonts, FcPattern *pFont )
 {
-	if ( s_pfnFcFontSetSortOriginal )
-		return true;
+    FcChar8 *pszFamily = NULL;
+    if ( FcPatternGetString( pFont, FC_FAMILY, 0, &pszFamily ) != FcResultMatch )
+        return false;
+    for ( int i = 0; i < pAppFonts->nfont; ++i )
+    {
+        FcPattern *pApp = pAppFonts->fonts[i];
+        FcChar8 *pszAppFamily = NULL;
+        if ( IsShippedFace( pApp ) && PatternInt( pApp, FC_SLANT ) == PatternInt( pFont, FC_SLANT ) &&
+            FcPatternGetString( pApp, FC_FAMILY, 0, &pszAppFamily ) == FcResultMatch &&
+            _stricmp( (const char *)pszFamily, (const char *)pszAppFamily ) == 0 )
+            return true;
+    }
+    return false;
+}
 
-	HMODULE hModule = GetModuleHandleA( pszModule );
-	if ( !hModule )
-		return false;
+static FcFontSet *BuildFontCandidates( FcConfig *pConfig, FcFontSet **ppSets, int nSets )
+{
+    if ( !pConfig )
+        pConfig = FcConfigGetCurrent();
+    if ( !ppSets || nSets <= 0 || !IsShippedFontConfigLoaded( pConfig ) )
+        return NULL;
+    FcFontSet *pAppFonts = FcConfigGetFonts( pConfig, FcSetApplication );
+    bool bHasShipped = false;
+    for ( int i = 0; pAppFonts && i < pAppFonts->nfont; ++i )
+        bHasShipped = bHasShipped || IsShippedFace( pAppFonts->fonts[i] );
+    // Broken/missing game data must still be able to fall back to system fonts.
+    if ( !bHasShipped )
+        return NULL;
+    FcFontSet *pFiltered = FcFontSetCreate();
+    if ( !pFiltered )
+        return NULL;
+    for ( int i = 0; i < nSets; ++i )
+    {
+        FcFontSet *pSet = ppSets[i];
+        for ( int j = 0; pSet && j < pSet->nfont; ++j )
+        {
+            FcPattern *pFont = pSet->fonts[j];
+            FcChar8 *pszFile;
+            if ( !IsWhitelistedFontFile( FontSetFile( pFont, &pszFile ) ) ||
+                ( IsVariableFace( pFont ) && HasShippedFamily( pAppFonts, pFont ) ) )
+                continue;
+            FcPatternReference( pFont );
+            if ( !FcFontSetAdd( pFiltered, pFont ) )
+            {
+                FcPatternDestroy( pFont );
+                FcFontSetDestroy( pFiltered );
+                return NULL;
+            }
+        }
+    }
+    if ( !pFiltered->nfont )
+    {
+        FcFontSetDestroy( pFiltered );
+        return NULL;
+    }
+    return pFiltered;
+}
 
-	void *pfnOriginal = NULL;
-	if ( !InstallImportHookOnModule( hModule, "libfontconfig-1.dll", "FcFontSetSort",
-									 (void *)&Hook_FcFontSetSort, &pfnOriginal ) )
-		return false;
+static void LogFontMatch( const char *pszOperation, FcPattern *pRequest, FcPattern *pFont )
+{
+    if ( !pFont || !CommandLine()->HasParm( "-panorama_font_logging" ) )
+        return;
+    FcChar8 *pszFamily = NULL, *pszFile = NULL;
+    FcPatternGetString( pRequest, FC_FAMILY, 0, &pszFamily );
+    Msg( "[font-hook] %s family=%s request-weight=%d selected-weight=%d file=%s\n",
+        pszOperation, pszFamily ? (const char *)pszFamily : "?", PatternInt( pRequest, FC_WEIGHT ),
+        PatternInt( pFont, FC_WEIGHT ), FontSetFile( pFont, &pszFile ) ? (const char *)pszFile : "?" );
+}
 
-	s_pfnFcFontSetSortOriginal = (FcFontSetSortFunc)pfnOriginal;
-	return true;
+static FcPattern *Hook_FcFontSetMatch( FcConfig *pConfig, FcFontSet **ppSets, int nSets,
+                                      FcPattern *pPattern, FcResult *pResult )
+{
+    FcFontSet *pFiltered = BuildFontCandidates( pConfig, ppSets, nSets );
+    FcPattern *pMatch = s_pfnFcFontSetMatchOriginal( pConfig, pFiltered ? &pFiltered : ppSets,
+        pFiltered ? 1 : nSets, pPattern, pResult );
+    if ( pFiltered )
+        FcFontSetDestroy( pFiltered );
+    LogFontMatch( "match", pPattern, pMatch );
+    return pMatch;
+}
+
+static FcFontSet *Hook_FcFontSetSort( FcConfig *pConfig, FcFontSet **ppSets, int nSets,
+                                    FcPattern *pPattern, FcBool bTrim, FcCharSet **ppCsp, FcResult *pResult )
+{
+    FcFontSet *pFiltered = BuildFontCandidates( pConfig, ppSets, nSets );
+    FcFontSet *pSorted = s_pfnFcFontSetSortOriginal( pConfig, pFiltered ? &pFiltered : ppSets,
+        pFiltered ? 1 : nSets, pPattern, bTrim, ppCsp, pResult );
+    if ( pFiltered )
+        FcFontSetDestroy( pFiltered );
+    if ( pSorted && pSorted->nfont )
+        LogFontMatch( "sort", pPattern, pSorted->fonts[0] );
+    return pSorted;
+}
+
+static void InstallFontMatchHooks( const char *pszModule )
+{
+    if ( !s_pfnFcFontSetMatchOriginal )
+        InstallImportHook( pszModule, "libfontconfig-1.dll", "FcFontSetMatch",
+            (void *)&Hook_FcFontSetMatch, (void **)&s_pfnFcFontSetMatchOriginal );
+    if ( !s_pfnFcFontSetSortOriginal )
+        InstallImportHook( pszModule, "libfontconfig-1.dll", "FcFontSetSort",
+            (void *)&Hook_FcFontSetSort, (void **)&s_pfnFcFontSetSortOriginal );
+}
+
+// Official x86 Pango VA 0x10006846/0x10006870: subtract one pixel in 26.6 units.
+// Redirect only Pango FT2's import, leaving fontconfig/cairo/other FreeType users alone.
+static FT_Error Hook_FT_Set_Char_Size( FT_Face face, FT_F26Dot6 width, FT_F26Dot6 height,
+                                      FT_UInt, FT_UInt )
+{
+    FT_Size_RequestRec request;
+    request.type = FT_SIZE_REQUEST_TYPE_NOMINAL;
+    request.width = width > 128 ? width - 64 : 64;
+    request.height = height > 128 ? height - 64 : 64;
+    request.horiResolution = 72;
+    request.vertResolution = 72;
+    return s_pfnFTRequestSize( face, &request );
+}
+
+// Official Pango derives metrics from the resized FT face (x86 VA 0x100021B0).
+// Pango 1.54 instead creates an independent HB font (x64 VA 0x31D4F1880).
+// Keep its scale in step with the FT request, including 26.6 rounding and the 1px floor.
+static int AdjustHarfBuzzScale( int scale )
+{
+    const __int64 magnitude = scale < 0 ? -(__int64)scale : scale;
+    const __int64 rounded = ( ( magnitude + 8 ) / 16 ) * 16;
+    const int adjusted = (int)( rounded > 2048 ? rounded - 1024 : 1024 );
+    return scale < 0 ? -adjusted : adjusted;
+}
+
+static void Hook_hb_font_set_scale( void *font, int xScale, int yScale )
+{
+    s_pfnHBFontSetScale( font, AdjustHarfBuzzScale( xScale ), AdjustHarfBuzzScale( yScale ) );
+}
+
+static void InstallFontSizeHook( const char *pszModule )
+{
+    if ( s_bSizeHookInstalled )
+        return;
+    HMODULE hFreeType = GetModuleHandleA( "libfreetype-6.dll" );
+    s_pfnFTRequestSize = hFreeType ? (FTRequestSizeFunc)GetProcAddress( hFreeType, "FT_Request_Size" ) : NULL;
+    if ( !s_pfnFTRequestSize )
+    {
+        Msg( "[font-hook] FT_Request_Size not found\n" );
+        return;
+    }
+    s_bSizeHookInstalled = InstallImportHook( pszModule, "libfreetype-6.dll", "FT_Set_Char_Size",
+        (void *)&Hook_FT_Set_Char_Size, NULL );
+    if ( s_bSizeHookInstalled && !s_pfnHBFontSetScale )
+        InstallImportHook( pszModule, "libharfbuzz-0.dll", "hb_font_set_scale",
+            (void *)&Hook_hb_font_set_scale, (void **)&s_pfnHBFontSetScale );
 }
 
 
@@ -713,35 +606,9 @@ static void SyncFontConfigEnv()
 	SyncEnvVarToMsvcrt( "FONTCONFIG_PATH" );
 	SyncEnvVarToMsvcrt( "FONTCONFIG_FILE" );
 
-	// Force a rescan of the shipped font directory. fontconfig's per-directory cache is sticky: a
-	// scan that happened while the hooks were not in place (first start of a fresh install, an
-	// older build) records the .vfont files as unusable and is reused afterwards, so the shipped
-	// faces never show up. Bumping the directory mtime invalidates exactly that one cache entry -
-	// the Windows font cache is untouched - and the rescan costs ~50ms once per start.
-	char szFontDir[1024];
-	if ( GetEnvironmentVariableA( "FONTCONFIG_PATH", szFontDir, sizeof( szFontDir ) ) > 0 )
-	{
-		HANDLE hFontDir = CreateFileA( szFontDir, FILE_WRITE_ATTRIBUTES,
-									   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-									   NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL );
-		if ( hFontDir != INVALID_HANDLE_VALUE )
-		{
-			FILETIME ftNow;
-			GetSystemTimeAsFileTime( &ftNow );
-			SetFileTime( hFontDir, NULL, NULL, &ftNow );
-			CloseHandle( hFontDir );
-		}
-	}
-
-	// Build the config here (instead of at the game's first Fc call) so the shipped fonts.conf is
-	// in effect for everything that follows, then apply the <fontpattern> whitelist to the sets it
-	// just built - the official fontconfig drops those fonts while scanning.
-	FcConfig *pConfig = FcConfigGetCurrent();
-	if ( !pConfig || !IsShippedFontConfigLoaded( pConfig ) )
-		return;
-
-	FilterFontSetByFontPatterns( FcConfigGetFonts( pConfig, FcSetSystem ) );
-	FilterFontSetByFontPatterns( FcConfigGetFonts( pConfig, FcSetApplication ) );
+    // RegisterDir registers each decoded font directly on Win64; it does not consume stale
+    // directory caches and does not need write access to the game's font directory.
+    FcConfigGetCurrent();
 }
 
 
@@ -763,7 +630,8 @@ extern "C" void pango_ft2_new_face_substitute( PangoFT2NewFaceOverrideFunc func 
 		s_pfnOverride = func;
 		InstallFTNewFaceHook( "libpangoft2-1.0-0.dll" );
 		InstallHbBlobCreateFromFileHook( "libpangoft2-1.0-0.dll" );
-		InstallFcFontSetSortHook( "libpangoft2-1.0-0.dll" );
+		InstallFontMatchHooks( "libpangoft2-1.0-0.dll" );
+		InstallFontSizeHook( "libpangoft2-1.0-0.dll" );
 
 		HMODULE hSelf = NULL;
 		if ( GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

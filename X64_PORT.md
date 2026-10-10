@@ -99,7 +99,6 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 - 工具类收尾：hammer_dll / hammer_launcher / mxtoolkitwin32 / shadercompile_dll / vrad_dll / vvis_dll / FileSystemOpenDialog（约 17 个 MFC/64 位错误），低优先级。
 - 运行时替身换真实现：`phonon.dll`（Steam Audio 2.0-beta.17 + 自写 shim）、`steamnetworkingsockets.dll`（GameNetworkingSockets 自编）。
-- 字体根治：自带 Valve 私有钩子的 pango/fontconfig x64（§14.3）。
 - vjolt 实机行为验证（载具 / 存档 / 物理）。
 
 ## 10. 2026-10-05 进展
@@ -319,54 +318,14 @@ src\vphysics_jolt\                  VPhysics-Jolt + Jolt（见 §11）
   存进 `int handleValue`、`game\server\ai_network.cpp`（`AI_NODE_TREE` 未开）、
   `tier0\stacktools.cpp`（Xbox）、`sys_dll2.cpp` 的 breakpad 栈回溯（崩溃上传才走）。
 
-### 14.3 字体 `.vfont`（2026-10-09）
+### 14.3 字体（2026-10-10）
 
-问题：`.vfont` 是加密容器，官方靠 pango/fontconfig 私有钩子 `*_ft2_new_face_substitute` 把解密数据喂给
-freetype；MSYS2 那套 64 位 DLL 没有这个导出，而且 pango 从 1.36（官方）换到 1.54，光补一个入口不够。
+实现：src/panorama/text/pango_valve_hooks_stub_win64.cpp、uifontfileloaderlinux.cpp。
 
-四个坑和解法（都在 `src\panorama\text\pango_valve_hooks_stub_win64.cpp`，纯 IAT 重定向，不改第三方 DLL）：
-
-1. **face 加载**：重定向 `libpangoft2` / `libfontconfig` / `cairo` 里的 `FT_New_Face` 导入槽，转发给游戏
-   注册的 `UI_Font_New_Face_Override`（它自己解 `.vfont`，普通文件回退原函数）。
-2. **字形映射**：pango 1.54 用 HarfBuzz，hb_face 是 `pango_fc_font_map_get_hb_face()` 通过
-   `hb_blob_create_from_file(FC_FILE)` 从**磁盘原文件**建的 —— 加密文件没有可用 cmap，所有字形被打成
-   `PANGO_GLYPH_UNKNOWN_FLAG`（HUD 数字/金钱/计时全空白，而 FT face 本身是好的）。重定向该调用，改喂
-   `CUIFontLoaderLinux::FindFontData()` 的解密缓冲（为此把它从 private 提到 public）。
-3. **fonts.conf 不加载**：游戏用 `SDL_setenv`（`SetEnvironmentVariable`）设 `FONTCONFIG_PATH`，而 MSYS2
-   fontconfig 链的是 `msvcrt.dll`，它的 `getenv` 读不到 → `<include>conf.d</include>` 相对路径解析失败 →
-   整份 `fonts.conf` 被丢弃。解法：`SyncFontConfigEnv()` 用 `msvcrt.dll!_putenv` 再写一份，并提前
-   `FcConfigGetCurrent()` 建配置（跑在 substitute 注册时 = 建 font map 和 `FcConfigAppFontAddDir` 之前）。
-4. **字体选择**：`panorama\fonts\fonts.conf` 里的 `<fontpattern>` 是 Valve 私有扩展，stock fontconfig 只
-   报 warning，系统字体（微软雅黑 / Adobe Song / 系统 NotoSansSC-VF）会在扫描阶段留在字体集里、
-   顶掉自带字体。按同一清单过滤（文件名不区分大小写子串匹配：Arial / `*.vfont` / `notosans*` /
-   `notoserif*` / `notomono-regular`），并且在 `FcFontSetSort` 结果里把「系统字体占的槽位、游戏也有同族同
-   slant」的换成自带字体（fontconfig 2.15 把系统 `NotoSansSC-VF.ttf` 展开成每字重一个实例，任何字重请求
-   都是距离 0；官方 freetype 2.5.3 读不出实例，所以天然是自带静态字重胜出）。
-
-实机：Stratum2 / Stratum2 Monodigit / Noto Sans / CJK 全部走游戏自带 `.vfont`，无 unknown 字形。
-
-遗留：
-- 官方 `libfreetype-6.dll` 是 **2.5.3**、这边是 MSYS2 **2.13.3**，CFF 字形轮廓本身不同 —— 同字 `电`
-  @13.5px：官方 50 点 / bbox 宽 823 / 灰度 ink 17269，这边 46 点 / 604 / 13608，所以 CJK 看着略细；
-  扫了 14 组 load flags 都得不到官方的点集，是解释器代差不是设置问题。
-- Valve 自己的 64 位 freetype（`Counter-Strike Source\bin\x64\libfreetype-6.dll`）是 **2.13.3**，
-  渲染结果和这边完全一致 —— 官方那套 2.5.3 行为没有 64 位版本。
-- 要对齐只能二选一：移植旧 CFF 引擎（需要 freetype 2.5.3 源码，本地只有 2.5.3 头文件，完整源码树是
-  2.11；不能联网下载），或做近似补偿（`FT_Outline_Embolden`，实测 ~2.3% 像素尺寸可把 ink 拉到官方水平，
-  未采用）。
-
-字体目录缓存（2026-10-09 追加）：fontconfig 的目录缓存是**粘性**的 —— 在钩子失效的情况下跑过一次
-（新装机第一次跑、旧 DLL、或 `bin\x64` 里的 pango/fontconfig/harfbuzz 与源码不匹配导致钩子装不上），
-`.vfont` 会被记为"用不了"，之后一直沿用，自带字体会彻底不出现。现在每次启动都会 bump 一次
-`panorama\fonts` 的目录 mtime，让 fontconfig 只对这一条缓存失效并重扫（实测 `FcConfigAppFontAddDir`
-2ms → 32ms，Windows 字体缓存不受影响），不再需要手工清缓存。
-缓存位置随状态变：加载了自带 `fonts.conf` 时在 `%TEMP%\fontconfig\cache\`
-（fonts.conf 的 `<cachedir>WINDOWSTEMPDIR_FONTCONFIG_CACHE</cachedir>`），没加载配置时才是
-`%LOCALAPPDATA%\fontconfig\cache\`。
-
-另外两处容错：`fonts.conf` 不存在时跳过 `<fontpattern>` 白名单（否则系统字体被滤光、只剩方块）；
-自带字体没注册时同样跳过白名单，退回系统字体。钩子装不上会打 `[font-hook] ... not found / failed`
-（`-condebug` 可见），其余日志已清空。
+- FreeType / HarfBuzz 使用解密后的 .vfont；字体配置同步到运行库环境。
+- 逐文件注册自带字体；Match/Sort 共用候选过滤，避免同族系统可变字体改变匹配结果。
+- 按官方 x86 Pango 的字号减 1px，同步 FreeType 绘制和 HarfBuzz 排版，修复计分板裁字。
+- 已增量编译部署；同伴确认粗细一致，用户确认“电脑”完整显示。尚未实现与官方逐像素一致。
 
 ### 14.4 视频（背景黑）→ 已解决，见 §15
 
