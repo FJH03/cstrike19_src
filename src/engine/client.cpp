@@ -2028,13 +2028,6 @@ void CClientState::FinishSignonState_New()
 		return;
 	}
 
-	// Don't load the client if we don't own the game
-	if ( NET_IsMultiplayer() && Steam3Client().SteamApps() && !Steam3Client().SteamApps()->BIsSubscribed() )
-	{
-		Host_Error( "Steam ownership check failed.\n" );
-		return;
-	} 
-
 	COM_TimestampedLog( "CL_InstallAndInvokeClientStringTableCallbacks" );
 	CL_InstallAndInvokeClientStringTableCallbacks();
 	

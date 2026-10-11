@@ -912,7 +912,8 @@ CON_COMMAND_F( connect, "Connect to specified server.", FCVAR_DONTRECORD )
 	}
 	
 	// If it's not a single player connection to "localhost", initialize networking & stop listenserver
-	if ( !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "localhost" ) )
+	if ( !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "localhost" ) &&
+		 !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "loopback" ) )
 	{
 		Host_Disconnect(false);	
 
@@ -1019,7 +1020,8 @@ CON_COMMAND_F( connect_splitscreen, "Connect to specified server. With multiple 
 	
 
 	// If it's not a single player connection to "localhost", initialize networking & stop listenserver
-	if ( !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "localhost" ) )
+	if ( !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "localhost" ) &&
+		 !StringHasPrefixCaseSensitive( argValues[ 0 ].String(), "loopback" ) )
 	{
 		if ( !IsGameConsole() )
 			return;

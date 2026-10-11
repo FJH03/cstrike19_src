@@ -882,7 +882,7 @@ void CBaseClientState::SendConnectPacket ( const ns_address &netAdrRemote, int c
 	msg.WriteOneBit( g_bLowViolence );
 
 	// add the server reservation cookie, if we have one
-	msg.WriteLongLong( m_nServerReservationCookie );
+	msg.WriteLongLong( netAdrRemote.IsType<netadr_t>() ? 0ull : m_nServerReservationCookie );
 
 	msg.WriteByte( (uint8)CROSSPLAYPLATFORM_THISPLATFORM );
 
@@ -991,6 +991,26 @@ bool CBaseClientState::PrepareSteamConnectResponse( uint64 unGSSteamID, bool bGS
 		return true;
 	}
 
+#ifndef DEDICATED
+	if ( adr.IsType<netadr_t>() )
+	{
+		// Direct connections carry a local identity, without a Steam auth ticket.
+		static const CSteamID localIdentity( RandomInt( 1, INT_MAX ), k_EUniversePublic, k_EAccountTypeIndividual );
+		CSteamID steamID = localIdentity;
+#if !defined( NO_STEAM )
+		if ( Steam3Client().SteamUser() )
+		{
+			CSteamID currentID = Steam3Client().SteamUser()->GetSteamID();
+			if ( currentID.IsValid() && currentID.BIndividualAccount() )
+				steamID = currentID;
+		}
+#endif
+		msg.WriteShort( sizeof( uint64 ) );
+		msg.WriteLongLong( steamID.ConvertToUint64() );
+		return true;
+	}
+#endif
+
 #if !defined( NO_STEAM ) && !defined( DEDICATED )
 	if ( !Steam3Client().SteamUser() )
 	{
@@ -1096,6 +1116,18 @@ void CAddressList::AddRemote( char const *pchAddress, char const *pchAlias )
 
 void CBaseClientState::ConnectInternal( const char *pchPublicAddress, char const *pchPrivateAddress, int numPlayers, const char* szJoinType )
 {
+	// "localhost" is the in-process listen server; numeric 127.0.0.1 uses UDP.
+	CUtlString localPublicAddress, localPrivateAddress;
+	if ( StringHasPrefix( pchPublicAddress, "localhost" ) )
+	{
+		localPublicAddress = CFmtStr( "loopback%s", pchPublicAddress + 9 ).String();
+		pchPublicAddress = localPublicAddress.String();
+	}
+	if ( StringHasPrefix( pchPrivateAddress, "localhost" ) )
+	{
+		localPrivateAddress = CFmtStr( "loopback%s", pchPrivateAddress + 9 ).String();
+		pchPrivateAddress = localPrivateAddress.String();
+	}
 #ifndef DEDICATED
 #if !defined( NO_STEAM )
 	if ( !IsX360() )	// X360 matchmaking sets the forced user info values
@@ -1754,7 +1786,8 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 			}
 
 			// The host can disable access to secure servers if you load unsigned code (mods, plugins, hacks)
-			if ( dc.m_bGSSecure && !Host_IsSecureServerAllowed() )
+			const bool bDirectIPConnection = packet->from.IsType<netadr_t>();
+			if ( !bDirectIPConnection && dc.m_bGSSecure && !Host_IsSecureServerAllowed() )
 			{
 				m_netadrReserveServer.RemoveAll();
 				m_nServerReservationCookie = 0;				
@@ -1804,6 +1837,15 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 				dc.m_unLobbyID = msg.ReadLongLong();
 				dc.m_bDCFriendsReqd =  (msg.ReadByte() != 0);
 				dc.m_bOfficialValveServer = ( msg.ReadByte() != 0 );
+				if ( bDirectIPConnection )
+				{
+					// Direct IP games do not need a Steam lobby or GC reservation.
+					dc.m_chLobbyType[0] = 0;
+					dc.m_unLobbyID = 0;
+					dc.m_bDCFriendsReqd = false;
+					dc.m_bOfficialValveServer = false;
+					dc.m_bGSSecure = false;
+				}
 
 				// Generate an encryption key for this challenge
 				bool bEncryptedChannel = ( msg.ReadByte() != 0 );
@@ -1812,8 +1854,20 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 					byte chKeyPub[1024] = {};
 					byte chKeySgn[1024] = {};
 					int cbKeyPub = msg.ReadLong();
+					if ( cbKeyPub <= 0 || cbKeyPub > sizeof( chKeyPub ) )
+					{
+						Msg( "Invalid challenge key size.\n" );
+						Disconnect();
+						return false;
+					}
 					msg.ReadBytes( chKeyPub, cbKeyPub );
 					int cbKeySgn = msg.ReadLong();
+					if ( cbKeySgn < 0 || cbKeySgn > sizeof( chKeySgn ) )
+					{
+						Msg( "Invalid challenge signature size.\n" );
+						Disconnect();
+						return false;
+					}
 					msg.ReadBytes( chKeySgn, cbKeySgn );
 					if ( msg.IsOverflowed() )
 					{
@@ -1907,7 +1961,7 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 					Msg( "Grace request retry for unreserved server...\n" );
 					CheckForResend( true );	// force a resend with the correct challenge nr
 				}
-				else if ( StringHasPrefix( context, "connect-matchmaking-only" ) )
+				else if ( !bDirectIPConnection && StringHasPrefix( context, "connect-matchmaking-only" ) )
 					// This response is sent by Valve CS:GO servers - we cannot 
 					// direct-connect and need to go via matchmaking instead
 				{
@@ -1915,7 +1969,7 @@ bool CBaseClientState::ProcessConnectionlessPacket( netpacket_t *packet )
 					Disconnect();
 					break;
 				}
-				else if ( StringHasPrefix( context, "connect-lan-only" ) )
+				else if ( !bDirectIPConnection && StringHasPrefix( context, "connect-lan-only" ) )
 					// This response is sent by anonymous community servers - we cannot 
 					// direct-connect unless we are on the same LAN network
 				{

@@ -419,14 +419,8 @@ bool CBaseServer::CheckChallengeNr( const ns_address &adr, int nChallengeValue )
 
 bool CBaseServer::CanAcceptChallengesFrom( const ns_address &adrFrom ) const
 {
-	// check timeout
-	if ( m_flTimeReservationGraceStarted < 0 )
-		return true;
-	if ( ( net_time - m_flTimeReservationGraceStarted ) > sv_reservation_grace.GetFloat() )
-		return true;
-
-	// otherwise can only accept from a single address
-	return adrFrom.CompareAdr( m_adrReservationGraceStarted );
+	// Lobby reservation grace periods do not restrict direct IP connections.
+	return true;
 }
 
 
@@ -570,14 +564,6 @@ IClient *CBaseServer::ConnectClient ( const ns_address &adr, int protocol, int c
 
 	bool bIsLocalConnection = adr.IsLocalhost() || adr.IsLoopback();
 
-#ifndef NO_STEAM
-	if ( IsExclusiveToLobbyConnections() && !IsReserved() && !bIsLocalConnection )
-	{
-		RejectConnection( adr, "Server only accepting connections from game lobby %s %d.\n", sAdr.String(), challenge );
-		return NULL;
-	}
-#endif
-
 	// Listen server level background map is always a single 
 	//  player map, don't allow shenanigans or mayhem.
 	// Also, if the user started a "single player" campaign, don't let anyone else join
@@ -715,48 +701,6 @@ IClient *CBaseServer::ConnectClient ( const ns_address &adr, int protocol, int c
 #endif
 #endif
 
-	// Make sure client user info carries correct cookie
-	bool bValidatedUserInfo = false;
-	if ( GetReservationCookie() != 0u )
-	{
-		if ( splitScreenClients.Count() )
-		{
-			const CMsg_CVars& convars = splitScreenClients[0]->convars();
-			for ( int i = 0; i< convars.cvars_size(); ++i )
-			{
-				const char *cvname = NetMsgGetCVarUsingDictionary( convars.cvars(i) );
-				const char *value = convars.cvars(i).value().c_str();
-				
-				if ( stricmp( cvname, "cl_session" ) )
-					continue;
-
-				uint64 uid;
-				if ( sscanf( value, "$%llx", &uid ) != 1 )
-				{
-					Warning( "failed to parse session id %s\n", value );
-				}
-				else
-				{
-					if ( uid == GetReservationCookie() )
-						bValidatedUserInfo = true;
-					else
-						Warning( "mismatching cookie from %s, client %llx, server %llx!\n",
-							sAdr.String(), uid, GetReservationCookie() );
-				}
-			}
-		}
-	}
-	else
-	{
-		bValidatedUserInfo = true;
-	}
-	// If we failed to validate user info - reject
-	if ( !bValidatedUserInfo )
-	{
-		RejectConnection( adr, "Invalid user info.\n" );
-		return NULL;
-	}
-
 	if ( Filter_IsUserBanned( client->GetNetworkID() ) )
 	{
 		RejectConnection( adr, "#Valve_Reject_Banned_From_Server" );
@@ -811,6 +755,17 @@ IClient *CBaseServer::ConnectClient ( const ns_address &adr, int protocol, int c
 		false,	// real client
 		clientPlatform,
 		(splitScreenClients.Count() > 0) ? &splitScreenClients[0]->convars() : NULL ); // userinfo if supplied
+	// Connect clears this flag; offline identities are ready without a Steam callback.
+	client->SetFullyAuthenticated();
+	g_pServerPluginHandler->NetworkIDValidated( client->GetClientName(), client->GetNetworkIDString() );
+	if ( !client->IsConnected() )
+		return NULL;
+	if ( g_iServerGameClientsVersion >= 4 )
+	{
+		serverGameClients->NetworkIDValidated( client->GetClientName(), client->GetNetworkIDString(), client->m_SteamID );
+		if ( !client->IsConnected() )
+			return NULL;
+	}
 
 	client->m_bLowViolence = isClientLowViolence;
 
@@ -966,12 +921,7 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 
 
 		case A2S_GETCHALLENGE :  
-#if !defined(NO_STEAM)
-			// Drop packet if we don't yet have our Steam ID
-			// because we're still logging on
-			if ( !Steam3Server().BHasLogonResult() )
-				break;
-#endif
+			// Direct connections do not wait for the Steam backend.
 			ReplyChallenge( packet->from, msg );
 			break;
 		
@@ -1049,7 +999,7 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 
 								bool isClientLowViolence = msg.ReadOneBit() != 0;
 
-								uint64 nReservationCookie = msg.ReadLongLong();
+								msg.ReadLongLong(); // Consume the legacy reservation cookie without gating admission.
 
 								CrossPlayPlatform_t clientPlatform = (CrossPlayPlatform_t)msg.ReadByte();
 								if( (clientPlatform == CROSSPLAYPLATFORM_UNKNOWN) || (clientPlatform > CROSSPLAYPLATFORM_LAST) )
@@ -1059,40 +1009,6 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 									break;
 								}
 
-								bool bIsLocalConnection = packet->from.IsLocalhost() || packet->from.IsLoopback();
-
-								// On a listen server, local player always gets on regardless of cookie
-								if ( IsDedicated() || !bIsLocalConnection )
-								{
-									if ( IsExclusiveToLobbyConnections() && 
-										m_nReservationCookie != nReservationCookie )
-									{
-										DevMsg( "Rejecting connection request from %s, client's reservation cookie %llx does not match servers's cookie %llx.\n",
-											ns_address_render( packet->from ).String(), nReservationCookie, m_nReservationCookie );
-										RejectConnection( packet->from, "#Valve_Reject_Connect_From_Lobby" );
-										break;
-									}
-
-									// if this server is currently reserved, only allow connection if the client provides the cookie the server was reserved with
-									if ( IsReserved() && m_nReservationCookie != nReservationCookie )
-									{
-										DevMsg( "Rejecting connection request from %s (reservation cookie 0x%llx), server is reserved with reservation cookie 0x%llx "
-											"for %.1f more seconds\n", ns_address_render( packet->from ).String(), nReservationCookie, m_nReservationCookie, 
-											( m_flReservationExpiryTime - net_time ) );
-										RejectConnection( packet->from, "#Valve_Reject_Reserved_For_Lobby" );
-										break;
-									}
-
-									// Check if we are running with a special flag and not advertise to Steam
-									if ( !V_strcmp( g_pLaunchOptions->GetFirstSubKey()->GetNextKey()->GetNextKey()->GetString(), "server_is_unavailable" ) )
-									{
-										DevMsg( "Rejecting connection request from %s (reservation cookie 0x%llx), server is reserved with reservation cookie 0x%llx "
-											"for %.1f more seconds, running with tag server_is_unavailable\n", ns_address_render( packet->from ).String(), nReservationCookie, m_nReservationCookie, 
-											( m_flReservationExpiryTime - net_time ) );
-										RejectConnection( packet->from, "#Valve_Reject_Workshop_Loading" );
-										break;
-									}
-								}
 
 								//
 								// Get client certificate
@@ -1189,22 +1105,19 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 									}
 								}
 
-								if ( ( this == &sv ) && bNetEncryptPrivateKey && !pbClientPlainKey )
-								{
-									DevMsg( "Rejecting connection request from %s, no certificate.\n", ns_address_render( packet->from ).String() );
-									RejectConnection( packet->from, "Invalid certificate\n" );
-									break;
-								}
-
 								if ( authProtocol == PROTOCOL_STEAM )
 								{
 									int keyLen = msg.ReadShort();
-									if ( keyLen < 0 || keyLen > sizeof(cdkey) )
+									if ( keyLen < sizeof( uint64 ) || keyLen >= sizeof(cdkey) )
 									{
 										RejectConnection( packet->from, "Invalid Steam key length\n" );
 										break;
 									}
-									msg.ReadBytes( cdkey, keyLen );
+									if ( !msg.ReadBytes( cdkey, keyLen ) || msg.IsOverflowed() )
+									{
+										RejectConnection( packet->from, "Invalid client identity payload\n" );
+										break;
+									}
 
 									ConnectClient( packet->from, protocol, 
 										challengeNr, authProtocol, name, password, cdkey, keyLen, splitScreenPlayers, isClientLowViolence, clientPlatform,
@@ -1670,258 +1583,42 @@ challenge, they must give a valid IP address.
 void CBaseServer::ReplyChallenge( const ns_address &adr, bf_read &inmsg )
 {
 	if ( !CanAcceptChallengesFrom( adr ) )
-		// Silently swallow the challenge request
 		return;
 
-	// Check if we are running with a special flag and not advertise to Steam
-	bool bHasSpecialFlag = g_pLaunchOptions && g_pLaunchOptions->GetFirstSubKey() && g_pLaunchOptions->GetFirstSubKey()->GetNextKey() && g_pLaunchOptions->GetFirstSubKey()->GetNextKey()->GetNextKey();
-	if ( bHasSpecialFlag && !V_strcmp( g_pLaunchOptions->GetFirstSubKey()->GetNextKey()->GetNextKey()->GetString(), "server_is_unavailable" ) )
-	{
-		DevMsg( "Server running with server_is_unavailable, ignoring challenge from %s\n", ns_address_render( adr ).String() );
-		return;
-	}
-
-	char	ALIGN4 buffer[512] ALIGN4_POST;
-	bf_write msg(buffer,sizeof(buffer));
-
-	char context[ 256 ] = { 0 };
+	char ALIGN4 buffer[512] ALIGN4_POST;
+	bf_write msg( buffer, sizeof( buffer ) );
+	char context[256] = { 0 };
 	inmsg.ReadString( context, sizeof( context ) );
+	if ( inmsg.IsOverflowed() )
+		return;
 
-	// get a free challenge number
 	int challengeNr = GetChallengeNr( adr );
-	int	authprotocol = GetChallengeType( adr );
-
+	int authprotocol = GetChallengeType( adr );
 	msg.WriteLong( CONNECTIONLESS_HEADER );
-	
 	msg.WriteByte( S2C_CHALLENGE );
 	msg.WriteLong( challengeNr );
 	msg.WriteLong( authprotocol );
 
-	bool bWroteInfo = false;
-	uint64 ullSteamIDGS = 0ull;
-
-#if !defined( NO_STEAM )
-	ullSteamIDGS = Steam3Server().GetGSSteamID().ConvertToUint64();
-	if ( authprotocol == PROTOCOL_STEAM )
-	{
-		msg.WriteShort( 0 ); //  steam2 encryption key not there anymore
-		msg.WriteLongLong( ullSteamIDGS );
-		msg.WriteByte( Steam3Server().BSecure() );
-		bWroteInfo = true;
-	}
-#endif
-
-	if ( !bWroteInfo )
-	{
-		msg.WriteShort( 1 );
-		msg.WriteLongLong( ullSteamIDGS );
-		msg.WriteByte( 0 );
-	}
-
-	bool bReloadServerMap = false;
+	// Keep the existing Steam wire layout; the identity is handled locally.
+	msg.WriteShort( authprotocol == PROTOCOL_STEAM ? 0 : 1 );
+	msg.WriteLongLong( Steam3Server().GetGSSteamID().ConvertToUint64() );
+	msg.WriteByte( 0 ); // Offline servers do not advertise VAC security.
+	msg.WriteString( context );
 
 	if ( StringHasPrefix( context, "connect" ) )
 	{
 		bool bIsLocalConnection = adr.IsLoopback() || adr.IsLocalhost();
-		// A local player never has to enter a PW
-		bool bWillRequirePassword = ( GetPassword() != NULL ) && 
-			!bIsLocalConnection;
-
-		// Validate the challenge if the challenge was passed as part of connect
-		// packet:
-		unsigned long nChallenge = 0;
-		char const *pszValidate = context + Q_strlen( "connect" );
-		if ( pszValidate[0] == '0' && pszValidate[1] == 'x' )
-		{
-			char chValidateChallenge[ 9 ] = {0};
-			Q_strncpy( chValidateChallenge, pszValidate + 2, sizeof( chValidateChallenge ) );
-			nChallenge = strtoul( chValidateChallenge, NULL, 16 );
-		}
-
-		bool bAllowDC = !serverGameDLL->IsValveDS();	// Official DS direct connect disabled
-		if ( bAllowDC )
-			bAllowDC = serverGameDLL->ShouldAllowDirectConnect();	// let the ongoing game overrule direct connect
-
-		if ( bAllowDC )
-		{
-			//
-			// Game server must be logged on with a persistent GSLT unless LAN case
-			//
-			static const bool s_bAllowLanWhitelist = !CommandLine()->FindParm( "-ignorelanwhitelist" );
-			bool bWhitelistedClient = bIsLocalConnection															// localhost/loopback
-				|| ( s_bAllowLanWhitelist && (
-					adr.IsReservedAdr()																				// LAN RFC 1918
-				|| ( ( adr.GetAddressType() == NSAT_NETADR ) && ( adr.GetIP() == Steam3Server().GetPublicIP() ) )	// same public IP (pinhole NAT or same host in DMZ)
-				) );	
-			bool bPersistentGameServerAccount = !sv_lan.GetBool() && !Steam3Server().BLanOnly()
-				&& Steam3Server().GetGSSteamID().IsValid() && Steam3Server().GetGSSteamID().BPersistentGameServerAccount();
-			if ( IsDedicated() && !bWhitelistedClient && !bPersistentGameServerAccount )
-				bAllowDC = false;	// just fail direct connect
-		}
-
-		if ( IsExclusiveToLobbyConnections() && !GetReservationCookie() )
-		{
-			// Server is in the state when it requires lobby connection, but
-			// is unreserved.
-
-			// For untrusted clients: we need to tell them to retry with
-			// a valid challenge
-			if ( nChallenge != ( unsigned long ) challengeNr )
-			{
-				msg.WriteString( "connect-retry" );
-			}
-			// For trusted clients: give them a grace period to establish
-			// the required lobby and submit a reservation request
-			else
-			{
-				if ( !bAllowDC )
-				{
-					if ( serverGameDLL->IsValveDS() )
-					{
-						// Do not allow direct-connect to Valve dedicated servers
-						msg.WriteString( "connect-matchmaking-only" );
-						DevMsg( "Cannot direct-connect to Valve CS:GO Server\n" );
-					}
-					else
-					{
-						// Do not allow direct-connect to this community server
-						msg.WriteString( "connect-lan-only" );
-						DevMsg( "Cannot direct-connect to community CS:GO Server, visit http://steamcommunity.com/dev/managegameservers\n" );
-
-						static bool s_bPrintedInfo = false;
-						if ( sv.IsDedicated() && !s_bPrintedInfo )
-						{
-							s_bPrintedInfo = true;
-
-							Warning( "****************************************************\n" );
-							Warning( "*  Client connections are restricted to LAN only.  *\n" );
-							Warning( "*  Double-check your sv_setsteamaccount setting.   *\n" );
-							Warning( "*  To create a game server account go to           *\n" );
-							Warning( "*  http://steamcommunity.com/dev/managegameservers *\n" );
-							Warning( "****************************************************\n" );
-						}
-					}
-				}
-				else
-				{
-					#if ENGINE_CONNECT_VIA_MMS
-					msg.WriteString( "connect-granted" );
-				
-					m_flTimeReservationGraceStarted = net_time;
-					m_adrReservationGraceStarted = adr;
-
-					DevMsg( "Server requires lobby reservation and is unreserved: granting reservation grace period to %s\n", ns_address_render( adr ).String() );
-					#else
-					if ( m_pnReservationCookieSession && *m_pnReservationCookieSession )
-					{
-						// Reserve in place
-						m_flReservationExpiryTime = net_time + sv_mmqueue_reservation_timeout.GetFloat();
-						SetReservationCookie( *m_pnReservationCookieSession, "[R] Connect from %s", ns_address_render( adr ).String() );
-						bReloadServerMap = true;
-						
-						// Reply with whatever context was requested
-						msg.WriteString( context );
-					}
-					else
-					{
-						DevMsg( "Server is not connected to matchmaking backend, ignoring challenge from %s\n", ns_address_render( adr ).String() );
-						return;
-					}
-					#endif
-				}
-			}
-		}
-		else
-		{
-			// Otherwise just reply with whatever context was requested
-			msg.WriteString( context );
-		}
-
-		char const *pszLobbyType = "";
-		if ( IsExclusiveToLobbyConnections() )
-		{
-			pszLobbyType = "public";
-			if ( sv_steamgroup_exclusive.GetBool() || GetPassword() )
-			{
-				pszLobbyType = "friends";
-			}
-		}
-
+		bool bWillRequirePassword = ( GetPassword() != NULL ) && !bIsLocalConnection;
 		msg.WriteLong( GetHostVersion() );
-		msg.WriteString( pszLobbyType );
-
+		msg.WriteString( "" ); // No matchmaking lobby is required.
 		msg.WriteByte( bWillRequirePassword ? 1 : 0 );
-
-		#if ENGINE_CONNECT_VIA_MMS
-		if ( !bAllowDC )
-		{
-			msg.WriteLongLong( (uint64)-1 );
-			msg.WriteByte( 0 );
-		}
-		else
-		{
-			if ( !IsHLTV() )
-			{
-				msg.WriteLongLong( sv.GetReservationCookie() );
-			}
-			else
-			{
-				msg.WriteLongLong( 0 );
-			}
-			static ConVar *dcFriendsReqd = cvar->FindVar( "sv_dc_friends_reqd" );
-			
-			if ( !IsHLTV() && dcFriendsReqd )
-			{
-				msg.WriteByte( dcFriendsReqd->GetInt() );
-			}
-			else
-			{
-				msg.WriteByte( 0 );
-			}			
-		}
-		#else
 		msg.WriteLongLong( ( uint64 ) -1 );
-		msg.WriteByte( 0 );
-		#endif
-
-		msg.WriteByte( serverGameDLL->IsValveDS() ? 1 : 0 );
-		
-		//
-		// Server will send the certificate and its signature down to the client
-		//
-		const byte *pbNetEncryptPublic = NULL;
-		int cbNetEncryptPublic = 0;
-		const byte *pbNetEncryptSignature = NULL;
-		int cbNetEncryptSignature = 0;
-		bool bServerRequiresEncryptedChannels = ( ( this == &sv ) &&
-			( adr.GetAddressType() != NSAT_PROXIED_CLIENT ) && // SteamNetworkingSockets do encryption, no need to do it again at this layer
-			NET_CryptGetNetworkCertificate( k_ENetworkCertificate_PublicKey, &pbNetEncryptPublic, &cbNetEncryptPublic ) &&
-			NET_CryptGetNetworkCertificate( k_ENetworkCertificate_Signature, &pbNetEncryptSignature, &cbNetEncryptSignature ) );
-		msg.WriteByte( bServerRequiresEncryptedChannels ? 1 : 0 );
-		if ( bServerRequiresEncryptedChannels )
-		{
-			msg.WriteLong( cbNetEncryptPublic );
-			msg.WriteBytes( pbNetEncryptPublic, cbNetEncryptPublic );
-			msg.WriteLong( cbNetEncryptSignature );
-			msg.WriteBytes( pbNetEncryptSignature, cbNetEncryptSignature );
-		}
-	}
-	else
-	{
-		msg.WriteString( context );
+		msg.WriteByte( 0 ); // No Steam friends requirement.
+		msg.WriteByte( 0 ); // Not an official matchmaking server.
+		msg.WriteByte( 0 ); // No Steam network certificate is required.
 	}
 
 	NET_SendPacketToNsAddress( m_Socket, adr, msg.GetData(), msg.GetNumBytesWritten() );
-
-	//
-	// Force the map to be reloaded upon first connection
-	//
-	if ( bReloadServerMap && IsDedicated() )
-	{
-		Cbuf_AddText( CBUF_SERVER, CFmtStr( "nextlevel %s\n", GetMapName() ) ); // gamerules will clean it up when they construct for the next map
-		Cbuf_AddText( CBUF_SERVER, CFmtStr( "map %s reserved\n", GetMapName() ) );
-		Cbuf_Execute();
-	}
 }
 
 
@@ -2844,7 +2541,7 @@ bool CBaseServer::CheckChallengeType( CBaseClient * client, int nNewUserID, cons
 		client->SetSteamID( CSteamID() ); // set an invalid SteamID
 
 		// Convert raw certificate back into data
-		if ( cbCookie <= 0 || cbCookie >= STEAM_KEYSIZE )
+		if ( cbCookie < sizeof( uint64 ) || cbCookie >= STEAM_KEYSIZE )
 		{
 			RejectConnection( adr, "STEAM certificate length error! %i/%i\n", cbCookie, STEAM_KEYSIZE );
 			return false;
@@ -2855,8 +2552,7 @@ bool CBaseServer::CheckChallengeType( CBaseClient * client, int nNewUserID, cons
 			checkAdr.AsType<netadr_t>().SetIP( net_local_adr.GetIPHostByteOrder() );
 		}
 
-		if ( !Steam3Server().NotifyClientConnect( client, nNewUserID, checkAdr, pchLogonCookie, cbCookie ) 
-			&& !Steam3Server().BLanOnly() ) // the userID isn't alloc'd yet so we need to fill it in manually
+		if ( !Steam3Server().NotifyClientConnect( client, nNewUserID, checkAdr, pchLogonCookie, cbCookie ) )
 		{
 			RejectConnection( adr, "STEAM validation rejected\n" );
 			return false;
@@ -2876,34 +2572,10 @@ bool CBaseServer::CheckChallengeType( CBaseClient * client, int nNewUserID, cons
 
 bool CBaseServer::CheckIPRestrictions( const ns_address &adr, int nAuthProtocol )
 {
-	// Determine if client is outside appropriate address range
-	if ( adr.IsLoopback() )
-		return true;
-
-	// X360TBD: network
-	if ( IsX360() )
-		return true;
-
-	// allow other users if they're on the same ip range
-	if ( Steam3Server().BLanOnly() )
-	{
-		if ( !adr.IsType<netadr_t>() )
-			return false;
-
-		// allow connection, if client is in the same subnet 
-		if ( adr.AsType<netadr_t>().CompareClassBAdr( net_local_adr ) )
-			return true;
-
-		// allow connection, if client has a private IP
-		if ( adr.AsType<netadr_t>().IsReservedAdr() )
-			return true;
-		
-		// reject connection
-		return false;
-	}
-
+	// Offline servers admit IP connections without a Steam LAN whitelist.
 	return true;
 }
+
 
 void CBaseServer::SetMasterServerRulesDirty()
 {
@@ -4535,23 +4207,10 @@ bool CBaseServer::IsPlayingSoloAgainstBots() const
 
 bool CBaseServer::IsExclusiveToLobbyConnections() const
 {
-#ifndef NO_STEAM
-	if ( !IsDedicated() )
-		return false;
-
-#if !defined( CSTRIKE15 )
-	// We are switching CStrike to always have lobbies associated with servers for community matchmaking
-	if ( !sv_allow_lobby_connect_only.GetBool() )
-		return false;
-#endif
-
-	if ( sv_lan.GetBool() )
-		return false;
-	return true;
-#else
+	// Direct IP connections do not require a GC or Steam lobby reservation.
 	return false;
-#endif
 }
+
 
 // CON_COMMAND( sv_unreserve, "Clears any lobby reservation for this server\n" )
 // {

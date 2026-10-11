@@ -2743,7 +2743,7 @@ int NET_SendNetChanPacket( INetChannel *iNetChan, const void *pvData, int length
 		}
 	}
 
-	if ( !NET_IsMultiplayer() || to.IsLoopback() || ( to.IsLocalhost() && !net_usesocketsforloopback.GetBool() ) )
+	if ( !NET_IsMultiplayer() || to.IsLoopback() )
 	{
 		Assert( !pVoicePayload );
 
@@ -2939,7 +2939,7 @@ int NET_SendPacketToNsAddress( int sock, const ns_address &to, const void *pvDat
 		}
 	}
 
-	if ( !NET_IsMultiplayer() || to.IsLoopback() || ( to.IsLocalhost() && !net_usesocketsforloopback.GetBool() ) )
+	if ( !NET_IsMultiplayer() || to.IsLoopback() )
 	{
 		NET_SendLoopPacket(sock, length, data );
 		return length;
@@ -4876,7 +4876,8 @@ bool NET_CryptVerifyServerCertificateAndAllocateSessionKey( bool bOfficial, cons
 	//
 	// Verify certificate
 	//
-	bool bCertificateValidated = false;
+	// Direct IP games trust the supplied public key without a GC signature.
+	bool bCertificateValidated = from.IsType<netadr_t>();
 	for ( int numAddrBits = 32; ( numAddrBits >= 16 ) && !bCertificateValidated; -- numAddrBits )
 	{
 		CUtlBuffer bufSignature;

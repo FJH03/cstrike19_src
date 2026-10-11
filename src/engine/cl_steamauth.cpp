@@ -233,35 +233,8 @@ void CSteam3Client::RunFrame()
 //-----------------------------------------------------------------------------
 void CSteam3Client::OnClientGameServerDeny( ClientGameServerDeny_t *pClientGameServerDeny )
 {
-	if ( pClientGameServerDeny->m_uAppID == GetSteamAppID() )
-	{
-		const char *pszReason = "Unknown";
-		switch ( pClientGameServerDeny->m_uReason )
-		{
-			case ( k_EDenyInvalidVersion ) : pszReason = "Invalid version"; break;
-			case ( k_EDenyGeneric ) : pszReason = "Kicked"; break;
-			case ( k_EDenyNotLoggedOn ) : pszReason = "Not logged on"; break;
-			case ( k_EDenyNoLicense ) : pszReason = "No license"; break;
-			case ( k_EDenyCheater ) : pszReason = "VAC banned "; break;
-			case ( k_EDenyLoggedInElseWhere ) : pszReason = "Dropped from server"; break;
-			case ( k_EDenyUnknownText ) : pszReason = "Unknown"; break;
-			case ( k_EDenyIncompatibleAnticheat ) : pszReason = "Incompatible Anti Cheat"; break;
-			case ( k_EDenyMemoryCorruption ) : pszReason = "Memory corruption"; break;
-			case ( k_EDenyIncompatibleSoftware ) : pszReason = "Incompatible software"; break;
-			case ( k_EDenySteamConnectionLost ) : pszReason = "Steam connection lost"; break;
-			case ( k_EDenySteamConnectionError ) : pszReason = "Steam connection error"; break;
-			case ( k_EDenySteamResponseTimedOut ) : pszReason = "Response timed out"; break;
-			
-			// k_EDenySteamValidationStalled is just an informative event, we will receive
-			// a real validation result later, shouldn't kick client for validation stall!
-			case ( k_EDenySteamValidationStalled ) : DevMsg( "Validation stalled\n" ); return;
-		}
-
-		Warning( "Disconnect: %s\n", pszReason );
-
-		Host_Disconnect( true );
-	}
-	
+	// Offline connections are managed by the game server, not Steam callbacks.
+	(void)pClientGameServerDeny;
 }
 
 

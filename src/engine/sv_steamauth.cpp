@@ -109,24 +109,8 @@ CSteam3Server::CSteam3Server()
 //-----------------------------------------------------------------------------
 EServerMode CSteam3Server::GetCurrentServerMode()
 {
-	if ( sv_lan.GetBool() )
-	{
-		return eServerModeNoAuthentication;
-	}
-#ifdef _PS3
-	else if ( MAX( XBX_GetNumGameUsers(), 1 ) >= sv.GetMaxClients() ) // PS3 local game
-	{
-		return eServerModeNoAuthentication;
-	}
-#endif
-	else if ( !Host_IsSecureServerAllowed() || CommandLine()->FindParm( "-insecure" ) )
-	{
-		return eServerModeAuthentication;
-	}
-	else 
-	{
-		return eServerModeAuthenticationAndSecure;
-	}
+	// Steam interfaces remain available, but multiplayer does not use backend authentication.
+	return eServerModeNoAuthentication;
 }
 
 
@@ -244,7 +228,7 @@ void CSteam3Server::Activate()
 	switch ( m_eServerMode )
 	{
 		case eServerModeNoAuthentication:
-			Msg( "Initializing Steam libraries for LAN server\n" );
+			Msg( "Initializing Steam interfaces for offline server\n" );
 			break;
 		case eServerModeAuthentication:
 			Msg( "Initializing Steam libraries for INSECURE Internet server.  Authentication and VAC not requested.\n" );
@@ -276,12 +260,10 @@ steam_no_good:
 #if !defined( NO_STEAM )
 		Warning( "************************************************\n" );
 		Warning( "*  Unable to load Steam support library.       *\n" );
-		Warning( "*  This server will operate in LAN mode only.  *\n" );
+		Warning( "*  Direct IP connections remain enabled.      *\n" );
 		Warning( "************************************************\n" );
 #endif
 		m_eServerMode = eServerModeNoAuthentication;
-		if ( !IsPS3() )
-			sv_lan.SetValue( true );
 		return;
 	}
 
@@ -307,40 +289,8 @@ steam_no_good:
 	SteamGameServer()->SetDedicatedServer( sv.IsDedicated() );
 	SteamGameServer()->SetModDir( gamedir );
 
-	// Use anonymous logon, or persistent?
-	if ( m_sAccountToken.IsEmpty() )
-	{
-		if ( serverGameDLL && serverGameDLL->IsValveDS() )
-		{
-			Msg( "Logging in as official server anonymously.\n" );
-		}
-		else if ( NET_IsDedicated() || sv.IsDedicated() )
-		{
-			Warning( "****************************************************\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "*  No Steam account token was specified.           *\n" );
-			Warning( "*  Logging into anonymous game server account.     *\n" );
-			Warning( "*  Connections will be restricted to LAN only.     *\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "*  To create a game server account go to           *\n" );
-			Warning( "*  http://steamcommunity.com/dev/managegameservers *\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "****************************************************\n" );
-		}
-		else
-		{
-			Msg( "Logging into anonymous listen server account.\n" );
-		}
-
-		SteamGameServer()->LogOnAnonymous();
-	}
-	else
-	{
-		Msg( "Logging into Steam gameserver account with logon token '%.8sxxxxxxxxxxxxxxxxxxxxxxxx'\n", m_sAccountToken.String() );
-
-		// TODO: Change this to use just the token when the SDK is updated
-		SteamGameServer()->LogOn( m_sAccountToken );
-	}
+	// Interface initialization is local; no anonymous login or GSLT is needed.
+	m_bLogOnResult = true;
 
 #endif
 
@@ -415,33 +365,7 @@ bool CSteam3Server::CompareUserID( const USERID_t & id1, const USERID_t & id2 )
 //-----------------------------------------------------------------------------
 bool CSteam3Server::CheckForDuplicateSteamID( const CBaseClient *client )
 {
-	// in LAN mode we allow reuse of SteamIDs
-	if ( BLanOnly() ) 
-		return false;
-
-	// Compare connecting client's ID to other IDs on the server
-	for ( int i=0 ; i< sv.GetClientCount() ; i++ )
-	{
-		const IClient *cl = sv.GetClient( i );
-
-		// Not connected, no SteamID yet
-		if ( !cl->IsConnected() || cl->IsFakeClient() )
-			continue;
-
-		if ( cl->GetNetworkID().idtype != IDTYPE_STEAM )
-			continue;
-
-		// don't compare this client against himself in the list
-		if ( client == cl )
-			continue;
-
-		if ( !CompareUserID( client->GetNetworkID(), cl->GetNetworkID() ) )
-			continue;
-
-		// SteamID is reused
-		return true;
-	}
-
+	// Offline clients can share the local Steam identity.
 	return false;
 }
 
@@ -492,102 +416,8 @@ void CSteam3Server::OnGSPolicyResponse( GSPolicyResponse_t *pPolicyResponse )
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnLogonSuccess( SteamServersConnected_t *pLogonSuccess )
 {
-	if ( !BIsActive() )
-		return;
-
-	if ( !m_bLogOnResult )
-	{
-		m_bLogOnResult = true;
-	}
-
-#ifndef DEDICATED
-	// Notify the client that they should retry their connection. This avoids a ~six second timeout
-	// when connecting to a local server.
-	GetBaseLocalClient().ResetConnectionRetries();
-#endif
-	if ( !BLanOnly() )
-	{
-		Msg( "Connection to Steam servers successful.\n" );
-		if ( SteamGameServer() && ( cl_hideserverip.GetInt()<=0 ) )
-		{			
-			uint32 ip = SteamGameServer()->GetPublicIP();
-			Msg( "   Public IP is %d.%d.%d.%d.\n", (ip >> 24) & 255, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255 );
-
-			static bool s_bAddressCertificateVerified = !!CommandLine()->FindParm( "-ignore_certificate_address" );
-			if ( !s_bAddressCertificateVerified )
-			{
-				s_bAddressCertificateVerified = true;
-
-				const byte *pbNetEncryptPublic = NULL;
-				int cbNetEncryptPublic = 0;
-				const byte *pbNetEncryptSignature = NULL;
-				int cbNetEncryptSignature = 0;
-				bool bServerRequiresEncryptedChannels =
-					NET_CryptGetNetworkCertificate( k_ENetworkCertificate_PublicKey, &pbNetEncryptPublic, &cbNetEncryptPublic ) &&
-					NET_CryptGetNetworkCertificate( k_ENetworkCertificate_Signature, &pbNetEncryptSignature, &cbNetEncryptSignature );
-
-				byte *pbAllocatedSampleKey = NULL;
-				int cbAllocatedSampleKeyCryptoBlock = 0;
-				if ( bServerRequiresEncryptedChannels &&
-					!NET_CryptVerifyServerCertificateAndAllocateSessionKey( true, ns_address( netadr_t( ip, 0 ) ),
-						pbNetEncryptPublic, cbNetEncryptPublic,
-						pbNetEncryptSignature, cbNetEncryptSignature,
-						&pbAllocatedSampleKey, &cbAllocatedSampleKeyCryptoBlock ) )
-				{
-					Warning( "NET_CryptVerifyServerCertificateAndAllocateSessionKey failed to validate gameserver certificate using server public address %s!\n", netadr_t( ip, 0 ).ToString( true ) );
-					Plat_ExitProcess( 0 );
-				}
-				delete pbAllocatedSampleKey;
-			}
-		}
-	}
-
-	if ( SteamGameServer() )
-	{
-		m_SteamIDGS = SteamGameServer()->GetSteamID();
-		if ( m_SteamIDGS.BAnonGameServerAccount() )
-		{
-			Msg( "Assigned anonymous gameserver Steam ID %s.\n", m_SteamIDGS.Render() );
-		}
-		else if ( m_SteamIDGS.BPersistentGameServerAccount() )
-		{
-			Msg( "Assigned persistent gameserver Steam ID %s.\n", m_SteamIDGS.Render() );
-		}
-		else
-		{
-			Warning( "Assigned Steam ID %s, which is of an unexpected type!\n", m_SteamIDGS.Render() );
-			Assert( !"Unexpected steam ID type!" );
-		}
-		switch ( m_SteamIDGS.GetEUniverse() )
-		{
-			case k_EUniversePublic:
-				break;
-			case k_EUniverseBeta:
-				Msg( "Connected to Steam BETA universe.\n" );
-				break;
-			case k_EUniverseDev:
-				Msg( "Connected to Steam DEV universe.\n" );
-				break;
-			default:
-				Msg( "Connected to Steam universe %d\n", m_SteamIDGS.GetEUniverse() );
-				break;
-		}
-	}
-	else
-	{
-		m_SteamIDGS = k_steamIDNotInitYetGS;
-	}
-
-	// send updated server details
-	// OnLogonSuccess() gets called each time we logon, so if we get dropped this gets called
-	// again and we get need to retell the AM our details
-	SendUpdatedServerDetails();
-
-	if ( SteamGameServer() )
-	{
-		uint32 ip = SteamGameServer()->GetPublicIP();
-		sv.OnSteamServerLogonSuccess( ip );
-	}
+	// Backend login cannot change offline connection admission or terminate the server.
+	m_bLogOnResult = true;
 }
 
 
@@ -597,63 +427,6 @@ void CSteam3Server::OnLogonSuccess( SteamServersConnected_t *pLogonSuccess )
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnLogonFailure( SteamServerConnectFailure_t *pLogonFailure )
 {
-	if ( !BIsActive() )
-		return;
-
-	if ( !m_bLogOnResult )
-	{
-		char const *szFatalError = NULL;
-		switch ( pLogonFailure->m_eResult )
-		{
-		case k_EResultAccountNotFound:	// account not found
-			szFatalError = "*  Invalid Steam account token was specified.      *\n";
-			break;
-		case k_EResultGSLTDenied:		// a game server login token owned by this token's owner has been banned
-			szFatalError = "*  Steam account token specified was revoked.      *\n";
-			break;
-		case k_EResultGSOwnerDenied:	// game server owner is denied for other reason (account lock, community ban, vac ban, missing phone)
-			szFatalError = "*  Steam account token owner no longer eligible.   *\n";
-			break;
-		case k_EResultGSLTExpired:		// this game server login token was disused for a long time and was marked expired
-			szFatalError = "*  Steam account token has expired from inactivity.*\n";
-			break;
-		case k_EResultServiceUnavailable:
-			if ( !BLanOnly() )
-			{
-				Msg( "Connection to Steam servers successful (SU).\n" );
-			}
-			break;
-		default:
-			if ( !BLanOnly() )
-			{
-				Warning( "Could not establish connection to Steam servers.\n" );
-			}
-			break;
-		}
-
-		if ( szFatalError )
-		{
-			if ( NET_IsDedicated() || sv.IsDedicated() )
-			{
-				Warning( "****************************************************\n" );
-				Warning( "*                FATAL ERROR                       *\n" );
-				Warning( "%s", szFatalError );
-				Warning( "*  Double-check your sv_setsteamaccount setting.   *\n" );
-				Warning( "*                                                  *\n" );
-				Warning( "*  To create a game server account go to           *\n" );
-				Warning( "*  http://steamcommunity.com/dev/managegameservers *\n" );
-				Warning( "*                                                  *\n" );
-				Warning( "****************************************************\n" );
-				Plat_ExitProcess( 0 );
-				return;
-			}
-			if ( !BLanOnly() )
-			{
-				Msg( "Connection to Steam servers successful (%d).\n", pLogonFailure->m_eResult );
-			}
-		}
-	}
-
 	m_bLogOnResult = true;
 }
 
@@ -664,33 +437,7 @@ void CSteam3Server::OnLogonFailure( SteamServerConnectFailure_t *pLogonFailure )
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnLoggedOff( SteamServersDisconnected_t *pLoggedOff )
 {
-	if ( !BLanOnly() )
-	{
-		Warning( "Connection to Steam servers lost.  (Result = %d)\n", pLoggedOff->m_eResult );
-	}
-
-	if ( GetGSSteamID().BPersistentGameServerAccount() )
-	{
-		switch ( pLoggedOff->m_eResult )
-		{
-		case k_EResultLoggedInElsewhere:
-		case k_EResultLogonSessionReplaced:
-			Warning( "****************************************************\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "*  Steam account token was reused elsewhere.       *\n" );
-			Warning( "*  Make sure you are using a separate account      *\n" );
-			Warning( "*  token for each game server that you operate.    *\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "*  To create additional game server accounts go to *\n" );
-			Warning( "*  http://steamcommunity.com/dev/managegameservers *\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "*  This game server instance will now shut down!   *\n" );
-			Warning( "*                                                  *\n" );
-			Warning( "****************************************************\n" );
-			Cbuf_AddText( CBUF_SERVER, "quit;\n" );
-			return;
-		}
-	}
+	// Steam disconnects and GSLT reuse do not control this offline server.
 }
 
 
@@ -699,68 +446,7 @@ void CSteam3Server::OnLoggedOff( SteamServersDisconnected_t *pLoggedOff )
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnValidateAuthTicketResponse( ValidateAuthTicketResponse_t *pValidateAuthTicketResponse )
 {
-	//Msg("Steam backend:Got approval for %x\n", pGSClientApprove->m_SteamID.ConvertToUint64() );
-	// We got the approval message from the back end.
-	// Note that if we dont get it, we default to approved anyway
-	// dont need to send anything back
-
-	if ( !BIsActive() )
-		return;
-
-	CBaseClient *client = ClientFindFromSteamID( pValidateAuthTicketResponse->m_SteamID );
-	if ( !client )
-		return;
-
-#if !defined( NO_STEAM )
-#ifndef DEDICATED
-	if ( !NET_IsDedicated()
-		&& ( pValidateAuthTicketResponse->m_eAuthSessionResponse == k_EAuthSessionResponseNoLicenseOrExpired ) && pValidateAuthTicketResponse->m_SteamID.IsValid()
-		&& Steam3Client().IsInitialized() && Steam3Client().SteamUser()
-		&& ( Steam3Client().SteamUser()->GetSteamID() == pValidateAuthTicketResponse->m_SteamID ) )
-	{
-#if DEVELOPMENT_ONLY
-		DevMsg( "Debug spew: allowing local user to play without a license or expired license!\n" );
-#endif
-		return;
-	}
-#endif
-#endif
-
-	if ( pValidateAuthTicketResponse->m_eAuthSessionResponse != k_EAuthSessionResponseOK )
-	{
-		OnValidateAuthTicketResponseHelper( client, pValidateAuthTicketResponse->m_eAuthSessionResponse );
-		return;
-	}
-
-	if ( Filter_IsUserBanned( client->GetNetworkID() ) )
-	{
-		sv.RejectConnection( client->GetNetChannel()->GetRemoteAddress(), "#Valve_Reject_Banned_From_Server" );
-		client->Disconnect( va( "STEAM UserID %s is not allowed to join this server", client->GetNetworkIDString() ) );
-	}
-	else if ( CheckForDuplicateSteamID( client ) )
-	{
-		client->Disconnect( CFmtStr( "STEAM UserID %s is already in use on this server", client->GetNetworkIDString() ) );
-	}
-	else
-	{
-		char msg[ 512 ];
-		sprintf( msg, "\"%s<%i><%s><>\" STEAM USERID validated\n", client->GetClientName(), client->GetUserID(), client->GetNetworkIDString() );
-
-		DevMsg( "%s", msg );
-		g_Log.Printf( "%s", msg );
-
-		g_pServerPluginHandler->NetworkIDValidated( client->GetClientName(), client->GetNetworkIDString() );
-
-		// Tell IServerGameClients if its version is high enough.
-		if ( g_iServerGameClientsVersion >= 4 )
-		{
-			serverGameClients->NetworkIDValidated( client->GetClientName(), client->GetNetworkIDString(), pValidateAuthTicketResponse->m_SteamID );
-		}
-	}
-
-
-	client->SetFullyAuthenticated();
-
+	// Identities are accepted locally; late Steam ticket callbacks must not kick players.
 }
 
 
@@ -769,35 +455,7 @@ void CSteam3Server::OnValidateAuthTicketResponse( ValidateAuthTicketResponse_t *
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnInvalidSteamLogonErrorForClient( CBaseClient *cl )
 {
-	if ( BLanOnly() )
-		return;
-
-	bool bDisconnectRightNow = true;
-	if ( cl->IsFullyAuthenticated() )
-	{
-		if ( sv_steamauth_enforce.GetInt() == 0 )
-		{
-			bDisconnectRightNow = false;
-		}
-		else if ( sv_steamauth_enforce.GetInt() == 1 )
-		{
-			KeyValues *kvCommand = new KeyValues( "InvalidSteamLogon" );
-			KeyValues::AutoDeleteInline autodelete( kvCommand );
-			serverGameClients->ClientCommandKeyValues( EDICT_NUM( cl->m_nEntityIndex ), kvCommand );
-			if ( !kvCommand->GetBool( "disconnect" ) )
-				bDisconnectRightNow = false;
-		}
-	}
-
-	if ( bDisconnectRightNow )
-	{
-		cl->Disconnect( INVALID_STEAM_LOGON );
-	}
-	else
-	{
-		Warning( "STEAMAUTH: Client %s not immediately kicked because sv_steamauth_enforce=%d\n", cl->GetClientName(), sv_steamauth_enforce.GetInt() );
-		g_Log.Printf( "STEAMAUTH: Client %s not immediately kicked because sv_steamauth_enforce=%d\n", cl->GetClientName(), sv_steamauth_enforce.GetInt() );
-	}
+	// Offline players do not maintain a Steam authentication session.
 }
 
 //-----------------------------------------------------------------------------
@@ -807,58 +465,7 @@ void CSteam3Server::OnInvalidSteamLogonErrorForClient( CBaseClient *cl )
 //-----------------------------------------------------------------------------
 void CSteam3Server::OnValidateAuthTicketResponseHelper( CBaseClient *cl, EAuthSessionResponse eAuthSessionResponse )
 {
-	INetChannel *netchan = cl->GetNetChannel();
-
-	// If the client is timing out, the Steam failure is probably related (e.g. game crashed). Let's just print that the client timed out.
-	if ( netchan && netchan->IsTimingOut() )
-	{
-		cl->Disconnect( CFmtStr( "%s timed out", cl->GetClientName() ) );
-		return;
-	}
-
-	// Emit a more detailed diagnostic.
-	Warning( "STEAMAUTH: Client %s received failure code %d\n", cl->GetClientName(), (int)eAuthSessionResponse );
-	g_Log.Printf( "STEAMAUTH: Client %s received failure code %d\n", cl->GetClientName(), (int)eAuthSessionResponse );
-
-	switch ( eAuthSessionResponse )
-	{
-	case k_EAuthSessionResponseUserNotConnectedToSteam:
-		OnInvalidSteamLogonErrorForClient( cl );
-		break;
-	case k_EAuthSessionResponseLoggedInElseWhere:
-		if ( !BLanOnly() ) 
-			cl->Disconnect( INVALID_STEAM_LOGGED_IN_ELSEWHERE );
-		break;
-	case k_EAuthSessionResponseNoLicenseOrExpired:
-		cl->Disconnect( "This Steam account does not own this game. Please login to the correct Steam account" );
-		break;
-	case k_EAuthSessionResponseVACBanned:
-		if ( !BLanOnly() ) 
-			cl->Disconnect( INVALID_STEAM_VACBANSTATE );
-		break;
-	case k_EAuthSessionResponseAuthTicketCanceled:
-		OnInvalidSteamLogonErrorForClient( cl );
-		break;
-	case k_EAuthSessionResponseAuthTicketInvalidAlreadyUsed:
-	case k_EAuthSessionResponseAuthTicketInvalid:
-		OnInvalidSteamLogonErrorForClient( cl );
-		break;
-	case k_EAuthSessionResponseVACCheckTimedOut:
-		switch ( sv_steamauth_enforce.GetInt() )
-		{
-		case 0:
-		case 1:	// we may need to defer the kick till a bit later
-			OnInvalidSteamLogonErrorForClient( cl );
-			break;
-		default:
-			cl->Disconnect( "VAC authentication error" );
-			break;
-		}
-		break;
-	default:
-		cl->Disconnect( "Client dropped by server" );
-		break;
-	}
+	// Backend authentication failures have no authority over offline connections.
 }
 #endif
 
@@ -895,84 +502,15 @@ CBaseClient *CSteam3Server::ClientFindFromSteamID( CSteamID & steamIDFind )
 //-----------------------------------------------------------------------------
 // Purpose: tell Steam that a new user connected
 //-----------------------------------------------------------------------------
-bool CSteam3Server::NotifyClientConnect( CBaseClient *client, uint32 unUserID, const ns_address & adr, const void *pvCookie, uint32 ucbCookie )
+bool CSteam3Server::NotifyClientConnect( CBaseClient *client, uint32 unUserID, const ns_address &adr, const void *pvCookie, uint32 ucbCookie )
 {
-	if ( !BIsActive() ) 
-		return true;
-
-	if ( !client || client->IsFakeClient() )
+	if ( !client || client->IsFakeClient() || !pvCookie || ucbCookie < sizeof( uint64 ) )
 		return false;
 
-	// steamID is prepended to the ticket
-	CUtlBuffer buffer( pvCookie, ucbCookie, CUtlBuffer::READ_ONLY );
-	uint64 ulSteamID = LittleQWord( buffer.GetInt64() );
-
-	CSteamID steamID( ulSteamID );
-	// skip the steamID
-	pvCookie = (uint8 *)pvCookie + sizeof( uint64 );
-	ucbCookie -= sizeof( uint64 );
-	EBeginAuthSessionResult eResult = SteamGameServer()->BeginAuthSession( pvCookie, ucbCookie, steamID );
-	switch ( eResult )
-	{
-	case k_EBeginAuthSessionResultOK:
-		//Msg("S3: BeginAuthSession request for %x was good.\n", steamID.ConvertToUint64( ) );
-		break;
-	case k_EBeginAuthSessionResultInvalidTicket:
-		Msg("S3: Client connected with invalid ticket: UserID: %x\n", unUserID );
-		return false;
-	case k_EBeginAuthSessionResultDuplicateRequest:
-		Msg("S3: Duplicate client connection: UserID: %x SteamID %llx\n", unUserID, steamID.ConvertToUint64( ) );
-		return false;
-	case k_EBeginAuthSessionResultInvalidVersion:
-		Msg("S3: Client connected with invalid ticket ( old version ): UserID: %x\n", unUserID );
-		return false;
-	case k_EBeginAuthSessionResultGameMismatch:
-		// This error would be very useful to present to the client.
-		Msg("S3: Client connected with ticket for the wrong game: UserID: %x\n", unUserID );
-		return false;
-	case k_EBeginAuthSessionResultExpiredTicket:
-		Msg("S3: Client connected with expired ticket: UserID: %x\n", unUserID );
-		return false;
-	}
-
-	extern ConVar sv_mmqueue_reservation;
-	if ( steamID.IsValid() && sv_mmqueue_reservation.GetString()[0] == 'Q' && ( client->GetServer() == &sv ) )
-	{
-		// For queue reservation client ID must match
-		static char const * s_pchTournamentServer = CommandLine()->ParmValue( "-tournament", ( char const * ) NULL );
-		bool bQMMplayer = !!strstr( sv_mmqueue_reservation.GetString(), CFmtStr( "[%x]", steamID.GetAccountID() ) );
-		bool bQMMcaster = ( !bQMMplayer && s_pchTournamentServer && !!strstr( sv_mmqueue_reservation.GetString(), CFmtStr( "{%x}", steamID.GetAccountID() ) ) );
-		if ( !bQMMplayer && !bQMMcaster )
-		{
-			Msg( "Q: Client connected with forged reservation ticket: userid %x, steamid: %llx\n", unUserID, steamID.ConvertToUint64() );
-			return false;
-		}
-	}
-	if ( steamID.IsValid() && steamID.BIndividualAccount() )
-	{
-		uint32 uiAccountIdSupplied = Q_atoi( client->GetUserSetting( "accountid" ) );
-		if ( uiAccountIdSupplied && uiAccountIdSupplied != steamID.GetAccountID() )
-		{
-			Msg( "SteamID.AccountID: Client connected with forged accountid: userid %x, steamid: %llx, accountid: %u\n", unUserID, steamID.ConvertToUint64(), uiAccountIdSupplied );
-			return false;
-		}
-		if ( adr.GetAddressType() == NSAT_PROXIED_CLIENT )
-		{
-			if ( adr.m_steamID.GetSteamID().GetAccountID() != steamID.GetAccountID() )
-			{
-				Msg( "SteamID.AccountID: Client connected with forged accountid: userid %x, steamid: %llx, SDR: %llx\n", unUserID, steamID.ConvertToUint64(), adr.m_steamID.GetSteamID().ConvertToUint64() );
-				return false;
-			}
-		}
-	}
-
-	// first checks ok, we know now the SteamID
-	client->SetSteamID( steamID );
-	if ( steamID.IsValid() && steamID.BIndividualAccount() && ( adr.GetAddressType() == NSAT_PROXIED_CLIENT ) )
-		client->SetFullyAuthenticated(); // always flag SDR clients as fully authenticated
-
-	SendUpdatedServerDetails();
-
+	// Preserve the protocol-3 SteamID prefix, without requiring an auth ticket.
+	uint64 ulSteamID;
+	Q_memcpy( &ulSteamID, pvCookie, sizeof( ulSteamID ) );
+	client->SetSteamID( CSteamID( LittleQWord( ulSteamID ) ) );
 	return true;
 }
 
@@ -1028,10 +566,7 @@ void CSteam3Server::NotifyClientDisconnect( CBaseClient *client )
 		if ( id.idtype != IDTYPE_STEAM )
 			return;
 
-		// !FIXME! Use ticket auth here and call EndAuthSession
-
-		// Msg("S3: Sending client disconnect for %x\n", steamIDClient.ConvertToUint64( ) );
-		SteamGameServer()->EndAuthSession( client->m_SteamID );
+		// Offline players never start a Steam auth session, so there is nothing to cancel.
 	}
 }
 
@@ -1096,7 +631,9 @@ void CSteam3Server::SendUpdatedServerDetails()
 		return;
 
 	// Check if we are running with a special flag and not advertise to Steam
-	KeyValues* nextNextSubkey = g_pLaunchOptions->GetFirstSubKey()->GetNextKey()->GetNextKey();
+	KeyValues *nextNextSubkey = g_pLaunchOptions ? g_pLaunchOptions->GetFirstSubKey() : NULL;
+	if ( nextNextSubkey ) nextNextSubkey = nextNextSubkey->GetNextKey();
+	if ( nextNextSubkey ) nextNextSubkey = nextNextSubkey->GetNextKey();
 	if ( nextNextSubkey && !V_strcmp( nextNextSubkey->GetString(), "server_is_unavailable" ) )
 		return;
 
