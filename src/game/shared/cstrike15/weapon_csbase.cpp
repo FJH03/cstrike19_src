@@ -3987,12 +3987,50 @@ void CWeaponCSBase::Recoil( CSWeaponMode weaponMode )
 
 void CWeaponCSBase::UpdateCustomMaterial( void )
 {
-	/** Removed for partner depot **/
+	// Official build 730 client_panorama.dll (0x105DDBA0): attach the
+	// item view's generated materials before selecting first-person resolution.
+	CEconItemView *pItem = GetEconItemView();
+	if ( !pItem || !pItem->IsValid() || GetCustomMaterialCount() > 0 )
+		return;
+
+	pItem->UpdateGeneratedMaterial();
+	pItem->DuplicateCustomMaterialsToOther( this );
+	CheckCustomMaterial();
 }
 
 void CWeaponCSBase::CheckCustomMaterial( void )
 {
-	/** Removed for partner depot **/
+	// Official client 0x105DDC20 upgrades carried/spectated weapons and waits
+	// for the composite textures before swapping, retaining the old material.
+	CEconItemView *pItem = GetEconItemView();
+	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() || GetCustomMaterialCount() == 0 )
+		return;
+
+	CCSPlayer *pOwner = GetPlayerOwner();
+	const bool bFirstPerson = ( pOwner && pOwner->IsLocalPlayer() ) || IsFirstPersonSpectated();
+	const CUtlVector<WeaponPaintableMaterial_t> *pPaintData = pItem->GetStaticData()->GetPaintData();
+	bool bRegenerate = false;
+	int nTextureSize = 512;
+	for ( int i = 0; i < pPaintData->Count(); ++i )
+	{
+		const int nSize = bFirstPerson ? (*pPaintData)[i].m_nViewModelSize : (*pPaintData)[i].m_nWorldModelSize;
+		nTextureSize = MAX( nTextureSize, nSize );
+		ICustomMaterial *pMaterial = GetCustomMaterial( i );
+		if ( pMaterial && pMaterial->CheckRegenerate( nSize ) )
+			bRegenerate = true;
+	}
+	if ( !bRegenerate )
+		return;
+
+	pItem->ClearCustomMaterials();
+	pItem->UpdateGeneratedMaterial( false, MDLHANDLE_INVALID,
+		static_cast<CompositeTextureSize_t>( Q_log2( nTextureSize ) ) );
+	for ( int i = 0; i < pItem->GetCustomMaterialCount(); ++i )
+	{
+		g_CSCustomMaterialSwapManager.ClearPendingSwaps( this, i );
+		if ( ICustomMaterial *pMaterial = pItem->GetCustomMaterial( i ) )
+			g_CSCustomMaterialSwapManager.RequestMaterialSwap( this, i, pMaterial );
+	}
 }
 
 #endif // CLIENT_DLL

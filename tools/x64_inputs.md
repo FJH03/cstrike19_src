@@ -53,10 +53,10 @@ vgui_surfacelib / videocfg / vpklib / vstdlib / vtf`
 > C 类最脆弱：换机器/重拉仓库先确认备份（恢复源见 `AGENTS.md` §4）。
 > 与 2026-09-01 基线 `CSGO-2019-Libs.zip`（3151 条目）对比：`src\lib` 新增 73 个 = 49 个 `public\x64` 构建产物 + 24 个输入件（上表 B 类）；C 类外部预编译全在基线包内。
 
-> 补丁包 `extra-pak\CSGO-2019-Libs-x64-add.zip`（63 条目 = 24 树内文件 + 38 预编译 + `x64-add-manifest.txt`，**已进 git**）：含 v8 重编 DLL/导入库、FFmpeg 8.1 运行库（video/vaudio 的运行依赖）、`libeay32.lib` AES stub、gcsdk_shims、pcre/jpeglib/bzip2、pango/fontconfig 导入库、Goldy `offline_steam_x64.dll`（闭源，删了游戏起不来）、MSYS2 pango/cairo 栈（`lib*.dll` + `cairo.dll` + `zlib1.dll`）。
-> **zip 只放"不方便自己编"的东西**：`game/bin/x64/` 41 个 = 33 个第三方预编译 + 5 个 FFmpeg 运行库 + v8 三件套；
+> 补丁包 `extra-pak\CSGO-2019-Libs-x64-add.zip`（64 条目 = 24 树内文件 + 39 预编译 + `x64-add-manifest.txt`，**已进 git**）：含 v8 重编 DLL/导入库、FFmpeg 8.1 运行库（video/vaudio 的运行依赖）、`libeay32.lib` AES stub、gcsdk_shims、pcre/jpeglib/bzip2、pango/fontconfig 导入库、Goldy `offline_steam_x64.dll` / `offline_inventory_x64.dll`（闭源后端与命令桥）、MSYS2 pango/cairo 栈（`lib*.dll` + `cairo.dll` + `zlib1.dll`）。
+> **zip 只放"不方便自己编"的东西**：`game/bin/x64/` 42 个 = 34 个第三方预编译 + 5 个 FFmpeg 运行库 + v8 三件套；
 > `video.dll` / `vaudio_miles.dll` 是自编产物，留在 `game\bin\x64\`，`tools\deploy_x64.ps1` 从树里拷（`$BuildOwned`），其余从 zip 解包。
-> 重打包 `tools\make_x64_add_zip.py`：树内文件从树取；预编译条目从现有 zip 保留（FFmpeg DLL 首次入包要设 `X64_FFMPEG_DLL_DIR`）。`offline_inventory_x64.dll` 无人引用，已删不入包。
+> 重打包 `tools\make_x64_add_zip.py`：树内文件从树取；预编译条目从现有 zip 保留（FFmpeg DLL 首次入包要设 `X64_FFMPEG_DLL_DIR`）。离线两件 DLL 同等作为 ZIP-owned 运行库，首次入包/更新用 `--offline-runtime-dir <本地目录>`；不在 `game/` 保存。
 
 ## V8 5.8.283 x64（自编，2026-10-05 打通）
 

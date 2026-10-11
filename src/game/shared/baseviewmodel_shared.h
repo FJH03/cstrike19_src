@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -262,6 +262,7 @@ private:
 #endif
 
 	CUtlVector< CHandle< C_ViewmodelAttachmentModel > > m_vecViewmodelArmModels; // gloves, sleeves, etc
+	EHANDLE m_hArmWearable;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelStatTrakAddon;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelUidAddon;
 	int						m_iAddOnPlayerClass;

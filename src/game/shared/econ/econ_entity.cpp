@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. =======
 
 //
 // Purpose: 
@@ -7,6 +7,7 @@
 
 #include "cbase.h"
 #include "econ_entity_creation.h"
+#include "econ_wearable.h"
 #include "vgui/ILocalize.h"
 #include "tier3/tier3.h"
 
@@ -60,6 +61,73 @@ extern CUtlMap<int, int>	g_DynamicModelStringRemap;
 
 IMPLEMENT_NETWORKCLASS_ALIASED( EconEntity, DT_EconEntity )
 IMPLEMENT_NETWORKCLASS_ALIASED( BaseAttributableItem, DT_BaseAttributableItem )
+IMPLEMENT_NETWORKCLASS_ALIASED( EconWearable, DT_WearableItem )
+
+BEGIN_NETWORK_TABLE( CEconWearable, DT_WearableItem )
+END_NETWORK_TABLE()
+BEGIN_DATADESC( CEconWearable )
+END_DATADESC()
+
+#ifdef CLIENT_DLL
+void CEconWearable::OnDataChanged( DataUpdateType_t updateType )
+{
+	BaseClass::OnDataChanged( updateType );
+	CEconItemView *pItem = GetAttributeContainer()->GetItem();
+	if ( pItem && pItem->IsValid() )
+	{
+		pItem->UpdateGeneratedMaterial();
+		pItem->DuplicateCustomMaterialsToOther( this );
+	}
+	UpdateVisibility();
+}
+
+bool CEconWearable::ShouldDraw()
+{
+	C_BasePlayer *pOwner = ToBasePlayer( GetOwnerEntity() );
+	if ( !pOwner || !pOwner->IsAlive() || pOwner->IsDormant() || !pOwner->ShouldDraw() )
+		return false;
+	return BaseClass::ShouldDraw();
+}
+#else
+LINK_ENTITY_TO_CLASS( wearable_item, CEconWearable );
+
+void CEconWearable::Precache()
+{
+	BaseClass::Precache();
+	CEconItemView *pItem = GetAttributeContainer()->GetItem();
+	if ( pItem && pItem->IsValid() )
+	{
+		const char *szModel = pItem->GetPlayerDisplayModel( GetTeamNumber() );
+		if ( szModel && *szModel ) PrecacheModel( szModel );
+	}
+}
+
+void CEconWearable::Spawn()
+{
+	InitializeAttributes();
+	Precache();
+	CEconItemView *pItem = GetAttributeContainer()->GetItem();
+	const char *szModel = pItem->IsValid() ? pItem->GetPlayerDisplayModel( GetTeamNumber() ) : NULL;
+	if ( szModel && *szModel ) SetModel( szModel );
+	SetSolid( SOLID_NONE );
+	SetMoveType( MOVETYPE_NONE );
+	SetCollisionGroup( COLLISION_GROUP_WEAPON );
+	AddEffects( EF_BONEMERGE | EF_BONEMERGE_FASTCULL );
+}
+
+void CEconWearable::GiveTo( CBaseEntity *pOther )
+{
+	CBaseCombatCharacter *pOwner = pOther ? pOther->MyCombatCharacterPointer() : NULL;
+	if ( !pOwner ) return;
+	SetOwnerEntity( pOwner );
+	ChangeTeam( pOwner->GetTeamNumber() );
+	FollowEntity( pOwner, true );
+	SetLocalOrigin( vec3_origin );
+	SetLocalAngles( vec3_angle );
+	ReapplyProvision();
+	pOwner->SetWearable( this );
+}
+#endif
 
 #if defined( CLIENT_DLL )
 bool ParseItemKeyvalue( void *pObject, typedescription_t *pFields, int iNumFields, const char *szKeyName, const char *szValue );

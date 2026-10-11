@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Base combat character with no AI
 //
@@ -98,6 +98,7 @@ BEGIN_DATADESC( CBaseCombatCharacter )
 
 	DEFINE_AUTO_ARRAY( m_iAmmo, FIELD_INTEGER ),
 	DEFINE_AUTO_ARRAY( m_hMyWeapons, FIELD_EHANDLE ),
+	DEFINE_AUTO_ARRAY( m_hMyWearables, FIELD_EHANDLE ),
 	DEFINE_FIELD( m_hActiveWeapon, FIELD_EHANDLE ),
 
 	DEFINE_FIELD( m_flTimeOfLastInjury, FIELD_FLOAT ),
@@ -236,6 +237,7 @@ IMPLEMENT_SERVERCLASS_ST(CBaseCombatCharacter, DT_BaseCombatCharacter)
 	SendPropInt( SENDINFO( m_nRelativeDirectionOfLastInjury ), 3, SPROP_UNSIGNED ),
 	// SendPropInt( SENDINFO( m_uiLastDamageTypeFlags ), 0, SPROP_UNSIGNED ),
 	SendPropArray3( SENDINFO_ARRAY3(m_hMyWeapons), SendPropEHandle( SENDINFO_ARRAY(m_hMyWeapons) ) ),
+	SendPropArray3( SENDINFO_ARRAY3(m_hMyWearables), SendPropEHandle( SENDINFO_ARRAY(m_hMyWearables) ) ),
 END_SEND_TABLE()
 
 
@@ -2414,6 +2416,9 @@ void CBaseCombatCharacter::RemoveAllWeapons()
 
 void CBaseCombatCharacter::RemoveAllWearables( void )
 {
+	if ( CBaseEntity *pWearable = GetWearable() )
+		UTIL_Remove( pWearable );
+	SetWearable( NULL );
 }
 
 void CBaseCombatCharacter::RemoveWeaponOnPlayer( CBaseCombatWeapon *pWeapon )

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Client's C_BaseCombatCharacter entity
 //
@@ -184,6 +184,7 @@ BEGIN_RECV_TABLE(C_BaseCombatCharacter, DT_BaseCombatCharacter)
 	RecvPropTime( RECVINFO( m_flTimeOfLastInjury ) ),
 	RecvPropInt( RECVINFO( m_nRelativeDirectionOfLastInjury ) ),
 	RecvPropArray3( RECVINFO_ARRAY(m_hMyWeapons), RecvPropEHandle( RECVINFO( m_hMyWeapons[0] ) ) ),
+	RecvPropArray3( RECVINFO_ARRAY(m_hMyWearables), RecvPropEHandle( RECVINFO( m_hMyWearables[0] ) ) ),
 
 #ifdef INVASION_CLIENT_DLL
 	RecvPropInt( RECVINFO( m_iPowerups ) ),

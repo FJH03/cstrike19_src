@@ -158,6 +158,7 @@ namespace
 	const CUtlVector< uint64 > &HelperJS_GetLocalInventory()
 	{
 		static CUtlVector< uint64 > s_LocalInventory;
+		static CUtlVector< uint64 > s_VisibleInventory;
 		static bool s_bBuilt = false;
 
 		if ( !s_bBuilt )
@@ -190,7 +191,13 @@ namespace
 			}
 		}
 
-		return s_LocalInventory;
+		s_VisibleInventory.RemoveAll();
+		s_VisibleInventory.AddVectorToTail( s_LocalInventory );
+		CPlayerInventory *pInventory = InventoryManager()->GetLocalInventory();
+		if ( pInventory )
+			for ( int i = 0; i < pInventory->GetItemCount(); ++i )
+				s_VisibleInventory.AddToTail( pInventory->GetItem(i)->GetItemID() );
+		return s_VisibleInventory;
 	}
 }
 

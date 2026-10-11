@@ -7,7 +7,7 @@
 #    game\csgo\bin\x64\*.dll                              -> <dst>\csgo\bin\x64\
 #
 #  game\ only carries *our* build outputs.  The prebuilt runtime modules
-#  (offline_steam_x64 / steam_api64 / MSYS2 pango+cairo stack) live only in
+#  (offline_steam_x64 / offline_inventory_x64 / steam_api64 / MSYS2 pango+cairo stack) live only in
 #  extra-pak\CSGO-2019-Libs-x64-add.zip and are unpacked into <dst>\bin\x64
 #  here.  video.dll + vaudio_miles.dll (FFmpeg-backed) and the FFmpeg 8.1
 #  runtime DLLs: our two modules are build products and come from the tree,
@@ -36,10 +36,19 @@ $BuildOwned = @('v8.dll', 'v8_libbase.dll', 'v8_libplatform.dll',
 
 # third-party runtime that only exists in the zip (never copied from the tree)
 $ZipOwned = @('avcodec-62.dll', 'avformat-62.dll', 'avutil-60.dll',
-              'swscale-9.dll', 'swresample-6.dll')
+              'swscale-9.dll', 'swresample-6.dll', 'steam_api64.dll',
+              'offline_steam_x64.dll', 'offline_inventory_x64.dll')
 
 if (-not (Test-Path $Src)) { throw "找不到 game 目录: $Src" }
 if (-not (Test-Path $Dst)) { throw "找不到目标目录: $Dst" }
+if (-not (Test-Path -LiteralPath $Zip)) { throw "找不到预编译运行库包: $Zip" }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$checkArchive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+try {
+    foreach ($name in $ZipOwned) {
+        if (-not $checkArchive.GetEntry("game/bin/x64/$name")) { throw "运行库包缺少 $name" }
+    }
+} finally { $checkArchive.Dispose() }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Dst 'bin\x64'), (Join-Path $Dst 'csgo\bin\x64') | Out-Null
 
@@ -76,7 +85,7 @@ if (Test-Path $Zip) {
         foreach ($e in $archive.Entries) {
             if (-not $e.FullName.StartsWith('game/bin/x64/')) { continue }
             $name = $e.FullName.Substring($e.FullName.LastIndexOf('/') + 1)
-            if (-not $name -or $BuildOwned -contains $name) { continue }
+            if (-not $name.EndsWith('.dll', [StringComparison]::OrdinalIgnoreCase) -or $BuildOwned -contains $name) { continue }
             $out = Join-Path (Join-Path $Dst 'bin\x64') $name
             $in = $e.Open()
             try {

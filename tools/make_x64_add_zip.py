@@ -9,18 +9,21 @@ ignored) nor in the 2026-09-01 base libs zip.  This script packs them up:
     steam_api import libs)
 
 game/ only carries build outputs, so the prebuilt runtime dlls
-(offline_steam_x64, steam_api64, MSYS2 pango/cairo stack) are not in the tree -
+(offline_steam_x64, offline_inventory_x64, steam_api64, MSYS2 pango/cairo stack) are not in the tree -
 they are preserved from the zip being regenerated (it is their only home);
 deploy_x64.ps1 unpacks them into the install.
 
 See tools/x64_inputs.md for per-file rebuild notes.  Run from anywhere:
 
     python tools\\make_x64_add_zip.py      (Python 3; see tools/PATHS.md)
+    python tools\\make_x64_add_zip.py --offline-runtime-dir <local DLL directory>
 
 It also writes x64-add-manifest.txt (md5/size/path) into the zip.
 """
+import argparse
 import hashlib
 import os
+import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,10 +76,11 @@ ZIP_OWNED = [
     "swresample-6.dll",
 ]
 FFMPEG_DLL_DIR_ENV = "X64_FFMPEG_DLL_DIR"
+OFFLINE_DLLS = ("offline_steam_x64.dll", "offline_inventory_x64.dll")
 
 
 def LoadPrebuiltFromExistingZip():
-    """Prebuilt runtime dlls (offline_steam_x64 / steam_api64 / MSYS2 stack)
+    """Prebuilt runtime dlls (offline Steam/inventory / steam_api64 / MSYS2 stack)
     live only inside this zip now - carry them over when regenerating."""
     keep = {}
     if not os.path.exists(OUT):
@@ -92,8 +96,21 @@ def LoadPrebuiltFromExistingZip():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline-runtime-dir", help="Import/update both closed offline DLLs from a local directory")
+    args = parser.parse_args()
     files = list(FILES)
     prebuilt = LoadPrebuiltFromExistingZip()
+
+    for name in OFFLINE_DLLS:
+        key = "game/bin/x64/" + name
+        if args.offline_runtime_dir:
+            src = os.path.join(args.offline_runtime_dir, name)
+            with open(src, "rb") as f:
+                prebuilt[key] = f.read()
+            print("packed %s from %s" % (key, src))
+        elif key not in prebuilt:
+            raise SystemExit("missing %s: use --offline-runtime-dir to import both offline DLLs" % key)
 
     ffmpeg_dir = os.environ.get(FFMPEG_DLL_DIR_ENV, "")
     for name in ZIP_OWNED:
@@ -116,9 +133,10 @@ def main():
     if missing:
         raise SystemExit("missing:\n" + "\n".join(missing))
 
-    tmp = OUT + ".tmp"
-    if os.path.exists(tmp):
-        os.remove(tmp)
+    work = os.path.join(tempfile.gettempdir(), "csgo2019_work")
+    os.makedirs(work, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix="x64-add-", suffix=".zip", dir=work)
+    os.close(fd)
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for path in files:
             z.write(os.path.join(ROOT, path), path)
@@ -128,7 +146,7 @@ def main():
             "CSGO2019 x64 add-on libs (see tools/x64_inputs.md sections B/C)",
             "base: CSGO-2019-Libs.zip (2026-09-01, see tools/PATHS.md)",
             "game/bin/x64 prebuilt dlls are preserved inside this zip; deploy_x64.ps1 unpacks them",
-            "  (FFmpeg 8.1 runtime only - video.dll / vaudio_miles.dll come from game/bin/x64)",
+            "  (includes offline Steam/inventory and FFmpeg; video.dll / vaudio_miles.dll come from the tree)",
             "",
         ]
         for path in files:
@@ -139,7 +157,29 @@ def main():
             lines.append("%s  %10d  %s" % (hashlib.md5(data).hexdigest(), len(data), name))
         z.writestr("x64-add-manifest.txt", "\n".join(lines) + "\n")
 
-    os.replace(tmp, OUT)
+    # TEMP and the repository can be on different volumes. Protect the current
+    # package in TEMP while publishing the completed archive, then remove it.
+    with zipfile.ZipFile(tmp) as z:
+        if z.testzip() is not None:
+            raise SystemExit("generated archive failed CRC verification")
+    import shutil
+    backup = None
+    if os.path.exists(OUT):
+        fd, backup = tempfile.mkstemp(prefix="x64-add-previous-", suffix=".zip", dir=work)
+        os.close(fd)
+        shutil.copyfile(OUT, backup)
+    try:
+        shutil.copyfile(tmp, OUT)
+        with open(tmp, "rb") as source, open(OUT, "rb") as target:
+            if hashlib.sha256(source.read()).digest() != hashlib.sha256(target.read()).digest():
+                raise OSError("published archive hash mismatch")
+    except BaseException:
+        if backup:
+            shutil.copyfile(backup, OUT)
+        raise
+    if backup:
+        os.remove(backup)
+    os.remove(tmp)
     with zipfile.ZipFile(OUT) as z:
         print("wrote %s (%d bytes, %d entries, %d prebuilt preserved)"
               % (OUT, os.path.getsize(OUT), len(z.namelist()), len(prebuilt)))

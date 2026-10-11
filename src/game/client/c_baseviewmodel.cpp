@@ -26,6 +26,7 @@
 #include "c_cs_player.h"
 
 #include "weapon_csbase.h"
+#include "econ_wearable.h"
 #include "weapon_basecsgrenade.h"
 #include "iclientmode.h"
 
@@ -1067,12 +1068,39 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 	}
 	
 	// add gloves and sleeves
+	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( pPlayer->GetWearable() );
+	if ( pPlayer->IsControllingBot() || pPlayer->IsPlayerGhost() ) pWearable = NULL;
+	// Compare handle serials: a removed wearable resolves to NULL before its
+	// replacement/default arms arrive, so pointer comparison would keep stale gloves.
+	if ( m_hArmWearable.ChangedFrom( pWearable ) )
+	{
+		RemoveViewmodelArmModels();
+		m_hArmWearable = pWearable;
+	}
 	if ( pPlayer->m_pViewmodelArmConfig != NULL && m_vecViewmodelArmModels.Count() == 0 )
 	{
+		const CEconItemView *pGlove = pWearable ? pWearable->GetEconItemView() : NULL;
+		const char *szModel = pGlove && pGlove->IsValid() ? pGlove->GetPlayerDisplayModel( pPlayer->GetTeamNumber() ) : NULL;
+		if ( szModel && *szModel && modelinfo->GetModelIndex( szModel ) != -1 )
+		{
+			AddViewmodelArmModel( szModel, atoi( pPlayer->m_pViewmodelArmConfig->szSkintoneIndex ) );
+			const char *szSleeve = pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModelEconOverride;
+			AddViewmodelArmModel( szSleeve && *szSleeve ? szSleeve : pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModel );
+		}
+		else
 		{
 			AddViewmodelArmModel( pPlayer->m_pViewmodelArmConfig->szAssociatedGloveModel, atoi(pPlayer->m_pViewmodelArmConfig->szSkintoneIndex) );
 			AddViewmodelArmModel( pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModel );
 		}
+	}
+	if ( pWearable )
+	{
+		// Share the item's asynchronous composites with both glove renderers.
+		CEconItemView *pGlove = pWearable->GetAttributeContainer()->GetItem();
+		pGlove->UpdateGeneratedMaterial();
+		pGlove->DuplicateCustomMaterialsToOther( pWearable );
+		if ( C_ViewmodelAttachmentModel *pArm = FindArmModelForLoadoutPosition( LOADOUT_POSITION_CLOTHING_HANDS ) )
+			pGlove->DuplicateCustomMaterialsToOther( pArm );
 	}
 
 
@@ -1123,14 +1151,14 @@ C_ViewmodelAttachmentModel* C_BaseViewModel::FindArmModelForLoadoutPosition( loa
 	// [CSGO2019] Restored (was "Removed for partner depot"): return the arm model that belongs to
 	// the item equipped in that loadout slot. Only the hands slot has one - the econ glove.
 	C_CSPlayer *pPlayer = ToCSPlayer( const_cast< C_BaseViewModel * >( this )->GetOwner() );
-	if ( !pPlayer || !CSInventoryManager() )
+	if ( !pPlayer || nPosition != LOADOUT_POSITION_CLOTHING_HANDS )
 		return NULL;
 
-	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
-	if ( !pInventory )
+	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( pPlayer->GetWearable() );
+	if ( !pWearable )
 		return NULL;
 
-	const CEconItemView *pItem = pInventory->GetItemInLoadout( pPlayer->GetTeamNumber(), nPosition );
+	const CEconItemView *pItem = pWearable->GetEconItemView();
 	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() )
 		return NULL;
 
@@ -1144,12 +1172,33 @@ C_ViewmodelAttachmentModel* C_BaseViewModel::FindArmModelForLoadoutPosition( loa
 		if ( !pEnt )
 			continue;
 
-		CStudioHdr *pHdr = pEnt->GetModelPtr();
-		if ( pHdr && !V_stricmp( pHdr->pszName(), szModel ) )
+		const model_t *pModel = pEnt->GetModel();
+		if ( pModel && !V_stricmp( modelinfo->GetModelName( pModel ), szModel ) )
 			return pEnt;
 	}
 
 	return NULL;
+}
+
+CON_COMMAND( csgo2019_inventory_wearable_status, "Print the local wearable and first-person material state." )
+{
+	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
+	CEconWearable *pWearable = pPlayer ? dynamic_cast<CEconWearable *>( pPlayer->GetWearable() ) : NULL;
+	C_BaseViewModel *pVM = pPlayer ? pPlayer->GetViewModel( 0 ) : NULL;
+	C_ViewmodelAttachmentModel *pArm = pVM ? pVM->FindArmModelForLoadoutPosition( LOADOUT_POSITION_CLOTHING_HANDS ) : NULL;
+	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
+	bool bReady = false;
+	if ( pArm )
+	{
+		for ( int i = 0; i < pArm->GetCustomMaterialCount(); ++i )
+			if ( ICustomMaterial *pMaterial = pArm->GetCustomMaterial( i ) ) bReady |= pMaterial->IsValid();
+	}
+	Msg( "[offline wearable client] entity=%d id=%llu def=%d paint=%d materials=%d arm=%d arm_materials=%d ready=%d\n",
+		pWearable ? pWearable->entindex() : -1, pItem ? pItem->GetItemID() : 0,
+		pItem ? pItem->GetItemIndex() : 0, pItem ? pItem->GetCustomPaintKitIndex() : 0,
+		pWearable ? pWearable->GetCustomMaterialCount() : 0, pArm ? pArm->entindex() : -1,
+		pArm ? pArm->GetCustomMaterialCount() : 0,
+		bReady );
 }
 
 //--------------------------------------------------------------------------------------------------------

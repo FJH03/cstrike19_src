@@ -7,6 +7,8 @@
 
 #include "cbase.h"
 #include "cs_player.h"
+#include "econ_item.h"
+#include "econ_entity_creation.h"
 #include "cs_gamerules.h"
 #include "trains.h"
 #include "vcollide_parse.h"
@@ -2494,7 +2496,28 @@ void CCSPlayer::GiveDefaultWearables( void )
 
 void CCSPlayer::GiveWearableFromSlot( loadout_positions_t position )
 {
-	/** Removed for partner depot **/
+	if ( position != LOADOUT_POSITION_CLOTHING_HANDS || IsBot() || IsControllingBot() ) return;
+	const CEconItemView *pItem = Inventory()->GetItemInLoadout( GetTeamNumber(), position );
+	if ( !pItem || !pItem->IsValid() || !pItem->GetItemID() || !pItem->GetStaticData()
+		|| V_stricmp( pItem->GetStaticData()->GetItemClass(), "wearable_item" ) ) return;
+	if ( GetWearable() )
+	{
+		m_EquippedLoadoutItemIDs[position] = pItem->GetItemID();
+		return;
+	}
+	CEconEntity *pWearable = dynamic_cast<CEconEntity *>( CreateEntityByName( "wearable_item" ) );
+	if ( !pWearable ) return;
+	pWearable->ChangeTeam( GetTeamNumber() );
+	pWearable->GetAttributeContainer()->SetItem( pItem );
+	CSteamID steamID;
+	if ( GetSteamID( &steamID ) ) pWearable->SetOriginalOwnerXuid( steamID.GetAccountID(), uint32( steamID.ConvertToUint64() >> 32 ) );
+	const bool bAllowPrecache = CBaseEntity::IsPrecacheAllowed();
+	CBaseEntity::SetAllowPrecache( true );
+	DispatchSpawn( pWearable );
+	CBaseEntity::SetAllowPrecache( bAllowPrecache );
+	pWearable->Activate();
+	pWearable->GiveTo( this );
+	m_EquippedLoadoutItemIDs[position] = pItem->GetItemID();
 }
 
 
@@ -8188,7 +8211,17 @@ void CCSPlayer::RemoveAllItems( bool removeSuit )
 
 void CCSPlayer::ValidateWearables( void )
 {
-	/** Removed for partner depot **/
+	CEconEntity *pWearable = dynamic_cast<CEconEntity *>( GetWearable() );
+	if ( !pWearable ) return;
+	const CEconItemView *pEquipped = Inventory()->GetItemInLoadout( GetTeamNumber(), LOADOUT_POSITION_CLOTHING_HANDS );
+	const CEconItemView *pCurrent = pWearable->GetEconItemView();
+	if ( IsBot() || IsControllingBot() || !pEquipped || !pEquipped->IsValid() || !pCurrent
+		|| pWearable->GetTeamNumber() != GetTeamNumber() || pCurrent->GetItemID() != pEquipped->GetItemID()
+		|| pCurrent->GetItemIndex() != pEquipped->GetItemIndex()
+		|| pCurrent->GetCustomPaintKitIndex() != pEquipped->GetCustomPaintKitIndex()
+		|| pCurrent->GetCustomPaintKitWear() != pEquipped->GetCustomPaintKitWear()
+		|| pCurrent->GetCustomPaintKitSeed() != pEquipped->GetCustomPaintKitSeed() )
+		RemoveAllWearables();
 }
 
 void CCSPlayer::ObserverRoundRespawn()
@@ -13947,6 +13980,19 @@ static ConCommand buyrandom( "buyrandom", BuyRandom, "Buy random primary and sec
 //
 // NOTE: a shipped build must validate this against the GC - a client command can be forged.
 //-----------------------------------------------------------------------------
+CON_COMMAND_F( csgo2019_inventory_weapon_status, "Print the active weapon's offline econ state.", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
+{
+	CCSPlayer *player=ToCSPlayer(UTIL_GetCommandClient());
+	CBaseCombatWeapon *weapon=player ? player->GetActiveWeapon() : NULL;
+	const CEconItemView *item=weapon ? weapon->GetEconItemView() : NULL;
+	if ( item ) Msg("[offline weapon] id=%llu def=%d paint=%d account=%u soc=%d\n",item->GetItemID(),
+		item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),item->GetSOCData()!=NULL);
+	CEconEntity *wearable = player ? dynamic_cast<CEconEntity *>( player->GetWearable() ) : NULL;
+	const CEconItemView *glove = wearable ? wearable->GetEconItemView() : NULL;
+	if ( glove ) Msg("[offline wearable] entity=%d id=%llu def=%d paint=%d team=%d\n",wearable->entindex(),
+		glove->GetItemID(),glove->GetItemIndex(),glove->GetCustomPaintKitIndex(),wearable->GetTeamNumber());
+}
+
 CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadout slot sub position> <itemid>", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
 {
 	CCSPlayer *pPlayer = ToCSPlayer( UTIL_GetCommandClient() );
@@ -13987,9 +14033,58 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	CCSPlayerInventory *pInventory = pPlayer->Inventory();
 	if ( !pInventory )
 		return;
+	CSteamID inventoryOwner;
+	if ( !pPlayer->GetSteamID(&inventoryOwner) ) return;
+	InventoryManager()->SteamRequestInventory(pInventory,inventoryOwner);
 
-	// Stock items are addressed by their combined def+paint ("faux") id; real inventory items
-	// would need the GC, which this build does not have.
+	// The local client supplies paint/wear/seed for owned offline items. Keep this
+	// route confined to the listen host; remote players cannot create inventory data.
+	if ( ( args.ArgC() == 10 || args.ArgC() == 11 ) && !engine->IsDedicatedServer() && pPlayer->entindex() == 1
+		&& !CombinedItemIdIsDefIndexAndPaint(unItemID) && unItemID )
+	{
+		int def=atoi(args[4]), paint=atoi(args[5]);
+		float wear=atof(args[6]), seed=atof(args[7]);
+		uint32 music=args.ArgC() == 11 ? uint32(strtoul(args[10],NULL,10)) : 0;
+		const CCStrike15ItemDefinition *definition=dynamic_cast<const CCStrike15ItemDefinition *>(GetItemSchema()->GetItemDefinition(def));
+		if ( !definition || !definition->CanBeUsedByTeam(nTeam)
+			|| definition->GetLoadoutSlot(nTeam)!=nSlot || !IsFinite(wear) || !IsFinite(seed)
+			|| wear<0 || wear>1 || seed<0 || seed>1000 || paint<0
+			|| (paint && !GetItemSchema()->GetPaintKitDefinition(paint))
+			|| (music && (nSlot != LOADOUT_POSITION_MUSICKIT || !GetItemSchema()->GetMusicDefinition(music))) ) return;
+		CSOEconItem item;
+		item.set_id(unItemID); item.set_account_id(GetSteamIDFromSOID(pInventory->GetOwner()).GetAccountID());
+		item.set_def_index(def); item.set_level(1); item.set_quantity(1);
+		item.set_quality(atoi(args[8]) ? AE_STRANGE : AE_UNIQUE);
+		const int attrIDs[]={6,7,8}; const float attrValues[]={float(paint),seed,wear};
+		for ( int i=0; i<3; ++i )
+		{
+			CSOEconItemAttribute *attr=item.add_attribute(); attr->set_def_index(attrIDs[i]);
+			attr->set_value_bytes(&attrValues[i],sizeof(float));
+		}
+		if ( atoi(args[8]) )
+		{
+			uint32 kills=uint32(strtoul(args[9],NULL,10));
+			CSOEconItemAttribute *attr=item.add_attribute(); attr->set_def_index(80); attr->set_value_bytes(&kills,sizeof(kills));
+			uint32 type=0; attr=item.add_attribute(); attr->set_def_index(81); attr->set_value_bytes(&type,sizeof(type));
+		}
+		if ( music )
+		{
+			const CEconItemAttributeDefinition *musicAttr=GetItemSchema()->GetAttributeDefinitionByName("music id");
+			if ( !musicAttr ) return;
+			CSOEconItemAttribute *attr=item.add_attribute();
+			attr->set_def_index(musicAttr->GetDefinitionIndex()); attr->set_value_bytes(&music,sizeof(music));
+		}
+		CSOEconItemEquipped *equipped=item.add_equipped_state();
+		equipped->set_new_class(nTeam); equipped->set_new_slot(nSlot);
+		if ( pInventory->ApplyLocalEconItem(item) )
+		{
+			if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
+			if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
+				pPlayer->GiveDefaultWearables();
+		}
+		return;
+	}
+	// Stock items still use their combined def+paint id.
 	item_definition_index_t nDefIndex = 0;
 	if ( CombinedItemIdIsDefIndexAndPaint( unItemID ) )
 	{
@@ -14000,10 +14095,24 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		if ( pItem->GetItemDefinition() )
 			nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
 	}
+	if ( CombinedItemIdIsDefIndexAndPaint(unItemID) || !unItemID )
+	{
+		for ( int i=0; i<pInventory->GetItemCount(); ++i )
+		{
+			CEconItemView *view=pInventory->GetItem(i);
+			if ( view->GetEquippedPositionForClass(nTeam)!=nSlot ) continue;
+			CEconItem *data=pInventory->GetSOCDataForItem(view->GetItemID());
+			if ( !data ) continue;
+			data->UpdateEquippedState(nTeam,INVALID_EQUIPPED_SLOT);
+			CSOEconItem item; data->SerializeToProtoBufItem(item);
+			pInventory->ApplyLocalEconItem(item);
+		}
+	}
 
 	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
+	if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
+		pPlayer->GiveDefaultWearables();
 
-	Msg( "[loadout sync] player %d: team %s slot %s -> def %u (default equipped definition updated)\n", pPlayer->entindex(), szTeam, szSlotName, nDefIndex );
 }
 
 
@@ -14176,7 +14285,7 @@ void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTea
 	//   * if the requested item's definition has item_sub_position == "melee", the search
 	//     name is replaced by the team knife's *class* name (weapon_knife / weapon_knife_t),
 	//   * slots 0..2 come from the static default-loadout table
-	//     (CPlayerInventory::FindDefaultEquippedDefinitionItemBySlot),
+	//     (CCSInventoryManager::GetBaseItemForTeam, official table 0x10A93E40),
 	//   * slots 2..25 come from the player's inventory (GetItemInLoadout),
 	//   * names are compared case-sensitively (strcmp) against the definition name,
 	//   * bMustBeTeamSpecific requires the item to be restricted to exactly one team
@@ -14192,14 +14301,16 @@ void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTea
 	if ( const CEconItemDefinition *pRequestedDef = GetItemSchema()->GetItemDefinitionByName( pchName ) )
 	{
 		const char *pszSubPos = pRequestedDef->GetRawDefinition()->GetString( "item_sub_position", NULL );
-		if ( !V_stricmp( pszSubPos, "melee" ) )
+		if ( pszSubPos && !V_stricmp( pszSubPos, "melee" ) )
 			pchName = ( nTeam != TEAM_TERRORIST ) ? "weapon_knife" : "weapon_knife_t";
 	}
 
 	// static default loadout: slots 0..2
+	const bool bRequireSameDefinition = CSGameRules() && CSGameRules()->IsPlayingGunGame()
+		&& !CSGameRules()->IsPlayingGunGameDeathmatch();
 	for ( int iSlot = 0; iSlot <= 2; ++iSlot )
 	{
-		CEconItemView *pDefault = pInventory->FindDefaultEquippedDefinitionItemBySlot( nTeam, iSlot );
+		const CEconItemView *pDefault = CSInventoryManager()->GetBaseItemForTeam( nTeam, iSlot );
 		if ( !pDefault )
 			continue;
 
@@ -14211,6 +14322,11 @@ void CCSPlayer::FindMatchingWeaponsForTeamLoadout( const char *pchName, int nTea
 		if ( pItem && pItem->IsValid() && pItem != pDefault )
 		{
 			const GameItemDefinition_t *pItemDef = pItem->GetStaticData();
+			// Official 0x10435D77: progressive/demolition must retain the
+			// requested pistol definition; classic/deathmatch may substitute USP.
+			if ( iSlot >= LOADOUT_POSITION_SECONDARY0 && bRequireSameDefinition
+				&& ( !pItemDef || strcmp( pItemDef->GetDefinitionName(), pchName ) ) )
+				return;
 			if ( !bMustBeTeamSpecific || ( pItemDef && pItemDef->GetUsedByTeam() != 0 ) )
 				matchingWeapons.AddToTail( pItem );
 		}
@@ -14268,12 +14384,12 @@ CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/
 		}
 	}
 
-#if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
 	if ( pScriptItem && pScriptItem->IsValid() )
 	{
 		// Generate a weapon directly from that item
 		pItem = ItemGeneration()->GenerateItemFromScriptData( pScriptItem, GetLocalOrigin(), vec3_angle, pScriptItem->GetStaticData()->GetItemClass() );
 	}
+#if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
 	else
 	{
 		// Generate a base item of the specified type

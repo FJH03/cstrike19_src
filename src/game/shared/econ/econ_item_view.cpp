@@ -21,6 +21,7 @@
 #include "econ_item_interface.h"
 
 #include "imageutils.h"
+#include "tier1/checksum_crc.h"
 
 #if defined(CLIENT_DLL) || defined(GAME_DLL)
 #include "isaverestore.h"
@@ -3005,20 +3006,7 @@ bool CEconItemView::CanGenerateInventoryImageRgba() const
 void CEconItemView::ClearInventoryImageRgba()
 {
 	m_inventoryImageRgba.Purge();
-
-	int nItemIdHigh = m_iItemIDHigh.Get();
-	int nItemIdLow = m_iItemIDLow.Get();
-
-	if ( m_iItemID == 0 )
-	{
-		nItemIdHigh = 0xFFFFFFFF;
-		nItemIdLow = ( GetItemDefinition()->GetDefinitionIndex() << 16 );
-
-		nItemIdLow += GetCustomPaintKitIndex();
-	}
-
-	char szFileName[ MAX_PATH ];
-	V_snprintf( szFileName, sizeof( szFileName ), ECON_ITEM_GENERATED_ICON_DIR "%X-%X-%X.iic", ECON_ITEM_ICON_CACHE_VERSION, nItemIdHigh, nItemIdLow );
+	const char *szFileName = GenerateCachedInventoryImageName();
 	if ( g_pFullFileSystem->FileExists( szFileName ) )
 		g_pFullFileSystem->RemoveFile( szFileName );
 
@@ -3155,7 +3143,25 @@ const char* CEconItemView::GenerateCachedInventoryImageName()
 	}
 	else
 	{
+#if defined(CSTRIKE_CLIENT_DLL) && defined(NO_STEAM_GAMECOORDINATOR)
+		// Offline saves allocate IDs independently, so the same ID can have a
+		// different appearance in another save sharing this resource directory.
+		uint32 nMusic = 0;
+		static CSchemaAttributeDefHandle musicAttr( "music id" );
+		FindAttribute( musicAttr, &nMusic );
+		const uint32 appearance[] = { GetAccountID(), GetItemIndex(),
+			(uint32)GetCustomPaintKitIndex(), (uint32)GetCustomPaintKitSeed(),
+			(uint32)GetItemStyle(), (uint32)GetItemQuality(), nMusic };
+		const float flWear = GetCustomPaintKitWear();
+		CRC32_t crc;
+		CRC32_Init( &crc );
+		CRC32_ProcessBuffer( &crc, appearance, sizeof( appearance ) );
+		CRC32_ProcessBuffer( &crc, &flWear, sizeof( flWear ) );
+		CRC32_Final( &crc );
+		V_snprintf( m_szCurrentLoadCachedFileName, sizeof( m_szCurrentLoadCachedFileName ), ECON_ITEM_GENERATED_ICON_DIR "%X-%X-%X-%X.iic", ECON_ITEM_ICON_CACHE_VERSION, nItemIdHigh, nItemIdLow, crc );
+#else
 		V_snprintf( m_szCurrentLoadCachedFileName, sizeof( m_szCurrentLoadCachedFileName ), ECON_ITEM_GENERATED_ICON_DIR "%X-%X-%X.iic", ECON_ITEM_ICON_CACHE_VERSION, nItemIdHigh, nItemIdLow );
+#endif
 	}
 
 	return m_szCurrentLoadCachedFileName;
@@ -3202,7 +3208,11 @@ void CEconItemView::CleanInventoryImageCacheDir( void )
 				}
 				else if ( nItemIdHigh != 0xFFFFFFFF )
 				{
+#if defined(CSTRIKE_CLIENT_DLL) && defined(NO_STEAM_GAMECOORDINATOR)
+					bWipeIt = ( nScanResult != 4 ); // owned offline items include an appearance fingerprint
+#else
 					bWipeIt = ( nScanResult != 3 ); // don't expect to have the wear in this case (item coming from the inventory)
+#endif
 					if ( !bWipeIt )
 					{
 						// If we don't still have that item wipe it!

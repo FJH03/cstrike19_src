@@ -127,7 +127,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 ### 10.4 复现保障
 
 - x64 输入清单 / 校验：`tools\x64_inputs.md`、`tools\check_x64_inputs.ps1`（22 项）。
-- 外部件备份 = `extra-pak\CSGO-2019-Libs-x64-add.zip`（已进 git；v8 重编 DLL/导入库、pango/fontconfig 导入库、AES stub、Goldy `offline_steam_x64.dll`、MSYS2 pango/cairo 栈等，说明见 `extra-pak\README.md`）。
+- 外部件备份 = `extra-pak\CSGO-2019-Libs-x64-add.zip`（已进 git；v8 重编 DLL/导入库、pango/fontconfig 导入库、AES stub、Goldy `offline_steam_x64.dll` / `offline_inventory_x64.dll`、MSYS2 pango/cairo 栈等，说明见 `extra-pak\README.md`）。
 - 与 2026-09-01 基线 `CSGO-2019-Libs.zip` 对比：`src\lib` 新增 73 个文件 = 49 个 `public\x64` 构建产物 + 24 个输入件。
 - 2026-10-06 起：`game\` 树只放构建产物；33 个预编译运行时 DLL 的唯一副本在 zip 里，部署时解包（§14.5）。
 

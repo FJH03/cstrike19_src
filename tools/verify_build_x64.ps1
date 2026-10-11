@@ -5,7 +5,7 @@
 #    powershell -NoProfile -File tools\verify_build_x64.ps1 [-Dst <install dir>]
 #
 #  不带 -Dst 时只检查仓库内的构建产物（game\ 树），并顺带确认主要的
-#  预编译输入存在（v8 导入库 / video64.lib 等）。
+#  预编译输入存在（v8 导入库 / video64.lib 等），以及 ZIP 中的离线两件运行库。
 #  带 -Dst 时额外检查部署目录里对应的文件（不做哈希，哈希在 deploy 脚本里）。
 #
 #  退出码 0 = 全部就位；1 = 有缺失（逐条列在输出里）。
@@ -76,6 +76,21 @@ foreach ($rel in $treeChecks) {
     if (-not (Test-Path $full)) { $missing.Add($rel) }
 }
 
+# Both closed offline modules are distributed only through the runtime ZIP.
+$runtimeZip = Join-Path $Root 'extra-pak\CSGO-2019-Libs-x64-add.zip'
+if (-not (Test-Path -LiteralPath $runtimeZip)) {
+    $missing.Add($runtimeZip)
+}
+else {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($runtimeZip)
+    try {
+        foreach ($name in @('offline_steam_x64.dll', 'offline_inventory_x64.dll')) {
+            if (-not $archive.GetEntry("game/bin/x64/$name")) { $missing.Add("$runtimeZip!game/bin/x64/$name") }
+        }
+    } finally { $archive.Dispose() }
+}
+
 if ($Dst) {
     if (-not (Test-Path $Dst)) { throw "找不到部署目录: $Dst" }
     foreach ($name in @('csgo_win64.exe', 'csgo_win64.dat', 'srcds_x64.exe')) {
@@ -83,7 +98,8 @@ if ($Dst) {
     }
     foreach ($rel in @('bin\x64\vphysics.dll',
                        'bin\x64\v8.dll', 'bin\x64\video.dll', 'bin\x64\vaudio_miles.dll',
-                       'bin\x64\offline_steam_x64.dll', 'bin\x64\avcodec-62.dll',
+                       'bin\x64\offline_steam_x64.dll', 'bin\x64\offline_inventory_x64.dll',
+                       'bin\x64\avcodec-62.dll',
                        'csgo\bin\x64\server.dll', 'csgo\bin\x64\client_panorama.dll')) {
         if (-not (Test-Path (Join-Path $Dst $rel))) { $missing.Add("$Dst\$rel") }
     }

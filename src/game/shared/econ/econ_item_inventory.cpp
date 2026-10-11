@@ -1519,7 +1519,13 @@ void CPlayerInventory::SOClear()
 	// [ when we unsubscribe we no longer remove all references, so the assert is no longer valid ]
 	// Assert( m_pSOCache == NULL);
 	m_pSOCache = NULL;
+#ifdef CLIENT_DLL
+	if ( CClientInventoryViewTier::m_pClientInventoryView )
+		CClientInventoryViewTier::m_pClientInventoryView->Clear();
+	s_bLocalItemsAttached = false;
+#endif
 	m_Items.Purge();
+	m_LocalEconItems.PurgeAndDeleteElements();
 	m_aDefaultEquippedDefinitionItems.PurgeAndDeleteElements();
 }
 
@@ -1573,6 +1579,7 @@ bool CPlayerInventory::AddEconItem( CEconItem * pItem, bool bUpdateAckFile, bool
 	CEconItemView *pNewItem = new CEconItemView;
 	if( !FilloutItemFromEconItem( pNewItem, pItem ) )
 	{
+		delete pNewItem;
 		return false;
 	}
 
@@ -2146,6 +2153,65 @@ int	CPlayerInventory::GetIndexForItem( CEconItemView *pItem )
 //-----------------------------------------------------------------------------
 // Purpose: Get the item object cache data for the specified item
 //-----------------------------------------------------------------------------
+bool CPlayerInventory::ApplyLocalEconItem( const CSOEconItem &item )
+{
+	if ( !item.id() || item.account_id() != GetSteamIDFromSOID( m_OwnerID ).GetAccountID()
+		|| !GetItemSchema()->GetItemDefinition( item.def_index() ) )
+		return false;
+	CEconItem *pData = NULL;
+	FOR_EACH_VEC( m_LocalEconItems, i )
+		if ( m_LocalEconItems[i]->GetItemID() == item.id() ) pData = m_LocalEconItems[i];
+	if ( !pData )
+	{
+		pData = new CEconItem;
+		m_LocalEconItems.AddToTail( pData );
+	}
+	pData->DeserializeFromProtoBufItem( item );
+	CEconItemView *pView = GetInventoryItemByItemID( item.id() );
+	if ( !pView ) return AddEconItem( pData, false, false, false );
+	if ( !FilloutItemFromEconItem( pView, pData ) ) return false;
+	ItemHasBeenUpdated( pView, false, false, k_EInventoryItemUpdated );
+	return true;
+}
+
+void CPlayerInventory::RemoveLocalEconItem( itemid_t id )
+{
+	if ( CEconItemView *pView = GetInventoryItemByItemID( id ) ) ItemIsBeingRemoved( pView );
+#ifdef CLIENT_DLL
+	if ( CClientInventoryViewTier::m_pClientInventoryView )
+		CClientInventoryViewTier::m_pClientInventoryView->Clear();
+#endif
+	RemoveItem( id );
+	FOR_EACH_VEC_BACK( m_LocalEconItems, i )
+	{
+		if ( m_LocalEconItems[i]->GetItemID() == id )
+		{
+			delete m_LocalEconItems[i];
+			m_LocalEconItems.FastRemove( i );
+		}
+	}
+}
+
+void CPlayerInventory::FinishLocalInventoryUpdate()
+{
+	m_bGotItemsFromSteamAtLeastOnce = m_bCurrentlySubscribedToSteam = true;
+#ifdef CLIENT_DLL
+	CClientInventoryViewTier *pRoot = CClientInventoryViewTier::GetClientInventoryView();
+	pRoot->Clear();
+	s_bLocalItemsAttached = false;
+	Helper_AttachLocalItemsToInventoryView( pRoot );
+	for ( int i = 0; i < GetItemCount(); ++i )
+	{
+		CEconItemView *pItem = GetItem( i );
+		const char *slot = pItem->GetItemDefinition()->GetRawDefinition()->GetString( "item_slot" );
+		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", slot, pItem );
+		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItem );
+		Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItem );
+	}
+#endif
+	SendInventoryUpdateEvent();
+}
+
 CEconItem *CPlayerInventory::GetSOCDataForItem( itemid_t iItemID ) 
 {
 	if ( iItemID == 0 )
@@ -2174,6 +2240,8 @@ CEconItem *CPlayerInventory::GetSOCDataForItem( itemid_t iItemID )
 		pData = (CEconItem*) m_pSOCache->FindSharedObject( soIndex );
 	}
 
+	FOR_EACH_VEC( m_LocalEconItems, i )
+		if ( m_LocalEconItems[i]->GetItemID() == iItemID ) return m_LocalEconItems[i];
 	return pData;
 }
 
@@ -2195,6 +2263,8 @@ const CEconItem *CPlayerInventory::GetSOCDataForItem( itemid_t iItemID ) const
 		pData = (CEconItem*) m_pSOCache->FindSharedObject( soIndex );
 	}
 
+	FOR_EACH_VEC( m_LocalEconItems, i )
+		if ( m_LocalEconItems[i]->GetItemID() == iItemID ) return m_LocalEconItems[i];
 	return pData;
 }
 

@@ -8,17 +8,15 @@
 - `game/bin/x64/`：v8 三件套、FFmpeg 8.1 x64 运行库
   （`avcodec-62` / `avformat-62` / `avutil-60` / `swscale-9` / `swresample-6`，
   `video.dll` / `vaudio_miles.dll` 的运行依赖）、`steam_api64.dll`、
-  **`offline_steam_x64.dll`**（Goldy 的离线 Steam/GC/库存桥，外部闭源、实测删除后游戏起不来）、
+  **`offline_steam_x64.dll` / `offline_inventory_x64.dll`**（Goldy 的离线 Steam/GC 后端与库存命令桥，均为外部闭源运行库；命令桥由客户端适配层加载）、
   MSYS2 pango/cairo 运行时栈（`lib*.dll` + `cairo.dll` + `zlib1.dll`）
 - `src/lib/`：pcre / jpeglib / bzip2、`video64.lib`、pango/fontconfig 导入库、
   `libeay32.lib`（AES stub）、`gcsdk_shims.lib`、steam_api 导入库、v8 导入库
 - `x64-add-manifest.txt`：包内每个文件的 md5 + 大小 + 路径
 
-不含离线三件套里的 `offline_inventory_x64.dll`（无任何模块引用，已弃用）。
-
 ## 唯一副本（2026-10-06 起）
 
-`game\` 树只放构建产物：`game/bin/x64/` 的预编译 DLL（steam_api64、offline_steam_x64、
+`game\` 树只放构建产物：`game/bin/x64/` 的预编译 DLL（steam_api64、offline_steam_x64、offline_inventory_x64、
 MSYS2 pango/cairo 栈、FFmpeg 8.1 运行库）只存在于本 zip。自编的 `video.dll` /
 `vaudio_miles.dll` 不进 zip，部署时由 `tools\deploy_x64.ps1` 从 `game\bin\x64\` 拷
 （`$BuildOwned`），zip 只负责解包第三方运行库。
@@ -29,13 +27,20 @@ FFmpeg 8.1 来源：BtbN `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`（LGPL v
 ## 恢复 / 同步
 
 ```powershell
-# 在一份干净的仓库根目录上解包（路径与仓库一致）
-Expand-Archive extra-pak\CSGO-2019-Libs-x64-add.zip -DestinationPath .
-
 # 改过 v8 / video / 导入库等树内输入后，重新打这个包
 #（预编译 DLL 不依赖树，打包时直接从现有 zip 里保留，只更新 manifest）：
 python tools\make_x64_add_zip.py        # Python 路径见 tools\PATHS.md
+
+# 首次加入或更新离线运行库，从本地目录导入两件 DLL
+python tools\make_x64_add_zip.py --offline-runtime-dir E:\csgo_2019\bin\x64
+
+# 运行库统一从 ZIP 部署到安装目录，不解包进 game/
+powershell -NoProfile -File tools\deploy_x64.ps1 -Dst E:\csgo_2019
 ```
+
+干净仓库恢复构建输入时只提取 ZIP 的 `src/` 条目；不要整包解到仓库根。
+只需安装两件离线 DLL 可运行 `tools\install_offline_inventory.ps1`（默认读取本 ZIP）。
+离线 Steam DLL 已去掉伪造 StatTrak 初始计数，补丁记录见 `tools\fix_offline_stattrak.py`。
 
 FFmpeg 运行库首次入包要加环境变量（之后从 zip 保留）：
 

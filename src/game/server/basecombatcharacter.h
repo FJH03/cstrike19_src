@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: Base combat character with no AI
 //
@@ -382,6 +382,8 @@ public:
 	bool				RemoveWeapon( CBaseCombatWeapon *pWeapon );
 	virtual void		RemoveAllWeapons();
 	virtual void		RemoveAllWearables( void );
+	CBaseEntity *GetWearable() const { return m_hMyWearables[0].Get(); }
+	void SetWearable( CBaseEntity *pWearable ) { m_hMyWearables.Set( 0, pWearable ); }
 	virtual void		RemoveWeaponOnPlayer( CBaseCombatWeapon *pWeapon );
 	WeaponProficiency_t GetCurrentWeaponProficiency() { return m_CurrentWeaponProficiency; }
 	void				SetCurrentWeaponProficiency( WeaponProficiency_t iProficiency ) { m_CurrentWeaponProficiency = iProficiency; }
@@ -537,6 +539,7 @@ protected:
 
 	// Usable character items 
 	CNetworkArray( CBaseCombatWeaponHandle, m_hMyWeapons, MAX_WEAPONS );
+	CNetworkArray( EHANDLE, m_hMyWearables, 1 );
 	CNetworkHandle( CBaseCombatWeapon, m_hActiveWeapon );
 
 	IntervalTimer m_aliveTimer;

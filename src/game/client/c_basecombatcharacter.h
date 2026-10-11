@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: Defines the client-side representation of CBaseCombatCharacter.
 //
@@ -80,6 +80,7 @@ public:
 	virtual C_BaseCombatWeapon	*GetActiveWeapon( void ) const;
 	int							WeaponCount() const;
 	virtual C_BaseCombatWeapon	*GetWeapon( int i ) const;
+	CBaseEntity *GetWearable() const { return m_hMyWearables[0].Get(); }
 
 	// This is a sort of hack back-door only used by physgun!
 	void SetAmmoCount( int iCount, int iAmmoIndex );
@@ -112,6 +113,7 @@ public:
 protected:
 	CNetworkArray( int, m_iAmmo, MAX_AMMO_TYPES );
 	CHandle<C_BaseCombatWeapon>		m_hMyWeapons[MAX_WEAPONS];
+	EHANDLE m_hMyWearables[1];
 	CHandle< C_BaseCombatWeapon > m_hActiveWeapon;
 	float m_flTimeOfLastInjury;
 	RelativeDamagedDirection_t m_nRelativeDirectionOfLastInjury;

@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. =======
 //
 // Purpose: Container that allows client & server access to data in player inventories & loadouts
 //
@@ -23,6 +23,7 @@
 
 class CPlayerInventory;
 class CEconItem;
+class CSOEconItem;
 struct baseitemcriteria_t;
 
 
@@ -153,6 +154,11 @@ public:
 	virtual void		NotifyHasNewItems() {}
 
 	bool				AddEconItem( CEconItem * pItem, bool bUpdateAckFile, bool bWriteAckFile, bool bCheckForNewItems );
+
+	// Local backend objects have independent ownership; item views only borrow them.
+	bool ApplyLocalEconItem( const CSOEconItem &item );
+	void RemoveLocalEconItem( itemid_t id );
+	void FinishLocalInventoryUpdate();
 
 	enum EInventoryItemEvent
 	{
@@ -315,6 +321,7 @@ public:
 protected:
 
 	CItemContainers	m_Items;
+	CUtlVector< CEconItem * > m_LocalEconItems;
 
 	int			m_iPendingRequests;
 	bool		m_bGotItemsFromSteamAtLeastOnce, m_bCurrentlySubscribedToSteam;

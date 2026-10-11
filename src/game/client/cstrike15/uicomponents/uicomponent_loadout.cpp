@@ -14,6 +14,8 @@
 #include "cs_weapon_parse.h"
 #include "cs_weapon_cache.h"
 #include "c_cs_player.h"
+#include "offline_inventory.h"
+#include "econ_item.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -129,15 +131,66 @@ namespace
 		if ( !pInventory )
 			return;
 
-		const CEconItemView *pItem = pInventory->FindDefaultEquippedDefinitionItemBySlot( nTeam, nSlot );
-		if ( !pItem || !pItem->GetItemDefinition() )
+		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, nSlot );
+		if ( !pItem || !pItem->IsValid() || !pItem->GetItemDefinition() || !pItem->GetItemIndex() )
 			return;
 
-		const item_definition_index_t nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
-		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %llu", szTeam, g_szLoadoutStringsSubPositions[ nSlot ],
-									CombinedItemIdMakeFromDefIndexAndPaint( nDefIndex, 0 ) )
-							   .Get() );
+		const CEconItem *pData = pInventory->GetSOCDataForItem(pItem->GetItemID());
+		if ( pData )
+		{
+			float seed=0, wear=0.01f;
+			uint32 kills=0, music=0;
+			static CSchemaAttributeDefHandle seedAttr("set item texture seed"), wearAttr("set item texture wear"), killAttr("kill eater"), musicAttr("music id");
+			FindAttribute_UnsafeBitwiseCast<attrib_value_t>(pItem,seedAttr,&seed);
+			FindAttribute_UnsafeBitwiseCast<attrib_value_t>(pItem,wearAttr,&wear);
+			bool stattrak=pItem->FindAttribute(killAttr,&kills);
+			pItem->FindAttribute(musicAttr,&music);
+			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s %llu %d %d %.6f %.0f %d %u %u",szTeam,
+				g_szLoadoutStringsSubPositions[nSlot],pItem->GetItemID(),pItem->GetItemIndex(),
+				pItem->GetCustomPaintKitIndex(),wear,seed,stattrak ? 1 : 0,kills,music));
+		}
+		else
+			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s %llu",szTeam,g_szLoadoutStringsSubPositions[nSlot],Helper_GetItemViewID(pItem)));
 	}
+
+	class CLoadoutNetworkSync : public CAutoGameSystemPerFrame
+	{
+	public:
+		CLoadoutNetworkSync() : CAutoGameSystemPerFrame("LocalLoadoutNetworkSync"), m_flNextSend(0)
+		{
+			V_memset(m_Pending,0,sizeof(m_Pending));
+		}
+		void Mark( int team, int slot )
+		{
+			if ( team>=0 && team<LOADOUT_COUNT && slot>=0 && slot<LOADOUT_POSITION_COUNT ) m_Pending[team][slot]=true;
+		}
+		virtual void LevelShutdownPostEntity() OVERRIDE { V_memset(m_Pending,0,sizeof(m_Pending)); }
+		virtual void Update( float ) OVERRIDE
+		{
+			if ( !engine->IsInGame() || engine->IsPlayingDemo() || Plat_FloatTime()<m_flNextSend ) return;
+			CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+			// One command every 100ms keeps both the net buffer and per-frame command limit safe.
+			// Owned items go first so a newly spawned player gets their skins immediately.
+			for ( int pass=0; pass<2; ++pass )
+				for ( int team=0; team<LOADOUT_COUNT; ++team )
+					for ( int slot=0; slot<LOADOUT_POSITION_COUNT; ++slot )
+					{
+						if ( !m_Pending[team][slot] ) continue;
+						const char *name=Helper_LoadoutTeamToString(team);
+						const CEconItemView *item=inventory->GetItemInLoadout(team,slot);
+						if ( !name || !item || !item->IsValid() || !item->GetItemIndex() ) { m_Pending[team][slot]=false; continue; }
+						if ( pass==0 && !item->GetItemID() ) continue;
+						m_Pending[team][slot]=false;
+						Helper_SendLoadoutSlotToServer(name,team,slot);
+						m_flNextSend=Plat_FloatTime()+0.1;
+						return;
+					}
+		}
+	private:
+		bool m_Pending[LOADOUT_COUNT][LOADOUT_POSITION_COUNT];
+		double m_flNextSend;
+	};
+	CLoadoutNetworkSync g_LoadoutNetworkSync;
 
 	void Helper_SendWholeLoadoutToServer()
 	{
@@ -151,7 +204,7 @@ namespace
 				continue;
 
 			for ( int nSlot = 0; nSlot < LOADOUT_POSITION_COUNT; ++nSlot )
-				Helper_SendLoadoutSlotToServer( szTeam, nTeam, nSlot );
+				g_LoadoutNetworkSync.Mark(nTeam,nSlot);
 		}
 	}
 }
@@ -208,10 +261,8 @@ bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szIt
 
 	if ( bEquipped && engine )
 	{
-		// [CSGO2019] Route-A: the server cannot learn about the choice through the GC (there is
-		// none in this build), so hand it over directly - otherwise the buy menu shows the
-		// equipped weapon while the server keeps giving the slot's schema default.
-		engine->ServerCmd( CFmtStr( "csgo2019_loadout_set %s %s %s", szTeam, szSlot, szItemID ).Get() );
+		OfflineInventoryEquip(unItemID,nTeam,nSlot);
+		g_LoadoutNetworkSync.Mark(nTeam,nSlot);
 	}
 
 	return bEquipped;

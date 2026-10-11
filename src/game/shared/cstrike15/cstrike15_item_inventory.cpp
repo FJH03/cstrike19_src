@@ -31,6 +31,13 @@
 #include "econ_gcmessages.h"
 #include "cs_gamerules.h"
 #include "econ_item.h"
+#include "offline_inventory.h"
+#if defined( CLIENT_DLL ) && defined( _WIN64 )
+#include "steam/isteamgamecoordinator.h"
+#include "tier1/utlstring.h"
+#include <windows.h>
+#undef GetObject
+#endif
 #include "game_item_schema.h"
 
 #ifdef CLIENT_DLL
@@ -46,6 +53,12 @@
 #include "tier0/memdbgon.h"
 
 using namespace GCSDK;
+
+#if defined( CLIENT_DLL ) && defined( _WIN64 )
+#include "offline_inventory_client.inc"
+#elif defined( CLIENT_DLL )
+bool OfflineInventoryEquip( uint64, int, int ) { return false; }
+#endif
 
 #ifdef CLIENT_DLL
 
@@ -1718,7 +1731,12 @@ int	CCSPlayerInventory::GetMaxItemCount( void ) const
 //-----------------------------------------------------------------------------
 bool CCSPlayerInventory::ClearLoadoutSlot( int iTeam, int iSlot )
 {
-	/** Removed for partner depot **/
+	if ( iTeam < 0 || iTeam >= LOADOUT_COUNT || iSlot < 0 || iSlot >= LOADOUT_POSITION_COUNT )
+		return false;
+	itemid_t previous = m_LoadoutItems[iTeam][iSlot];
+	if ( CEconItemView *item = GetInventoryItemByItemID(previous) )
+		item->UpdateEquippedState(iTeam,INVALID_EQUIPPED_SLOT);
+	m_LoadoutItems[iTeam].Set(iSlot,LOADOUT_SLOT_USE_BASE_ITEM);
 	return true;
 }
 #endif // CLIENT_DLL
