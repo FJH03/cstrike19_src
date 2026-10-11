@@ -12,6 +12,16 @@
 #include "cstrike15_item_inventory.h"
 #include "econ_item_view_helpers.h"
 #include "econ_item_constants.h"
+#include "econ_item_description.h"
+#include "vgui/ILocalize.h"
+#include "cstrike15/gameui/gameui_interface.h"
+#include "c_cs_playerresource.h"
+#include "cdll_client_int.h"
+#include <algorithm>
+#include <time.h>
+
+// Cleared by the GameUI destructor; avoid using its static object during late shutdown.
+extern CGameUI *g_pGameUI;
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -29,6 +39,13 @@
 //////////////////////////////////////////////////////////////////////////
 namespace
 {
+	bool Helper_FilterCanSwapStatTrak( const CEconItem *pItem, const CEconItem *pReference );
+
+	bool HelperJS_CanAccessMusicPreview()
+	{
+		return g_pGameUI && g_pCVar && engine && enginesound;
+	}
+
 	uint64 HelperJS_ToItemID( const v8::Local< v8::Value > &value )
 	{
 		if ( value.IsEmpty() )
@@ -64,6 +81,38 @@ namespace
 		return pItem;
 	}
 
+	const CEconMusicDefinition *HelperJS_GetMusicForItem( uint64 nItemID )
+	{
+		if ( !nItemID || !GetItemSchema() || !InventoryManager() )
+			return NULL;
+		// Validate reference music items before entering the general reference factory.
+		// In particular, unrelated malformed sticker/spray IDs must not reach that factory.
+		if ( CombinedItemIdIsDefIndexAndPaint( nItemID ) )
+		{
+			const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( CombinedItemIdGetDefIndex( nItemID ) );
+			const char *pszName = pDef ? pDef->GetDefinitionName() : NULL;
+			if ( !pszName || ( V_strcmp( pszName, "musickit" ) && V_strcmp( pszName, "musickit_default" ) ) )
+				return NULL;
+			const uint32 nMusicID = CombinedItemIdGetPaint( nItemID );
+			if ( nMusicID && !GetItemSchema()->GetMusicDefinition( nMusicID ) )
+				return NULL;
+		}
+		const CEconItemView *pItem = HelperJS_ResolveItemView( nItemID );
+		static CSchemaAttributeDefHandle hMusicID( "music id" );
+		attrib_value_t nMusicID = 0;
+		return pItem && hMusicID && pItem->FindAttribute( hMusicID, &nMusicID ) ? GetItemSchema()->GetMusicDefinition( nMusicID ) : NULL;
+	}
+
+	const CEconMusicDefinition *HelperJS_GetMusicArg( const v8::FunctionCallbackInfo< v8::Value > &args )
+	{
+		if ( !args.Length() || !GetItemSchema() )
+			return NULL;
+		const double flID = args[ 0 ]->NumberValue();
+		if ( !( flID >= 0 && flID <= 2147483647.0 ) )
+			return NULL;
+		return GetItemSchema()->GetMusicDefinition( uint32( flID ) );
+	}
+
 	const GameItemDefinition_t *HelperJS_ResolveItemDef( uint64 nItemID )
 	{
 		const CEconItemView *pItem = HelperJS_ResolveItemView( nItemID );
@@ -76,12 +125,33 @@ namespace
 		return pDef;
 	}
 
+	const CStickerKit *HelperJS_GetStickerBySlot( const CEconItemView *pItem, int nSlot )
+	{
+		if ( !pItem || nSlot < 0 || nSlot >= g_nNumStickerAttrs )
+			return NULL;
+		const uint32 nStickerID = pItem->GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 );
+		return nStickerID ? GetItemSchema()->GetStickerKitDefinition( nStickerID ) : NULL;
+	}
+
+	const CStickerKit *HelperJS_GetStickerByIndex( const CEconItemView *pItem, int nIndex )
+	{
+		if ( !pItem || nIndex < 0 )
+			return NULL;
+		const int nSlots = MIN( pItem->GetNumSupportedStickerSlots(), g_nNumStickerAttrs );
+		for ( int nSlot = 0; nSlot < nSlots; ++nSlot )
+		{
+			if ( pItem->GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 ) && nIndex-- == 0 )
+				return HelperJS_GetStickerBySlot( pItem, nSlot );
+		}
+		return NULL;
+	}
+
 	//-----------------------------------------------------------------------------
 	// [CSGO2019] Route-A local inventory ("no GC") item list.
 	//
 	// The shipping client builds its inventory view from the GC's SO cache and from
 	// scripts/inventory_structure.txt (see _official_api_730\impl\InventoryViewBuilder_730.c);
-	// neither exists in this build/depot. Until a real GC client is restored, present the
+	// the local structure is available, but the GC cache is not. Also present the
 	// schema's stock items (every definition flagged "default_slot_item") addressed by their
 	// definition+paint "faux" id - which every item getter implemented above understands.
 	//-----------------------------------------------------------------------------
@@ -131,44 +201,146 @@ SF_COMPONENT_API_DEF_END( CUiComponent_Inventory )
 // (DEFINE_PANORAMA_EVENT also sets pchEvent and registers the name with the UI engine).
 DEFINE_PANORAMA_EVENT( PanoramaComponent_Inventory_PlayerEquipSlotChanged )
 
+// Official build-730 client_panorama.dll: 0x10534C00 / 0x10534B40 (no parameters).
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_Inventory_CraftIngredientAdded );
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_Inventory_CraftIngredientRemoved );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_Inventory_CraftIngredientAdded );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_Inventory_CraftIngredientRemoved );
+
 //-----------------------------------------------------------------------------
-// [CSGO2019] Sort/filter helpers for the inventory item list panel. The official
-// implementations were removed with the rest of the inventory view code; keep the sort
-// deterministic (definition index, then pointer) and the name filter a plain substring match
-// (the official UTIL_FilterByItemName behaved the same way from the panel's point of view).
+// Official build-730 client_panorama.dll: 1004E2B0/1004E2F0, 10526FA0,
+// comparator 10530340, name filter 1089F560.
 //-----------------------------------------------------------------------------
+static ConVar cl_inventory_saved_filter2( "cl_inventory_saved_filter2", "all", FCVAR_ARCHIVE | FCVAR_RELEASE );
+static ConVar cl_inventory_saved_sort2( "cl_inventory_saved_sort2", "inv_sort_age", FCVAR_ARCHIVE | FCVAR_RELEASE );
+
 InventorySort InventorySortFromName( const char *szName )
 {
 	if ( !szName )
 		return k_InventorySort_Age;
 
-	if ( !V_stricmp( szName, "inv_sort_rarity" ) )		return k_InventorySort_Rarity;
-	if ( !V_stricmp( szName, "inv_sort_alpha" ) )		return k_InventorySort_Alpha;
-	if ( !V_stricmp( szName, "inv_sort_slot" ) )		return k_InventorySort_Slot;
-	if ( !V_stricmp( szName, "inv_sort_collection" ) )	return k_InventorySort_Collection;
-	if ( !V_stricmp( szName, "inv_sort_equipped" ) )	return k_InventorySort_Equipped;
+	if ( !V_strcmp( szName, "inv_sort_rarity" ) )		return k_InventorySort_Rarity;
+	if ( !V_strcmp( szName, "inv_sort_alpha" ) )		return k_InventorySort_Alpha;
+	if ( !V_strcmp( szName, "inv_sort_slot" ) )		return k_InventorySort_Slot;
+	if ( !V_strcmp( szName, "inv_sort_collection" ) )	return k_InventorySort_Collection;
+	if ( !V_strcmp( szName, "inv_sort_equipped" ) )	return k_InventorySort_Equipped;
 
 	return k_InventorySort_Age;
 }
 
+namespace
+{
+	// Shared with the restored filter predicate below, including its offline
+	// faux-loadout comparison when there is no SO equipped state.
+	bool Helper_FilterEquippedForClass( const CEconItemView *pItem, int nTeam );
+
+	template < typename T > int InventoryCompareDescending( T lhs, T rhs )
+	{
+		return lhs > rhs ? -1 : lhs < rhs ? 1 : 0;
+	}
+
+	enum
+	{
+		k_InventorySort_Wear = 6,
+		k_InventorySort_Paint = 7,
+		k_InventorySort_Quality = 8,
+		k_InventorySort_Definition = 9,
+	};
+
+	int CompareInventoryItems( const CEconItemView *pLHS, const CEconItemView *pRHS, int nSort )
+	{
+		if ( pLHS == pRHS )
+			return 0;
+		const bool bLHSValid = pLHS && pLHS->GetItemDefinition();
+		const bool bRHSValid = pRHS && pRHS->GetItemDefinition();
+		if ( !bLHSValid || !bRHSValid )
+			return bLHSValid == bRHSValid ? 0 : ( bLHSValid ? -1 : 1 );
+
+		int nResult = 0;
+		int nNextSort = k_InventorySort_Slot;
+		switch ( nSort )
+		{
+		case k_InventorySort_Alpha:
+			{
+				// GetItemName currently uses scratch buffers; keep each result before
+				// requesting the other. Official compares UTF-16 code units, not UTF-8.
+				locchar_t wszLeft[ 512 ], wszRight[ 512 ];
+				V_wcsncpy( wszLeft, pLHS->GetItemName(), sizeof( wszLeft ) );
+				V_wcsncpy( wszRight, pRHS->GetItemName(), sizeof( wszRight ) );
+				nResult = wcscmp( wszLeft, wszRight );
+				nNextSort = k_InventorySort_Paint;
+			}
+			break;
+		case k_InventorySort_Rarity:
+			nResult = InventoryCompareDescending( pLHS->GetItemID() ? pLHS->GetRarity() : 0, pRHS->GetItemID() ? pRHS->GetRarity() : 0 );
+			nNextSort = k_InventorySort_Quality;
+			break;
+		case k_InventorySort_Slot:
+			nResult = InventoryCompareDescending( pRHS->GetItemDefinition()->GetLoadoutSlot( 0 ), pLHS->GetItemDefinition()->GetLoadoutSlot( 0 ) );
+			nNextSort = k_InventorySort_Definition;
+			break;
+		case k_InventorySort_Collection:
+			nResult = InventoryCompareDescending( pLHS->GetItemSetIndex(), pRHS->GetItemSetIndex() );
+			nNextSort = k_InventorySort_Rarity;
+			break;
+		case k_InventorySort_Equipped:
+			{
+				bool bLeft = false, bRight = false;
+				for ( int nTeam = 0; nTeam < TEAM_MAXCOUNT; ++nTeam )
+				{
+					bLeft = bLeft || Helper_FilterEquippedForClass( pLHS, nTeam );
+					bRight = bRight || Helper_FilterEquippedForClass( pRHS, nTeam );
+				}
+				nResult = InventoryCompareDescending( bLeft, bRight );
+			}
+			break;
+		case k_InventorySort_Wear:
+			{
+				static CSchemaAttributeDefHandle hWear( "set item texture wear" );
+				float flLeft = 0.0f, flRight = 0.0f;
+				if ( hWear && pLHS->FindAttribute( hWear, &flLeft ) && pRHS->FindAttribute( hWear, &flRight ) )
+					return InventoryCompareDescending( int64( flLeft * 1000.0f ), int64( flRight * 1000.0f ) );
+				return 0;
+			}
+		case k_InventorySort_Paint:
+			{
+				const CPaintKit *pLeft = pLHS->GetCustomPaintKit(), *pRight = pRHS->GetCustomPaintKit();
+				if ( pLeft && pRight )
+					nResult = V_strcmp( pLeft->sName.String(), pRight->sName.String() );
+				nNextSort = k_InventorySort_Wear;
+			}
+			break;
+		case k_InventorySort_Quality:
+			{
+				const CEconItemQualityDefinition *pLeft = GetItemSchema()->GetQualityDefinition( pLHS->GetQuality() );
+				const CEconItemQualityDefinition *pRight = GetItemSchema()->GetQualityDefinition( pRHS->GetQuality() );
+				nResult = InventoryCompareDescending( pLeft ? pLeft->GetWeight() : 0u, pRight ? pRight->GetWeight() : 0u );
+				if ( !nResult && pLHS->GetQuality() == AE_UNUSUAL && pRHS->GetQuality() == AE_UNUSUAL )
+				{
+					CUtlSortVector< uint32 > leftTypes, rightTypes;
+					pLHS->GetKillEaterTypes( leftTypes );
+					pRHS->GetKillEaterTypes( rightTypes );
+					nResult = InventoryCompareDescending( leftTypes.Count(), rightTypes.Count() );
+				}
+				nNextSort = k_InventorySort_Alpha;
+			}
+			break;
+		case k_InventorySort_Definition:
+			nResult = InventoryCompareDescending( pLHS->GetItemIndex(), pRHS->GetItemIndex() );
+			nNextSort = k_InventorySort_Rarity;
+			break;
+		default:
+			if ( pLHS->GetItemID() || pRHS->GetItemID() )
+				return InventoryCompareDescending( pLHS->GetItemID(), pRHS->GetItemID() );
+			break;
+		}
+		return nResult ? ( nResult < 0 ? -1 : 1 ) : CompareInventoryItems( pLHS, pRHS, nNextSort );
+	}
+}
+
 int CUiComponent_Inventory::SortFunc_Helper( const CEconItemView **ppLHS, const CEconItemView **ppRHS, InventorySort eSort )
 {
-	const CEconItemView *pLHS = ppLHS ? *ppLHS : NULL;
-	const CEconItemView *pRHS = ppRHS ? *ppRHS : NULL;
-
-	if ( pLHS == pRHS )
-		return 0;
-	if ( !pLHS )
-		return 1;
-	if ( !pRHS )
-		return -1;
-
-	const item_definition_index_t nDefLHS = pLHS->GetItemDefinition() ? pLHS->GetItemDefinition()->GetDefinitionIndex() : 0;
-	const item_definition_index_t nDefRHS = pRHS->GetItemDefinition() ? pRHS->GetItemDefinition()->GetDefinitionIndex() : 0;
-	if ( nDefLHS != nDefRHS )
-		return nDefLHS < nDefRHS ? -1 : 1;
-
-	return pLHS < pRHS ? -1 : 1;
+	return CompareInventoryItems( ppLHS ? *ppLHS : NULL, ppRHS ? *ppRHS : NULL, eSort );
 }
 
 bool UTIL_FilterByItemName( const char *m_szSubStringFilter, const CEconItemView *pEconItem )
@@ -178,10 +350,9 @@ bool UTIL_FilterByItemName( const char *m_szSubStringFilter, const CEconItemView
 	if ( !pEconItem || !pEconItem->IsValid() )
 		return true;
 
-	char szName[ 256 ] = { 0 };
-	pEconItem->GetItemDisplayNameUtf8( szName, sizeof( szName ) );
-
-	return ( V_stristr( szName, m_szSubStringFilter ) == NULL );
+	locchar_t wszFilter[ 255 ] = {};
+	V_UTF8ToUnicode( m_szSubStringFilter, wszFilter, sizeof( wszFilter ) );
+	return V_wcsistr( pEconItem->GetItemName(), wszFilter ) == NULL;
 }
 
 // [CSGO2019][TEMP DIAG] Dump the local inventory view so the route-A shim can be verified
@@ -247,10 +418,83 @@ UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_Inventory, Inventory, "Inventory (
 
 CUiComponent_Inventory::CUiComponent_Inventory()
 {
+	V_strncpy( m_szInventorySort, "inv_sort_age", sizeof( m_szInventorySort ) );
+	V_strncpy( m_szInventoryFilters, "all", sizeof( m_szInventoryFilters ) );
+	m_szInventoryNameFilter[ 0 ] = 0;
+	m_bInventoryQueryInitialized = false;
+	m_StatTrakSwapItems[ 0 ] = m_StatTrakSwapItems[ 1 ] = 0;
+	m_bMusicPreviewActive = false;
 }
 
 CUiComponent_Inventory::~CUiComponent_Inventory()
 {
+	if ( m_bMusicPreviewActive && HelperJS_CanAccessMusicPreview() )
+		GameUI().SetPreviewBackgroundMusic( NULL );
+}
+
+void CUiComponent_Inventory::CopyInventoryQuerySettings( CUtlString &sort, CUtlString &filters, CUtlString &name ) const
+{
+	sort = m_szInventorySort;
+	filters = m_szInventoryFilters;
+	name = m_szInventoryNameFilter;
+}
+
+void CUiComponent_Inventory::RestoreInventoryQuerySettings( const char *sort, const char *filters, const char *name )
+{
+	V_strncpy( m_szInventorySort, sort ? sort : "inv_sort_age", sizeof( m_szInventorySort ) );
+	V_strncpy( m_szInventoryFilters, filters ? filters : "all", sizeof( m_szInventoryFilters ) );
+	V_strncpy( m_szInventoryNameFilter, name ? name : "", sizeof( m_szInventoryNameFilter ) );
+	RebuildInventoryQuery();
+}
+
+void CUiComponent_Inventory::RebuildInventoryQuery()
+{
+	// Official 10528200 keeps a filtered, sorted view that the count/index APIs
+	// enumerate. Store IDs so a later inventory update cannot leave dangling views.
+	m_vecInventoryQuery.RemoveAll();
+	CUtlVector< const CEconItemView * > items;
+	const CInventoryFilters filters( m_szInventoryFilters );
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( pInventory )
+	{
+		for ( int i = 0; i < pInventory->GetItemCount(); ++i )
+		{
+			const CEconItemView *pItem = pInventory->GetItem( i );
+			const GameItemDefinition_t *pDefinition = pItem ? pItem->GetStaticData() : NULL;
+			if ( !pItem || !pItem->IsValid() || !pDefinition || pDefinition->IsHidden() )
+				continue;
+			const uint32 unPosition = pItem->GetInventoryPosition();
+			if ( IsUnacknowledged( unPosition ) || !InventoryManager()->GetBackpackPositionFromBackend( unPosition ) )
+				continue;
+			if ( !filters.BShouldFilterItem( pItem ) && !UTIL_FilterByItemName( m_szInventoryNameFilter, pItem ) )
+				items.AddToTail( pItem );
+		}
+	}
+
+	// Offline adaptation: retain the existing schema stock/alternative weapons
+	// as faux IDs. These entries do not acquire an owned item ID or SO state.
+	const CUtlVector< uint64 > &baseItems = HelperJS_GetLocalInventory();
+	FOR_EACH_VEC( baseItems, i )
+	{
+		const CEconItemView *pItem = HelperJS_ResolveItemView( baseItems[ i ] );
+		if ( pItem && !filters.BShouldFilterItem( pItem ) && !UTIL_FilterByItemName( m_szInventoryNameFilter, pItem ) && items.Find( pItem ) == items.InvalidIndex() )
+			items.AddToTail( pItem );
+	}
+
+	const InventorySort sort = InventorySortFromName( m_szInventorySort );
+	if ( items.Count() > 1 )
+		std::stable_sort( items.Base(), items.Base() + items.Count(), [sort]( const CEconItemView *pLeft, const CEconItemView *pRight )
+		{
+			return CUiComponent_Inventory::SortFunc_Helper( &pLeft, &pRight, sort ) < 0;
+		} );
+	FOR_EACH_VEC( items, i )
+	{
+		const itemid_t nItemID = items[ i ]->GetItemID() ? items[ i ]->GetItemID() : items[ i ]->GetFauxItemIDFromDefinitionIndex();
+		if ( nItemID && m_vecInventoryQuery.Find( nItemID ) == m_vecInventoryQuery.InvalidIndex() )
+			m_vecInventoryQuery.AddToTail( nItemID );
+	}
+	// A query before schema initialization should retry when the UI asks again.
+	m_bInventoryQueryInitialized = GetItemSchema()->GetItemDefinitionCount() > 0;
 }
 
 void CUiComponent_Inventory::GetInventoryCount( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -258,7 +502,9 @@ void CUiComponent_Inventory::GetInventoryCount( const v8::FunctionCallbackInfo< 
 	v8::Isolate *pIsolate = args.GetIsolate();
 	v8::HandleScope handleScope( pIsolate );
 
-	args.GetReturnValue().Set( v8::Int32::New( pIsolate, HelperJS_GetLocalInventory().Count() ) );
+	if ( !m_bInventoryQueryInitialized )
+		RebuildInventoryQuery();
+	args.GetReturnValue().Set( v8::Int32::New( pIsolate, m_vecInventoryQuery.Count() ) );
 }
 
 void CUiComponent_Inventory::GetInventoryItemIDByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -266,7 +512,9 @@ void CUiComponent_Inventory::GetInventoryItemIDByIndex( const v8::FunctionCallba
 	v8::Isolate *pIsolate = args.GetIsolate();
 	v8::HandleScope handleScope( pIsolate );
 
-	const CUtlVector< uint64 > &inventory = HelperJS_GetLocalInventory();
+	if ( !m_bInventoryQueryInitialized )
+		RebuildInventoryQuery();
+	const CUtlVector< itemid_t > &inventory = m_vecInventoryQuery;
 	const int nIndex = ( args.Length() >= 1 && args[ 0 ]->IsNumber() ) ? args[ 0 ]->Int32Value() : -1;
 	if ( nIndex < 0 || nIndex >= inventory.Count() )
 	{
@@ -282,33 +530,61 @@ void CUiComponent_Inventory::GetInventoryItemIDByIndex( const v8::FunctionCallba
 
 void CUiComponent_Inventory::SetInventorySortAndFilters( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	if ( args.Length() >= 1 && args[ 0 ]->IsString() )
+	// Official 10528050: (sort, unused bool, filters, "save"/"load", name).
+	// The second argument does not control persistence.
+	bool bSave = false, bLoad = false;
+	if ( args.Length() > 3 && args[ 3 ]->IsString() )
 	{
-		v8::String::Utf8Value szSort( args[ 0 ] );
-		if ( *szSort && **szSort )
-		{
-			ConVarRef savedSort( "cl_inventory_saved_sort2" );
-			if ( savedSort.IsValid() )
-				savedSort.SetValue( *szSort );
-		}
+		v8::String::Utf8Value control( args[ 3 ] );
+		bSave = *control && !V_strcmp( *control, "save" );
+		bLoad = *control && !V_strcmp( *control, "load" );
 	}
+	if ( args.Length() > 0 && args[ 0 ]->IsString() )
+	{
+		v8::String::Utf8Value sort( args[ 0 ] );
+		const char *pszSort = bLoad ? cl_inventory_saved_sort2.GetString() : ( *sort ? *sort : "" );
+		if ( bSave )
+			cl_inventory_saved_sort2.SetValue( pszSort );
+		V_strncpy( m_szInventorySort, pszSort, sizeof( m_szInventorySort ) );
+	}
+	else
+	{
+		Warning( "ActionScript passed undefined param for sort method to SetInventorySortAndFilters!\n" );
+		V_strncpy( m_szInventorySort, "none", sizeof( m_szInventorySort ) );
+	}
+	if ( args.Length() > 2 && args[ 2 ]->IsString() )
+	{
+		v8::String::Utf8Value filter( args[ 2 ] );
+		const char *pszFilter = bLoad ? cl_inventory_saved_filter2.GetString() : ( *filter ? *filter : "" );
+		if ( bSave )
+			cl_inventory_saved_filter2.SetValue( pszFilter );
+		V_strncpy( m_szInventoryFilters, pszFilter, sizeof( m_szInventoryFilters ) );
+	}
+	else
+	{
+		Warning( "ActionScript passed undefined param for filters to SetInventorySortAndFilters!\n" );
+		V_strncpy( m_szInventoryFilters, "all", sizeof( m_szInventoryFilters ) );
+	}
+	m_szInventoryNameFilter[ 0 ] = 0;
+	if ( args.Length() > 4 && args[ 4 ]->IsString() )
+	{
+		v8::String::Utf8Value name( args[ 4 ] );
+		V_strncpy( m_szInventoryNameFilter, *name ? *name : "", sizeof( m_szInventoryNameFilter ) );
+	}
+	if ( bSave )
+		engine->ClientCmd_Unrestricted( "host_writeconfig\n" );
+	RebuildInventoryQuery();
 }
 
 void CUiComponent_Inventory::GetSavedSortMethod( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// Official reads the saved sort out of a ConVar (cl_inventory_saved_sort2).
-	ConVarRef savedSort( "cl_inventory_saved_sort2" );
-	const char *szSaved = savedSort.IsValid() ? savedSort.GetString() : "";
-	if ( !szSaved || !szSaved[ 0 ] )
-		szSaved = "inv_sort_age";
-
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szSaved ) );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), cl_inventory_saved_sort2.GetString() ) );
 }
 
 void CUiComponent_Inventory::GetSavedFilterMethod( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official 105292F0 returns a string, not an integer.
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), cl_inventory_saved_filter2.GetString() ) );
 }
 
 void CUiComponent_Inventory::GetSortMethodsCount( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -421,15 +697,23 @@ void CUiComponent_Inventory::GetItemName( const v8::FunctionCallbackInfo< v8::Va
 
 void CUiComponent_Inventory::GetItemType( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [CSGO2019] Restored: the tooltip sets its "rarity" variable straight from this string
-	// (no $.Localize call), so return the definition's item_type_name token
-	// ("#CSGO_Type_MusicKit", ...) - the UI resolves "#" tokens itself.
-	v8::Isolate *pIsolate = args.GetIsolate();
-	v8::HandleScope handleScope( pIsolate );
-
-	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
-	const char *szTypeName = pDef ? pDef->GetItemTypeName() : NULL;
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szTypeName ? szTypeName : "" ) );
+	// Official build-730 client_panorama.dll 1052A0D0: localized rarity + type.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+	if ( !pDef )
+		return;
+	wchar_t wszType[ 256 ] = {};
+	if ( g_pVGuiLocalize )
+	{
+		const CEconItemRarityDefinition *pRarity = GetItemSchema()->GetRarityDefinition( pItem->GetRarity() );
+		const char *szRarityToken = pRarity ? ( StringHasPrefix( pDef->GetDefinitionName(), "weapon_" ) ? pRarity->GetWepLocKey() : pRarity->GetLocKey() ) : "";
+		const wchar_t *pType = g_pVGuiLocalize->Find( pDef->GetItemTypeName() );
+		const wchar_t *pRarityName = g_pVGuiLocalize->Find( szRarityToken );
+		const wchar_t *pFormat = g_pVGuiLocalize->Find( "#RarityTypeDesc" );
+		if ( pFormat )
+			g_pVGuiLocalize->ConstructString( wszType, sizeof( wszType ), pFormat, 2, pRarityName ? pRarityName : L"", pType ? pType : L"" );
+	}
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )wszType ) );
 }
 
 void CUiComponent_Inventory::GetItemBaseName( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -473,44 +757,91 @@ void CUiComponent_Inventory::GetItemRarity( const v8::FunctionCallbackInfo< v8::
 
 void CUiComponent_Inventory::GetItemGifterXuid( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 10529750: absent attribute is undefined.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	static CSchemaAttributeDefHandle hGifterAccountID( "gifter account id" );
+	attrib_value_t unAccountID = 0;
+	if ( pItem && pItem->FindAttribute( hGifterAccountID, &unAccountID ) && unAccountID &&
+		steamapicontext && steamapicontext->SteamUtils() )
+	{
+		const CSteamID gifter( unAccountID, steamapicontext->SteamUtils()->GetConnectedUniverse(), k_EAccountTypeIndividual );
+		char szXuid[ 32 ];
+		V_snprintf( szXuid, sizeof( szXuid ), "%llu", gifter.ConvertToUint64() );
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szXuid ) );
+	}
 }
 
 void CUiComponent_Inventory::GetItemPickupMethod( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 10529850, table 10B92C98.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem )
+		return;
+	uint32 nMethod = uint32( GetUnacknowledgedReason( pItem->GetInventoryPosition() ) ) - 1;
+	if ( nMethod >= UNACK_NUM_METHODS )
+		nMethod = 0;
+	const char *szMethod = g_pszItemPickupMethodStringsUnloc[ nMethod ];
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szMethod ? szMethod : "" ) );
 }
 
 void CUiComponent_Inventory::GetItemStickerSlotCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x105298D0.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem && pItem->GetStaticData() )
+		args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), pItem->GetNumSupportedStickerSlots() ) );
 }
 
 void CUiComponent_Inventory::GetItemStickerImageBySlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10529960; this is a physical slot.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem && args.Length() > 1 )
+	{
+		const CStickerKit *pSticker = HelperJS_GetStickerBySlot( pItem, args[ 1 ]->Int32Value() );
+		if ( pSticker )
+			args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pSticker->GetInventoryImage() ) );
+	}
 }
 
 void CUiComponent_Inventory::GetItemStickerCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10529A20; count nonempty supported slots.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem || !pItem->GetStaticData() )
+		return;
+	int nCount = 0;
+	const int nSlots = MIN( pItem->GetNumSupportedStickerSlots(), g_nNumStickerAttrs );
+	for ( int nSlot = 0; nSlot < nSlots; ++nSlot )
+	{
+		if ( pItem->GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 ) )
+			++nCount;
+	}
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nCount ) );
 }
 
 void CUiComponent_Inventory::GetItemStickerNameByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10529AC0; dense index, unlocalized token.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem && args.Length() > 1 )
+	{
+		const CStickerKit *pSticker = HelperJS_GetStickerByIndex( pItem, args[ 1 ]->Int32Value() );
+		if ( pSticker )
+			args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pSticker->sItemName.String() ) );
+	}
 }
 
 void CUiComponent_Inventory::GetItemStickerImageByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10529BB0; empty slots do not consume an index.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem && args.Length() > 1 )
+	{
+		const CStickerKit *pSticker = HelperJS_GetStickerByIndex( pItem, args[ 1 ]->Int32Value() );
+		if ( pSticker )
+			args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pSticker->GetInventoryImage() ) );
+	}
 }
 
 void CUiComponent_Inventory::PreviewStickerInModelPanel( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -521,8 +852,18 @@ void CUiComponent_Inventory::PreviewStickerInModelPanel( const v8::FunctionCallb
 
 void CUiComponent_Inventory::IsItemStickerAtExtremeWear( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll: 0x10529DD0; use the kit's own wear limits.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem || args.Length() < 2 || !CSInventoryManager()->GetLocalCSInventory() )
+		return;
+	const int nSlot = args[ 1 ]->Int32Value();
+	if ( nSlot < 0 || nSlot >= pItem->GetNumSupportedStickerSlots() )
+		return;
+	const CStickerKit *pSticker = HelperJS_GetStickerBySlot( pItem, nSlot );
+	if ( !pSticker )
+		return;
+	const float flWear = pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), MAX( pSticker->flWearMin, flWear ) >= pSticker->flWearMax ) );
 }
 
 void CUiComponent_Inventory::WearItemSticker( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -545,20 +886,41 @@ void CUiComponent_Inventory::PeelEffectStickerBySlot( const v8::FunctionCallback
 
 void CUiComponent_Inventory::IsItemUnusual( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll 10529FE0.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem )
+		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), pItem->GetQuality() == AE_UNUSUAL ) );
 }
 
 void CUiComponent_Inventory::IsItemDefault( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll 1052A050: reference views have no owned ID.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pItem )
+		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), pItem->GetItemID() == 0 ) );
 }
 
 void CUiComponent_Inventory::GetItemDescription( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 1052A260 / formatter 10530AA0.
+	uint32 unMask = ~uint32( kDescLineFlag_Scorecard );
+	if ( args.Length() > 1 && args[ 1 ]->IsString() )
+	{
+		v8::String::Utf8Value filter( args[ 1 ] );
+		const char *pszFilter = *filter ? *filter : "";
+		unMask = V_strstr( pszFilter, "default" ) ? ~uint32( kDescLineFlag_Scorecard ) : 0;
+		if ( V_strstr( pszFilter, "-lootlist" ) ) unMask &= ~uint32( kDescLineFlag_LootList );
+		else if ( V_strstr( pszFilter, "lootlist" ) ) unMask |= kDescLineFlag_LootList;
+		if ( V_strstr( pszFilter, "-detailedinfo" ) ) unMask &= ~uint32( kDescLineFlag_DetailedInfo );
+		else if ( V_strstr( pszFilter, "detailedinfo" ) ) unMask |= kDescLineFlag_DetailedInfo;
+		if ( V_strstr( pszFilter, "scorecard" ) ) unMask |= kDescLineFlag_Scorecard;
+	}
+	if ( !unMask )
+		return;
+	locchar_t wszDescription[ 4096 ] = {};
+	if ( const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) ) )
+		FormatEconItemDescriptionHTML( *pItem->GetDescription(), wszDescription, ARRAYSIZE( wszDescription ), unMask );
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )wszDescription ) );
 }
 
 void CUiComponent_Inventory::GetItemAttributeValue( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -767,26 +1129,44 @@ void CUiComponent_Inventory::GetSet( const v8::FunctionCallbackInfo< v8::Value >
 
 void CUiComponent_Inventory::GetSetCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x1052C530.
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), GetItemSchema()->GetItemSetCount() ) );
 }
 
 void CUiComponent_Inventory::GetSetItemCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x1052C560.
+	const int nSet = args.Length() > 0 ? args[ 0 ]->Int32Value() : -1;
+	const CEconItemSetDefinition *pSet = GetItemSchema()->GetItemSetByIndex( nSet );
+	if ( pSet )
+		args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), pSet->GetItemCount() ) );
 }
 
 void CUiComponent_Inventory::GetSetItemNameByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x1052C5C0. This is the localized
+	// base item name, not the painted item's display name or its localization token.
+	const int nSet = args.Length() > 0 ? args[ 0 ]->Int32Value() : -1;
+	const int nItem = args.Length() > 1 ? args[ 1 ]->Int32Value() : -1;
+	const CEconItemSetDefinition *pSet = GetItemSchema()->GetItemSetByIndex( nSet );
+	if ( !pSet || nItem < 0 || nItem >= pSet->GetItemCount() )
+		return;
+	const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( pSet->GetItemDef( nItem ) );
+	const char *szName = pDef ? pDef->GetItemBaseName() : NULL;
+	if ( szName && *szName && g_pVGuiLocalize )
+	{
+		const wchar_t *wszName = g_pVGuiLocalize->Find( szName );
+		args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )( wszName ? wszName : L"" ) ) );
+	}
 }
 
 void CUiComponent_Inventory::GetSetNameByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x1052C6A0.
+	const int nSet = args.Length() > 0 ? args[ 0 ]->Int32Value() : -1;
+	const CEconItemSetDefinition *pSet = GetItemSchema()->GetItemSetByIndex( nSet );
+	if ( pSet )
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pSet->GetName() ) );
 }
 
 void CUiComponent_Inventory::GetWear( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -883,8 +1263,16 @@ void CUiComponent_Inventory::IsMarketable( const v8::FunctionCallbackInfo< v8::V
 
 void CUiComponent_Inventory::IsDeletable( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll: 0x1052D7F0 / 0x1052D6D0.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
+	static CSchemaAttributeDefHandle hSeasonAccess( "season access" );
+	const bool bDeletable = pDef && pItem->GetItemID() &&
+		( pDef->GetCapabilities() & ITEM_CAP_CAN_DELETE ) != 0 &&
+		!::FindAttribute( pItem, hSeasonAccess ) &&
+		V_strncmp( pDef->GetRawDefinition()->GetString( "item_slot", "" ), "flair", 5 ) != 0 &&
+		pItem->GetQuality() != AE_SELFMADE;
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bDeletable ) );
 }
 
 void CUiComponent_Inventory::CanTradeUp( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -910,8 +1298,10 @@ void CUiComponent_Inventory::IsTool( const v8::FunctionCallbackInfo< v8::Value >
 
 void CUiComponent_Inventory::GetToolType( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x1052F070. Supply crates are excluded.
+	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pDef && pDef->IsToolAndNotACrate() )
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pDef->GetEconTool()->GetTypeName() ) );
 }
 
 void CUiComponent_Inventory::UseTool( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1089,92 +1479,147 @@ void CUiComponent_Inventory::LaunchWeaponPreviewPanel( const v8::FunctionCallbac
 
 void CUiComponent_Inventory::GetItemSelectSound( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x105301A0; this API decodes a definition ID.
+	const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( ( item_definition_index_t )HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pDef && pDef->GetRawDefinition() )
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pDef->GetRawDefinition()->GetString( "mouse_pressed_sound", "" ) ) );
 }
 
 void CUiComponent_Inventory::GetItemMoveSound( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530260.
+	const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( ( item_definition_index_t )HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pDef && pDef->GetRawDefinition() )
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pDef->GetRawDefinition()->GetString( "drop_sound", "" ) ) );
 }
 
 void CUiComponent_Inventory::ClearCraftIngredients( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530D60.
+	m_vecCraftIngredients.RemoveAll();
+	panorama::DispatchEvent( PanoramaComponent_Inventory_CraftIngredientRemoved(), NULL );
 }
 
 void CUiComponent_Inventory::AddCraftIngredient( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530D80 / 0x10530E10.
+	const itemid_t nItemID = HelperJS_GetItemIDArg( args, 0 );
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pInventory || !pInventory->GetInventoryItemByItemID( nItemID ) )
+		return;
+	const bool bAdded = m_vecCraftIngredients.Count() < 10 &&
+		m_vecCraftIngredients.Find( nItemID ) == m_vecCraftIngredients.InvalidIndex();
+	if ( bAdded )
+	{
+		m_vecCraftIngredients.AddToTail( nItemID );
+		panorama::DispatchEvent( PanoramaComponent_Inventory_CraftIngredientAdded(), NULL );
+	}
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bAdded ) );
 }
 
 void CUiComponent_Inventory::RemoveCraftIngredient( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530E80; removal swaps in the last entry.
+	const itemid_t nItemID = HelperJS_GetItemIDArg( args, 0 );
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pInventory || !pInventory->GetInventoryItemByItemID( nItemID ) )
+		return;
+	m_vecCraftIngredients.FindAndFastRemove( nItemID );
+	panorama::DispatchEvent( PanoramaComponent_Inventory_CraftIngredientRemoved(), NULL );
 }
 
 void CUiComponent_Inventory::GetCraftIngredientCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530F10.
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), m_vecCraftIngredients.Count() ) );
 }
 
 void CUiComponent_Inventory::GetCraftIngredientByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530F30; preserve the full 64-bit ID.
+	const int nIndex = args.Length() ? args[ 0 ]->Int32Value() : -1;
+	if ( !m_vecCraftIngredients.IsValidIndex( nIndex ) )
+		return;
+	char szItemID[ 32 ];
+	V_snprintf( szItemID, sizeof( szItemID ), "%llu", m_vecCraftIngredients[ nIndex ] );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szItemID ) );
 }
 
 void CUiComponent_Inventory::GetMaxCraftIngredientsNeeded( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530FA0.
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	int nMax = 0;
+	// The inventory helper assumes that a selected recipe exists.
+	if ( pInventory && ( pInventory->GetTargetCraftRecipe() < 0 ||
+		pInventory->GetRecipeDef( pInventory->GetTargetCraftRecipe() ) ) )
+		nMax = pInventory->GetMaxCraftIngredientsNeeded( m_vecCraftIngredients );
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nMax ) );
 }
 
 void CUiComponent_Inventory::GetMarketCraftCompletionLink( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10530FF0 / 0x10614520.
+	char szLink[ 512 ] = { 0 };
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( pInventory && steamapicontext && steamapicontext->SteamUtils() &&
+		( pInventory->GetTargetCraftRecipe() < 0 || pInventory->GetRecipeDef( pInventory->GetTargetCraftRecipe() ) ) )
+		pInventory->GetMarketCraftCompletionLink( m_vecCraftIngredients, szLink, sizeof( szLink ) );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szLink ) );
 }
 
 void CUiComponent_Inventory::GetPossibleCraftResultsCount( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10531040.
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	const int nCount = pInventory ? pInventory->GetPossibleCraftResultsCount( m_vecCraftIngredients ) : 0;
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nCount ) );
 }
 
 void CUiComponent_Inventory::GetPossibleCraftResultID( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x105310A0.
+	const int nIndex = args.Length() ? args[ 0 ]->Int32Value() : -1;
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	const int nRecipe = pInventory && nIndex >= 0 ? pInventory->GetPossibleCraftResultID( m_vecCraftIngredients, nIndex ) : -1;
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nRecipe ) );
 }
 
 void CUiComponent_Inventory::GetPossibleCraftResultName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10531120.
+	const int nIndex = args.Length() ? args[ 0 ]->Int32Value() : -1;
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	const wchar_t *pName = pInventory && nIndex >= 0 ? pInventory->GetPossibleCraftResultName( m_vecCraftIngredients, nIndex ) : L"";
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )( pName ? pName : L"" ) ) );
 }
 
 void CUiComponent_Inventory::GetPossibleCraftResultDescription( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10531210.
+	const int nIndex = args.Length() ? args[ 0 ]->Int32Value() : -1;
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	const wchar_t *pDescription = pInventory && nIndex >= 0 ? pInventory->GetPossibleCraftResultDescription( m_vecCraftIngredients, nIndex ) : L"";
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )( pDescription ? pDescription : L"" ) ) );
 }
 
 void CUiComponent_Inventory::SetCraftTarget( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x10531280.
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( pInventory && args.Length() )
+		pInventory->SetTargetCraftRecipe( args[ 0 ]->Int32Value() );
 }
 
 void CUiComponent_Inventory::IsCraftReady( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll: 0x105312C0.
+	CPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( pInventory )
+	{
+		int16 nRecipe = 0;
+		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), pInventory->IsCraftReady( m_vecCraftIngredients, nRecipe ) ) );
+	}
 }
 
 void CUiComponent_Inventory::CraftIngredients( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1185,14 +1630,32 @@ void CUiComponent_Inventory::CraftIngredients( const v8::FunctionCallbackInfo< v
 
 void CUiComponent_Inventory::PlayItemPreviewMusic( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 0x10531390 reads the item ID from arg 1.
+	if ( args.Length() < 2 || !args[ 1 ]->IsString() || !HelperJS_CanAccessMusicPreview() )
+		return;
+	const CEconMusicDefinition *pMusic = HelperJS_GetMusicForItem( HelperJS_GetItemIDArg( args, 1 ) );
+	const char *pszPrefix = pMusic ? pMusic->GetName() : NULL;
+	if ( !pszPrefix || !*pszPrefix )
+		return;
+	ConVarRef masterVolume( "snd_musicvolume_fixed", true );
+	ConVarRef menuVolume( "snd_menumusic_volume", true );
+	if ( !masterVolume.IsValid() || !menuVolume.IsValid() )
+		return;
+	// SetPreviewBackgroundMusic saves current settings. Restore them before switching
+	// previews so a second Play call cannot replace the saved values with defaults.
+	if ( m_bMusicPreviewActive )
+		GameUI().SetPreviewBackgroundMusic( NULL );
+	GameUI().SetPreviewBackgroundMusic( pszPrefix );
+	m_bMusicPreviewActive = true;
 }
 
 void CUiComponent_Inventory::StopItemPreviewMusic( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 0x10531470.
+	// Leave another subsystem's music alone when this API has not started a preview.
+	if ( m_bMusicPreviewActive && HelperJS_CanAccessMusicPreview() )
+		GameUI().SetPreviewBackgroundMusic( NULL );
+	m_bMusicPreviewActive = false;
 }
 
 void CUiComponent_Inventory::CancelQuestAudio( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1209,38 +1672,83 @@ void CUiComponent_Inventory::IsQuestAudioPlaying( const v8::FunctionCallbackInfo
 
 void CUiComponent_Inventory::GetMusicIDForPlayer( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 0x10531680, resolver 0x105314E0.
+	// In a match use replicated music IDs; outside it only inspect our actual loadout.
+	uint32 nMusicID = 0;
+	if ( args.Length() && args[ 0 ]->IsString() )
+	{
+		v8::String::Utf8Value szXuid( args[ 0 ] );
+		CSteamID steamID( *szXuid ? Q_atoui64( *szXuid ) : 0 );
+		const XUID nXuid = steamID.IsValid() && ( steamID.BIndividualAccount() || steamID.GetEAccountType() == k_EAccountTypeAnonUser ) ? steamID.ConvertToUint64() : 0;
+		if ( g_PR )
+		{
+			if ( engine && engine->IsConnected() )
+			{
+				C_CS_PlayerResource *pCSResource = dynamic_cast< C_CS_PlayerResource * >( g_PR );
+				if ( pCSResource )
+				{
+					for ( int i = 1; i <= MAX_PLAYERS; ++i )
+					{
+						if ( g_PR->IsConnected( i ) && g_PR->GetXuid( i ) == nXuid )
+							nMusicID = pCSResource->GetMusicID( i );
+					}
+				}
+			}
+		}
+		else if ( nXuid && steamapicontext && steamapicontext->SteamUser() && steamapicontext->SteamUser()->GetSteamID().ConvertToUint64() == nXuid )
+		{
+			CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+			const CEconItemView *pItem = pInventory ? pInventory->GetItemInLoadout( TEAM_UNASSIGNED, LOADOUT_POSITION_MUSICKIT ) : NULL;
+			static CSchemaAttributeDefHandle hMusicID( "music id" );
+			if ( pItem && pItem->IsValid() && hMusicID )
+				pItem->FindAttribute( hMusicID, &nMusicID );
+		}
+	}
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nMusicID ) );
 }
 
 void CUiComponent_Inventory::GetMusicNameFromMusicID( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 0x10531730 returns the localization token.
+	const CEconMusicDefinition *pMusic = HelperJS_GetMusicArg( args );
+	const char *pszName = pMusic ? pMusic->GetNameLocToken() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszName ? pszName : "" ) );
 }
 
 void CUiComponent_Inventory::GetItemInventoryImageFromMusicID( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 0x10531790 returns an econ image stem.
+	const CEconMusicDefinition *pMusic = HelperJS_GetMusicArg( args );
+	const char *pszImage = pMusic ? pMusic->GetInventoryImage() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszImage ? pszImage : "" ) );
 }
 
 void CUiComponent_Inventory::GetMusicDescription( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 0x105317F0 resolves the item ID in arg 1.
+	if ( args.Length() < 2 || !args[ 1 ]->IsString() )
+		return;
+	const CEconMusicDefinition *pMusic = HelperJS_GetMusicForItem( HelperJS_GetItemIDArg( args, 1 ) );
+	if ( pMusic )
+	{
+		const char *pszDescription = pMusic->GetDescription();
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszDescription ? pszDescription : "" ) );
+	}
 }
 
 void CUiComponent_Inventory::TestMusicVolume( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 0x105318D0, threshold double 0x10C0E790.
+	ConVarRef masterVolume( "snd_musicvolume_fixed", true );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), masterVolume.IsValid() && double( masterVolume.GetFloat() ) >= 0.03 ) );
 }
 
 void CUiComponent_Inventory::SetDefaultMusicVolume( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 0x10531940 sets the master music volume to 0.7.
+	ConVarRef masterVolume( "snd_musicvolume_fixed", true );
+	if ( masterVolume.IsValid() )
+		masterVolume.SetValue( 0.7f );
 }
 
 void CUiComponent_Inventory::GetTradeUpContractItemID( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1305,8 +1813,15 @@ void CUiComponent_Inventory::IsCouponCrate( const v8::FunctionCallbackInfo< v8::
 
 void CUiComponent_Inventory::GetItemSet( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 10531A80 reads the definition index
+	// in the low 16 bits, then tags/ItemSet/tag_value (not an owned collection index).
+	const uint16 nDefinition = uint16( HelperJS_GetItemIDArg( args, 0 ) );
+	const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( nDefinition );
+	if ( !pDef )
+		return;
+	KeyValues *pTags = pDef->GetRawDefinition()->FindKey( "tags" );
+	KeyValues *pItemSet = pTags ? pTags->FindKey( "ItemSet" ) : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pItemSet ? pItemSet->GetString( "tag_value", "" ) : "" ) );
 }
 
 void CUiComponent_Inventory::CheckCampaignOwnership( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1461,8 +1976,17 @@ void CUiComponent_Inventory::GetRequiredPointsForUpgrade( const v8::FunctionCall
 
 void CUiComponent_Inventory::GetItemTypeFromEnum( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 10531D40 uses the schema enum table.
+	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( pDef )
+	{
+		// PchNameFromEItemType is declared but absent from this partner depot.
+		static const char *s_pszTypes[] = { "none", "coupon", "campaign", "self_opening_purchase",
+			"operation_coin", "prestige_coin", "type_tool", "game_license", "fan_shield" };
+		const int nType = pDef->GetItemType();
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(),
+			( nType >= 0 && nType < ARRAYSIZE( s_pszTypes ) ) ? s_pszTypes[ nType ] : "Unknown" ) );
+	}
 }
 
 void CUiComponent_Inventory::DoesUserOwnQuest( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1515,8 +2039,20 @@ void CUiComponent_Inventory::OnViewOffers( const v8::FunctionCallbackInfo< v8::V
 
 void CUiComponent_Inventory::CanUseStattTrakSwap( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll 10533090 / 1063B510: only actual
+	// inventory items qualify. Remember accepted IDs without retaining item pointers.
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	const itemid_t nFirstID = HelperJS_GetItemIDArg( args, 0 );
+	const itemid_t nSecondID = HelperJS_GetItemIDArg( args, 1 );
+	const CEconItemView *pFirst = pInventory ? pInventory->GetInventoryItemByItemID( nFirstID ) : NULL;
+	const CEconItemView *pSecond = pInventory ? pInventory->GetInventoryItemByItemID( nSecondID ) : NULL;
+	const bool bCompatible = pFirst && pSecond && Helper_FilterCanSwapStatTrak( pFirst->GetSOCData(), pSecond->GetSOCData() );
+	if ( bCompatible )
+	{
+		m_StatTrakSwapItems[ 0 ] = nFirstID;
+		m_StatTrakSwapItems[ 1 ] = nSecondID;
+	}
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bCompatible ) );
 }
 
 void CUiComponent_Inventory::GetDecodeableRestriction( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1542,14 +2078,52 @@ void CUiComponent_Inventory::GetItemDefinitionName( const v8::FunctionCallbackIn
 
 void CUiComponent_Inventory::GetSprayTintColorCode( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 105321B0 / 10532000.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	static CSchemaAttributeDefHandle hTint( "spray tint id" );
+	uint32 nTint = 0;
+	const char *pszColor = "";
+	if ( pItem && hTint && pItem->FindAttribute( hTint, &nTint ) && uint8( nTint ) )
+	{
+		const CEconGraffitiTintDefinition *pTint = GetItemSchema()->GetGraffitiTintDefinitionByID( uint8( nTint ) );
+		if ( pTint && pTint->GetHexColor() )
+			pszColor = pTint->GetHexColor();
+	}
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszColor ) );
 }
 
 void CUiComponent_Inventory::GetSprayChargesAsBaseline( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll 10532200: for a sealed spray,
+	// find the first opened spray with the same kit/tint and nonzero charges.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	static CSchemaItemDefHandle hSealed( "spray" ), hOpened( "spraypaint" );
+	static CSchemaAttributeDefHandle hCharges( "sprays remaining" ), hTint( "spray tint id" );
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pItem || !hSealed || !hOpened || !hCharges || !hTint || !pInventory ||
+		pItem->GetItemDefinition()->GetDefinitionIndex() != hSealed->GetDefinitionIndex() )
+		return;
+	const uint32 nKit = pItem->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
+	if ( !nKit )
+		return;
+	uint32 nTint = 0, nResult = 0;
+	pItem->FindAttribute( hTint, &nTint );
+	for ( int i = 0; i < pInventory->GetItemCount(); ++i )
+	{
+		const CEconItemView *pOpened = pInventory->GetItem( i );
+		if ( !pOpened || !pOpened->IsValid() ||
+			pOpened->GetItemDefinition()->GetDefinitionIndex() != hOpened->GetDefinitionIndex() ||
+			pOpened->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 ) != nKit )
+			continue;
+		uint32 nOpenedTint = 0, nCharges = 0;
+		pOpened->FindAttribute( hTint, &nOpenedTint );
+		if ( nOpenedTint == nTint && pOpened->FindAttribute( hCharges, &nCharges ) && nCharges )
+		{
+			nResult = nCharges;
+			break;
+		}
+	}
+	args.GetReturnValue().Set( v8::Integer::NewFromUnsigned( args.GetIsolate(), nResult ) );
 }
 
 void CUiComponent_Inventory::GetCacheTypeElementsCount( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1672,12 +2246,10 @@ void CUiComponent_Inventory::GetSubCategories( const v8::FunctionCallbackInfo< v
 	v8::HandleScope handleScope( pIsolate );
 
 	CUtlString szResult;
-	const char *szCategoryName = "";
 	CPlayerInventory::CClientInventoryViewTier *pRoot = CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView();
 	if ( pRoot && args.Length() >= 1 && args[ 0 ]->IsString() )
 	{
 		v8::String::Utf8Value szCategory( args[ 0 ] );
-		szCategoryName = ( *szCategory && **szCategory ) ? *szCategory : "";
 		CPlayerInventory::CClientInventoryViewTier *pCategory = ( *szCategory && **szCategory ) ? pRoot->Find( *szCategory ) : NULL;
 		if ( pCategory )
 		{
@@ -1688,10 +2260,6 @@ void CUiComponent_Inventory::GetSubCategories( const v8::FunctionCallbackInfo< v
 			}
 		}
 	}
-
-	// [CSGO2019][TEMP DIAG] Which sub category tags the inventory UI is offered (empty 手套 /
-	// 音乐盒 tabs).
-	Msg( "[inv subcat] category '%s' -> '%s'\n", szCategoryName, szResult.Get() ? szResult.Get() : "" );
 
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult.Get() ? szResult.Get() : "" ) );
 }
@@ -1716,26 +2284,79 @@ void CUiComponent_Inventory::GetGroupItemCount( const v8::FunctionCallbackInfo< 
 
 void CUiComponent_Inventory::GetTag( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 10534290: first value for a category.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem || !pItem->GetStaticData() )
+		return;
+	const char *szValue = "";
+	if ( args.Length() > 1 && args[ 1 ]->IsString() )
+	{
+		v8::String::Utf8Value category( args[ 1 ] );
+		CEconItemView::MapTags_t::IndexType_t nIndex;
+		const char *szTag = pItem->GetTagValue( *category, nIndex );
+		if ( szTag )
+			szValue = szTag;
+	}
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szValue ) );
 }
 
 void CUiComponent_Inventory::HasTag( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build-730 client_panorama.dll 105341C0: category and value are optional.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem || !pItem->GetStaticData() )
+		return;
+	CUtlString category, value;
+	const bool bCategory = args.Length() > 1 && args[ 1 ]->IsString();
+	const bool bValue = args.Length() > 2 && args[ 2 ]->IsString();
+	if ( bCategory )
+	{
+		v8::String::Utf8Value text( args[ 1 ] );
+		category = *text;
+	}
+	if ( bValue )
+	{
+		v8::String::Utf8Value text( args[ 2 ] );
+		value = *text;
+	}
+	const bool bFound = ( bCategory || bValue ) && pItem->HasTag( bCategory ? category.String() : NULL, bValue ? value.String() : NULL );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bFound ) );
 }
 
 void CUiComponent_Inventory::GetTagString( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll 10534120: tags populate this shared lookup.
+	const wchar_t *pText = L"";
+	if ( args.Length() && args[ 0 ]->IsString() )
+	{
+		v8::String::Utf8Value tag( args[ 0 ] );
+		const auto *pLookup = CEconItemView::s_GetTagsTokenLookup();
+		const int nIndex = pLookup->Find( *tag );
+		if ( pLookup->IsValidIndex( nIndex ) && pLookup->Element( nIndex ).Get() )
+			pText = pLookup->Element( nIndex ).Get();
+	}
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )pText ) );
 }
 
 void CUiComponent_Inventory::BuildItemTagsObject( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Object::New( args.GetIsolate() ) );
+	// Official build-730 client_panorama.dll 105343E0: map indices identify objects
+	// with a single category:value property; duplicate categories remain separate.
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem || !pItem->GetStaticData() )
+		return;
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::Local< v8::Object > result = v8::Object::New( pIsolate );
+	const CEconItemView::MapTags_t *pTags = pItem->GetTags();
+	for ( int nIndex = pTags->FirstInorder(); nIndex != pTags->InvalidIndex(); nIndex = pTags->NextInorder( nIndex ) )
+	{
+		v8::Local< v8::Object > tag = v8::Object::New( pIsolate );
+		const char *szCategory = pTags->Key( nIndex ).Get();
+		const char *szValue = pTags->Element( nIndex ).Get();
+		tag->Set( v8::String::NewFromUtf8( pIsolate, szCategory ? szCategory : "" ), v8::String::NewFromUtf8( pIsolate, szValue ? szValue : "" ) );
+		result->Set( uint32( nIndex ), tag );
+	}
+	args.GetReturnValue().Set( result );
 }
 
 //-----------------------------------------------------------------------------
@@ -1861,106 +2482,324 @@ const char * CUiComponent_Inventory::GetEconItemDefinition( uint32 arg0 )
 }
 
 //////////////////////////////////////////////////////////////////////////
-// [CSGO2019] CInventoryFilters
-//
-// See the declaration in uicomponent_inventory.h for the call sites. The slot tokens the
-// loadout UI uses are the same strings as g_szLoadoutStringsSubPositions[]
-// (cstrike15_item_schema.cpp), i.e. the item_sub_position of the slot's default item.
+// [CSGO2019] Official client_panorama.dll 730: parser 0x10527160,
+// predicate 0x105274D0; tool applicability 0x1063ADF0 / 0x1063AF10.
 //////////////////////////////////////////////////////////////////////////
-// Defined in the shared schema code (cstrike15_item_schema.cpp); declared here the same way
-// csgo_loadout.cpp does it.
-extern const char *g_szLoadoutStringsSubPositions[];
+extern const char *g_Capabilities[];
+extern bool Helper_IsGraphicTool( const CEconItemDefinition *pDefinition );
+extern bool Helper_IsFanShield( const CEconItemDefinition *pDefinition );
 
 namespace
 {
-	bool Helper_ItemMatchesSlotFilter( const CEconItemView *pItem, const char *szSlotFilter )
+	enum InventoryFilterFlags
 	{
-		const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
-		if ( !pDef || !szSlotFilter || !*szSlotFilter )
-			return false;
+		k_FilterEquipped = 0x01,
+		k_FilterNotEquipped = 0x02,
+		k_FilterNotTradeable = 0x04,
+		k_FilterNotBaseItem = 0x08,
+		k_FilterNotDefaultEquipped = 0x10,
+		k_FilterRecipe = 0x20,
+		k_FilterIngredient = 0x40,
+	};
 
-		for ( int iTeam = 0; iTeam < LOADOUT_COUNT; ++iTeam )
+	uint32 Helper_FilterCapabilityFromName( const char *szName )
+	{
+		for ( int i = 0; i < NUM_ITEM_CAPS; ++i )
 		{
-			const int nSlot = pDef->GetLoadoutSlot( iTeam );
-			if ( nSlot >= 0 && nSlot < LOADOUT_POSITION_COUNT &&
-				 !V_stricmp( g_szLoadoutStringsSubPositions[ nSlot ], szSlotFilter ) )
-			{
-				return true;
-			}
+			if ( !V_stricmp( szName, g_Capabilities[ i ] ) )
+				return 1u << i;
 		}
-
-		// Fall back to the schema key; covers items the loadout tables do not map to a slot.
-		KeyValues *pKV = pDef->GetRawDefinition();
-		return pKV && !V_stricmp( pKV->GetString( "item_sub_position", "" ), szSlotFilter );
+		return 0;
 	}
 
-	bool Helper_IsLoadoutTeamToken( const char *szToken )
+	bool Helper_FilterStringTableContains( const CUtlVector< const char * > &strings, const char *szName )
 	{
-		return !V_stricmp( szToken, "ct" ) || !V_stricmp( szToken, "t" ) || !V_stricmp( szToken, "noteam" ) ||
-			   !V_stricmp( szToken, "counter-terrorists" ) || !V_stricmp( szToken, "terrorists" );
+		FOR_EACH_VEC( strings, i )
+		{
+			if ( strings[ i ] && !V_stricmp( strings[ i ], szName ) )
+				return true;
+		}
+		return false;
+	}
+
+	bool Helper_FilterEquippedForClass( const CEconItemView *pItem, int nTeam )
+	{
+		if ( pItem->GetSOCData() )
+			return pItem->IsEquippedForClass( nTeam );
+
+		// Offline adaptation: local faux loadout entries have no SO equipped state.
+		// Compare the same full def+paint item IDs used by InventoryAPI.IsEquipped.
+		CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+		if ( !pInventory )
+			return false;
+		const itemid_t nItemID = pItem->GetItemID() ? pItem->GetItemID() : pItem->GetFauxItemIDFromDefinitionIndex();
+		if ( !nItemID )
+			return false;
+		for ( int nSlot = 0; nSlot < LOADOUT_POSITION_COUNT; ++nSlot )
+		{
+			const CEconItemView *pEquipped = pInventory->GetItemInLoadout( nTeam, nSlot );
+			if ( !pEquipped || !pEquipped->IsValid() )
+				continue;
+			const itemid_t nEquippedID = pEquipped->GetItemID() ? pEquipped->GetItemID() : pEquipped->GetFauxItemIDFromDefinitionIndex();
+			if ( nItemID == nEquippedID )
+				return true;
+		}
+		return false;
+	}
+
+	// Official 0x1063B1C0 / 0x1063B290, with the attribute names verified at 0x10607D40.
+	bool Helper_FilterStatTrakValues( const CEconItem *pItem, uint32 &unCount, uint32 &unScoreType )
+	{
+		static CSchemaAttributeDefHandle hCount( "kill eater" );
+		static CSchemaAttributeDefHandle hScoreType( "kill eater score type" );
+		return pItem && hCount && hScoreType &&
+			pItem->FindAttribute( hCount, &unCount ) && pItem->FindAttribute( hScoreType, &unScoreType );
+	}
+
+	bool Helper_FilterCanSwapStatTrak( const CEconItem *pItem, const CEconItem *pReference )
+	{
+		if ( !pItem || !pReference || pItem == pReference )
+			return false;
+		const GameItemDefinition_t *pDef = pItem->GetItemDefinition();
+		const GameItemDefinition_t *pReferenceDef = pReference->GetItemDefinition();
+		if ( !pDef || !pReferenceDef )
+			return false;
+		if ( pDef != pReferenceDef &&
+			( !pDef->GetItemClass() || !pReferenceDef->GetItemClass() ||
+			V_strcmp( pDef->GetItemClass(), "weapon_knife" ) || V_strcmp( pReferenceDef->GetItemClass(), "weapon_knife" ) ) )
+			return false;
+		uint32 unCount = 0, unScoreType = 0, unReferenceCount = 0, unReferenceScoreType = 0;
+		return Helper_FilterStatTrakValues( pItem, unCount, unScoreType ) &&
+			Helper_FilterStatTrakValues( pReference, unReferenceCount, unReferenceScoreType ) &&
+			unScoreType == unReferenceScoreType && unCount != unReferenceCount;
+	}
+
+	bool Helper_FilterToolDefinitionsMatch( const GameItemDefinition_t *pToolDef,
+		const GameItemDefinition_t *pSubjectDef, uint32 unCapability )
+	{
+		if ( !pToolDef || !pSubjectDef || !pToolDef->GetItemClass() || V_strcmp( pToolDef->GetItemClass(), "tool" ) )
+			return false;
+		const IEconTool *pTool = pToolDef->GetEconTool();
+		if ( !pTool )
+			return false;
+		// Filters always supply one of the 22 explicit capability bits.
+		if ( !unCapability || ( pTool->GetCapabilities() & unCapability ) != unCapability ||
+			( pSubjectDef->GetCapabilities() & unCapability ) == 0 )
+			return false;
+
+		const IEconTool *pSubjectTool = pSubjectDef->GetEconTool();
+		if ( !pSubjectTool )
+			return true;
+		const char *szRestriction = pTool->GetUsageRestriction();
+		const char *szSubjectRestriction = pSubjectTool->GetUsageRestriction();
+		if ( szRestriction && !V_strcmp( szRestriction, "any" ) )
+			szRestriction = szSubjectRestriction;
+		if ( !szRestriction || !szSubjectRestriction )
+			return szRestriction == szSubjectRestriction;
+		return !V_strcmp( szRestriction, szSubjectRestriction );
+	}
+
+	bool Helper_FilterCanApplyTool( const IEconItemInterface *pTool, const IEconItemInterface *pSubject, uint32 unCapability )
+	{
+		if ( !pTool || !pSubject || !pTool->GetItemDefinition() )
+			return false;
+		static CSchemaAttributeDefHandle hEscrow( "tool escrow until date" );
+		if ( ::FindAttribute( pTool, hEscrow ) )
+			return false;
+		static CSchemaAttributeDefHandle hUseAfter( "use after date" );
+		RTime32 unUseAfter = 0;
+		if ( hUseAfter && pTool->FindAttribute( hUseAfter, &unUseAfter ) && unUseAfter > (RTime32)time( NULL ) )
+			return false;
+		if ( pSubject->GetOrigin() == kEconItemOrigin_PreviewItem ||
+			!Helper_FilterToolDefinitionsMatch( pTool->GetItemDefinition(), pSubject->GetItemDefinition(), unCapability ) )
+			return false;
+		return pTool->GetItemDefinition()->GetEconTool()->CanApplyTo( pTool, pSubject );
 	}
 }
 
 CInventoryFilters::CInventoryFilters( const char *szFilterString )
+	: m_unFlags( 0 ), m_nTeamFilter( 0 ), m_unCapability( 0 ),
+	  m_unCapabilityItem( INVALID_ITEM_ID ), m_pAttribute( NULL )
 {
-	m_nTeamFilter = 0;
-
 	if ( !szFilterString || !*szFilterString )
 		return;
 
-	CUtlVector< CUtlString > vecTokens;
-	V_SplitString( szFilterString, ",", vecTokens );
-
-	FOR_EACH_VEC( vecTokens, i )
+	CUtlVector< CUtlString > tokens;
+	V_SplitString( szFilterString, ",", tokens );
+	FOR_EACH_VEC( tokens, i )
 	{
-		const char *szToken = vecTokens[ i ].Get();
+		const char *szToken = tokens[ i ].Get();
 		if ( !szToken || !*szToken )
 			continue;
-
-		// "<capability>:<itemid>" - the local (Route-A) build has no capability back end.
-		if ( strchr( szToken, ':' ) )
-			continue;
-
-		// [CSGO2019] Restored from the official parser (client_panorama.dll sub_10527160): "t"
-		// stores team 2, "ct" stores team 3, and the verdict below enforces it.
-		if ( Helper_IsLoadoutTeamToken( szToken ) )
+		CUtlVector< CUtlString > parts;
+		V_SplitString( szToken, ":", parts );
+		if ( parts.Count() == 2 )
 		{
-			if ( !V_stricmp( szToken, "ct" ) || !V_stricmp( szToken, "counter-terrorists" ) )
-				m_nTeamFilter = TEAM_CT;
-			else if ( !V_stricmp( szToken, "t" ) || !V_stricmp( szToken, "terrorists" ) )
-				m_nTeamFilter = TEAM_TERRORIST;
-			continue;
+			const uint32 unCapability = Helper_FilterCapabilityFromName( parts[ 0 ].Get() );
+			if ( unCapability )
+			{
+				m_unCapability = unCapability;
+				m_unCapabilityItem = Q_atoui64( parts[ 1 ].Get() );
+				continue;
+			}
+			parts[ 1 ].ToLower();
+			if ( !V_stricmp( parts[ 0 ].Get(), "has_attribute" ) )
+			{
+				m_pAttribute = GetItemSchema()->GetAttributeDefinitionByName( parts[ 1 ].Get() );
+				continue;
+			}
+			if ( !V_stricmp( parts[ 0 ].Get(), "item_definition" ) )
+			{
+				m_strDefinition = parts[ 1 ];
+				continue;
+			}
+			if ( !V_stricmp( parts[ 0 ].Get(), "item_feature" ) )
+			{
+				m_strFeature = parts[ 1 ];
+				continue;
+			}
 		}
 
-		m_vecSlotFilters.AddToTail( vecTokens[ i ] );
+		if ( !V_stricmp( szToken, "t" ) )
+			m_nTeamFilter = TEAM_TERRORIST;
+		else if ( !V_stricmp( szToken, "ct" ) )
+			m_nTeamFilter = TEAM_CT;
+		else if ( !V_stricmp( szToken, "not_base_item" ) )
+			m_unFlags |= k_FilterNotBaseItem;
+		else if ( !V_stricmp( szToken, "not_defaultequipped" ) )
+			m_unFlags |= k_FilterNotDefaultEquipped;
+		else if ( !V_stricmp( szToken, "recipe" ) )
+			m_unFlags |= k_FilterRecipe;
+		else if ( !V_stricmp( szToken, "ingredient" ) )
+			m_unFlags |= k_FilterIngredient;
+		else if ( !V_stricmp( szToken, "not_equipped" ) )
+			m_unFlags |= k_FilterNotEquipped;
+		else if ( !V_stricmp( szToken, "equipped" ) )
+			m_unFlags |= k_FilterEquipped;
+		else if ( !V_stricmp( szToken, "not_tradeable" ) )
+			m_unFlags |= k_FilterNotTradeable;
+		else if ( !V_stricmp( szToken, "all" ) || !V_stricmp( szToken, "any_equipment" ) ||
+			!V_stricmp( szToken, "not_equipment" ) || !V_stricmp( szToken, "only_weapons" ) ||
+			Helper_FilterStringTableContains( GetItemSchema()->GetLoadoutStrings(), szToken ) ||
+			Helper_FilterStringTableContains( GetItemSchema()->GetLoadoutStringsSubPositions(), szToken ) )
+			m_strCategory = szToken;
+		else
+			Warning( "Inventory filter setting '%s' unhandled\n", szToken );
 	}
-
-	vecTokens.Purge();
 }
 
 bool CInventoryFilters::BShouldFilterItem( const CEconItemView *pItem ) const
 {
-	// [CSGO2019] Restored from the official client (sub_105274D0): the team the filter string
-	// asked for is compared against the definition's GetUsedByTeam(). A definition that belongs
-	// to exactly one team is hidden in the other team's lists; team-agnostic items
-	// (GetUsedByTeam() == 0, e.g. music kits, graffiti) stay visible.
 	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
-	if ( m_nTeamFilter > 0 && pDef )
+	if ( !pDef )
+		return true;
+
+	if ( m_unCapability )
 	{
-		const int nItemTeam = pDef->GetUsedByTeam();
-		if ( nItemTeam > 0 && nItemTeam != m_nTeamFilter )
+		const CEconItemView *pReference = HelperJS_ResolveItemView( m_unCapabilityItem );
+		const GameItemDefinition_t *pReferenceDef = pReference ? pReference->GetStaticData() : NULL;
+		// Invalid references cannot provide a safe tool/subject pairing.
+		if ( !pReferenceDef )
+			return true;
+		const bool bReferenceIsTool = pReferenceDef->IsToolAndNotACrate();
+		const uint32 unCapabilities = bReferenceIsTool ? pReferenceDef->GetEconTool()->GetCapabilities() : pReferenceDef->GetCapabilities();
+		if ( unCapabilities & m_unCapability )
+		{
+			if ( m_unCapability == ITEM_CAP_STATTRACK_SWAP )
+			{
+				if ( bReferenceIsTool )
+				{
+					uint32 unCount = 0, unScoreType = 0;
+					if ( !Helper_FilterStatTrakValues( pItem->GetSOCData(), unCount, unScoreType ) )
+						return true;
+				}
+				else if ( !Helper_FilterCanSwapStatTrak( pItem->GetSOCData(), pReference->GetSOCData() ) )
+					return true;
+			}
+			else if ( !Helper_FilterCanApplyTool( bReferenceIsTool ? pReference : pItem,
+				bReferenceIsTool ? pItem : pReference, m_unCapability ) )
+				return true;
+		}
+	}
+
+	if ( m_pAttribute && !::FindAttribute( pItem, m_pAttribute ) )
+		return true;
+
+	KeyValues *pKV = pDef->GetRawDefinition();
+	if ( m_strDefinition.Length() && V_strcmp( m_strDefinition.Get(), pDef->GetDefinitionName() ) )
+	{
+		if ( V_stricmp( m_strFeature.Get(), "ingamegraffiti" ) || !Helper_IsFanShield( pDef ) ||
+			!pKV || V_strcmp( pKV->GetString( "item_sub_position2", "" ), "spray0" ) )
 			return true;
 	}
 
-	// Nothing we understand was asked for -> keep every item visible.
-	if ( m_vecSlotFilters.Count() == 0 )
-		return false;
-
-	FOR_EACH_VEC( m_vecSlotFilters, i )
+	if ( m_unFlags & k_FilterNotEquipped )
 	{
-		if ( Helper_ItemMatchesSlotFilter( pItem, m_vecSlotFilters[ i ].Get() ) )
-			return false;
+		const bool bEquippedT = Helper_FilterEquippedForClass( pItem, TEAM_TERRORIST );
+		const bool bEquippedCT = Helper_FilterEquippedForClass( pItem, TEAM_CT );
+		if ( ( !pDef->CanBeUsedByTeam( TEAM_TERRORIST ) && bEquippedCT ) ||
+			( !pDef->CanBeUsedByTeam( TEAM_CT ) && bEquippedT ) ||
+			( bEquippedT && bEquippedCT ) || Helper_FilterEquippedForClass( pItem, 0 ) )
+			return true;
+	}
+	if ( m_unFlags & k_FilterEquipped )
+	{
+		const bool bEquipped = pItem->GetSOCData() ? pItem->IsEquipped() :
+			Helper_FilterEquippedForClass( pItem, 0 ) || Helper_FilterEquippedForClass( pItem, TEAM_TERRORIST ) ||
+			Helper_FilterEquippedForClass( pItem, TEAM_CT );
+		if ( !bEquipped )
+			return true;
+	}
+	if ( ( m_unFlags & k_FilterNotTradeable ) && pItem->IsTradable() )
+		return true;
+
+	if ( m_unFlags & ( k_FilterRecipe | k_FilterIngredient ) )
+	{
+		const CUtlVector< itemid_t > &ingredients = CUiComponent_Inventory::GetInstance()->GetCraftIngredients();
+		CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+		// The offline UI names stock items by their faux ID, just as the craft JS APIs do.
+		const itemid_t nItemID = pItem->GetItemID() ? pItem->GetItemID() : pItem->GetFauxItemIDFromDefinitionIndex();
+		if ( ( m_unFlags & k_FilterRecipe ) && ( !pInventory || !pInventory->CanAddToCraftTarget( ingredients, nItemID ) ) )
+			return true;
+		if ( ( m_unFlags & k_FilterIngredient ) && ingredients.Find( nItemID ) == ingredients.InvalidIndex() )
+			return true;
 	}
 
-	return true;
+	if ( m_strCategory.Length() && V_stricmp( m_strCategory.Get(), "all" ) )
+	{
+		const char *szCategory = m_strCategory.Get();
+		const char *szSlot = pKV ? pKV->GetString( "item_slot", "" ) : "";
+		const CEconItemDefinition *pSprayDef = GetItemSchema()->GetItemDefinitionByName( "spray" );
+		const bool bSprayMatch = !V_stricmp( szCategory, "spray" ) && pSprayDef &&
+			pSprayDef->GetDefinitionIndex() == pDef->GetDefinitionIndex();
+		if ( !*szSlot )
+		{
+			if ( !bSprayMatch && ( V_stricmp( szCategory, "not_equipment" ) || Helper_IsGraphicTool( pDef ) ) )
+				return true;
+		}
+		else
+		{
+			if ( !V_stricmp( szCategory, "not_equipment" ) )
+				return true;
+			if ( !V_stricmp( szCategory, "only_weapons" ) && !pDef->GetWeaponTypeString() )
+				return true;
+			if ( V_stricmp( szCategory, "any_equipment" ) && V_stricmp( szCategory, "only_weapons" ) && !bSprayMatch )
+			{
+				const char *szSlot2 = pKV->GetString( "item_slot2", szSlot );
+				const char *szSubPosition = pKV->GetString( "item_sub_position", "" );
+				const char *szSubPosition2 = pKV->GetString( "item_sub_position2", szSubPosition );
+				if ( V_stricmp( szCategory, szSlot ) && V_stricmp( szCategory, szSlot2 ) &&
+					V_stricmp( szCategory, szSubPosition ) && V_stricmp( szCategory, szSubPosition2 ) )
+					return true;
+			}
+		}
+	}
+
+	if ( m_nTeamFilter && pDef->GetUsedByTeam() > 0 && pDef->GetUsedByTeam() != m_nTeamFilter )
+		return true;
+	if ( ( m_unFlags & k_FilterNotDefaultEquipped ) && pDef->IsDefaultSlotItem() )
+		return true;
+	if ( ( m_unFlags & k_FilterNotBaseItem ) && pDef->IsBaseItem() )
+		return true;
+	return false;
 }

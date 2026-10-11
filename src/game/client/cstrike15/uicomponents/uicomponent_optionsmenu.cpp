@@ -9,6 +9,11 @@
 
 #include "uicomponent_optionsmenu.h"
 #include "panorama/csgo_panorama_script_bindings.h"
+#include "filesystem.h"
+#include "steam/steam_api.h"
+#include "tier1/utlbuffer.h"
+
+const char *UTIL_Parse( const char *data, char *token, int sizeofToken );
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -22,7 +27,7 @@ PANORAMA_COMPONENT_API_DEF_BEGIN( CUiComponent_OptionsMenu )
 #include "uicomponent_optionsmenu.functions.inc"
 PANORAMA_COMPONENT_API_DEF_END( CUiComponent_OptionsMenu )
 
-UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_OptionsMenu, OptionsMenu, "OptionsMenu (generated placeholders)" )
+UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_OptionsMenu, OptionsMenu, "Options menu helpers." )
 
 CUiComponent_OptionsMenu::CUiComponent_OptionsMenu()
 {
@@ -32,15 +37,58 @@ CUiComponent_OptionsMenu::~CUiComponent_OptionsMenu()
 {
 }
 
-// [TODO RE]
 void CUiComponent_OptionsMenu::RestoreKeybdMouseBindingDefaults(  )
 {
-	// [TODO RE] placeholder body
+	// Restore the implementation preserved in uicomponent_options.cpp.
+	const char *szConfigFile = "cfg/config_default.cfg";
+	CUtlBuffer buf( 0, 0, CUtlBuffer::TEXT_BUFFER );
+	if ( !g_pFullFileSystem->ReadFile( szConfigFile, NULL, buf ) )
+	{
+		Assert( false );
+		Warning( "Unable to locate config file used for default settings: %s\n", szConfigFile );
+		return;
+	}
+
+	const char *data = ( const char * )buf.Base();
+	while ( data != NULL )
+	{
+		char cmd[ 64 ];
+		data = UTIL_Parse( data, cmd, sizeof( cmd ) );
+		if ( V_strlen( cmd ) <= 0 )
+			break;
+
+		if ( !V_stricmp( cmd, "bind" ) )
+		{
+			char szKeyName[ 256 ];
+			data = UTIL_Parse( data, szKeyName, sizeof( szKeyName ) );
+			if ( szKeyName[ 0 ] == '\0' )
+				break;
+
+			char szBinding[ 256 ];
+			data = UTIL_Parse( data, szBinding, sizeof( szBinding ) );
+			if ( szBinding[ 0 ] == '\0' )
+				break;
+
+			char szCommand[ 256 ];
+			V_snprintf( szCommand, sizeof( szCommand ), "bind \"%s\" \"%s\"", szKeyName, szBinding );
+			engine->ExecuteClientCmd( szCommand );
+		}
+	}
 }
 
-// [TODO RE]
 bool CUiComponent_OptionsMenu::ShowSteamControllerBindingsPanel(  )
 {
-	return false; // [TODO RE]
+	if ( steamapicontext && steamapicontext->SteamController() )
+	{
+		ControllerHandle_t handles[ MAX_STEAM_CONTROLLERS ];
+		int nControllers = steamapicontext->SteamController()->GetConnectedControllers( handles );
+		if ( nControllers > 0 )
+		{
+			steamapicontext->SteamController()->ShowBindingPanel( handles[ 0 ] );
+			return true;
+		}
+	}
+
+	return false;
 }
 

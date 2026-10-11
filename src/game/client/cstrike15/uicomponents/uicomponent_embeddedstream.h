@@ -3,8 +3,8 @@
 // Panorama UI component CUiComponent_EmbeddedStream -- generated from _official_api_730/api_spec.json.
 // JS global object: EmbeddedStreamAPI
 //
-// NOTE: all bodies are placeholders ([TODO RE]); see tools/gen_uicomponent.py
-// and _official_api_730/SPEC_EmbeddedStream.md for the source data.
+// Local audio settings are restored; feed/player transport remains to be restored.
+// See _official_api_730/SPEC_EmbeddedStream.md for API signatures.
 //
 //=============================================================================//
 
@@ -21,6 +21,7 @@ class CUiComponent_EmbeddedStream : public CUiComponentGlobalInstanceHelper< CUi
 	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_EmbeddedStream );
 
 public:
+	virtual void Tick() OVERRIDE;
 	void IsVideoPlaying( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetStreamEventVenueID( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetStreamExternalLinkTypes( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -30,6 +31,10 @@ public:
 	void GetStreamFeedSourceURL( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void PanoramaFinishRequest( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void PanoramaJSAlert( const v8::FunctionCallbackInfo< v8::Value > &args );
+private:
+	int GetAudioVolumeValue() const;
+	int m_nLastAudioVolume;
+	double m_flConfigWriteTime;
 };
 
 #endif // UICOMPONENT_EMBEDDEDSTREAM_H

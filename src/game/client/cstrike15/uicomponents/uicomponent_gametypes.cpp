@@ -3,8 +3,7 @@
 // Panorama UI component exposing game types / modes / map groups.
 // JS global object: GameTypesAPI
 //
-// Data source: GameModes.txt (structure matches the 2017 restored implementation
-// wallcroft/uicomponent_gametypes.cpp, which is used as the business-logic reference).
+// Data sources: GameModes.txt for modes/maps, and the econ schema for skirmishes.
 //
 //=============================================================================//
 
@@ -13,6 +12,8 @@
 #include "uicomponent_gametypes.h"
 #include "panorama/csgo_panorama_script_bindings.h"
 #include "gametypes/igametypes.h"
+#include "game_item_schema.h"
+#include "cstrike15_matchmaking_utils.h"
 #include "sharedInterface.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -134,48 +135,19 @@ const char *CUiComponent_GameTypes::GetMapGroupAttributeSubKeysInternal( const c
 	return s_fmtResult.Get();
 }
 
-KeyValues *CUiComponent_GameTypes::FindSkirmishMapGroupById( int nSkirmishId )
-{
-	KeyValues *pKV = GetGameModesKV();
-	if ( !pKV )
-		return NULL;
-
-	KeyValues *pMode = pKV->FindKey( "gameTypes/skirmish/gameModes/skirmish" );
-	if ( !pMode )
-		return NULL;
-
-	const char *szLists[] = { "mapgroupsMP", "mapgroupsSP" };
-	for ( int i = 0; i < ARRAYSIZE( szLists ); ++i )
-	{
-		FOR_EACH_SUBKEY( pMode->FindKey( szLists[ i ] ), pEntry )
-		{
-			if ( pEntry->GetInt() == nSkirmishId )
-				return pKV->FindKey( "mapgroups" )->FindKey( pEntry->GetName() );
-		}
-	}
-
-	return NULL;
-}
-
-
 //////////////////////////////////////////////////////////////////////////
 //
 // JS API
 //
 
-static const char *SkirmishInternalNameFromMapGroupName( const char *szMapGroupName )
-{
-	static const char s_szPrefix[] = "mg_skirmish_";
-	if ( !szMapGroupName )
-		return "";
-
-	return V_strnicmp( szMapGroupName, s_szPrefix, sizeof( s_szPrefix ) - 1 ) ? szMapGroupName : ( szMapGroupName + sizeof( s_szPrefix ) - 1 );
-}
-
-// [TODO RE]
 void CUiComponent_GameTypes::GetGameModeFromInts( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10520A40.
+	if ( !g_pGameTypes || args.Length() < 2 )
+		return;
+	const char *szMode = g_pGameTypes->GetGameModeFromInt( args[ 0 ]->Int32Value(), args[ 1 ]->Int32Value() );
+	if ( szMode )
+		args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szMode ) );
 }
 
 void CUiComponent_GameTypes::GetGameTypeAttribute( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -443,122 +415,116 @@ void CUiComponent_GameTypes::GetFriendlyMapName( const v8::FunctionCallbackInfo<
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult ? szResult : "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetActiveSeasionIndexValue( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+	// Official build-730 client_panorama.dll: 0x105213F0; no active operation season.
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), -1 ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetActiveSeasionCodeName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+	// Official build-730 client_panorama.dll: 0x10521410.
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetRankTypeFromGameMode( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x105214B0 / 0x10521430.
+	const char *szRankType = "";
+	if ( args.Length() && args[ 0 ]->IsString() )
+	{
+		v8::String::Utf8Value szMode( args[ 0 ] );
+		EMsgGCCStrike15_v2_MatchmakingGame_t eGameMode;
+		if ( UTIL_GenerateMMGame( *szMode, eGameMode ) )
+		{
+			switch ( MatchmakingGameToRankTypeID( eGameMode ) )
+			{
+			case k_EPlayerRankTypeID_Glicko_ClassicCompetitive: szRankType = "Competitive"; break;
+			case k_EPlayerRankTypeID_Glicko_ScrimComp2v2: szRankType = "Wingman"; break;
+			case k_EPlayerRankTypeID_Pips_ScrimComp2v2_2017: szRankType = "ScrimComp2v2_2017"; break;
+			case k_EPlayerRankTypeID_Pips_ScrimComp5v5_2017: szRankType = "ScrimComp5v5_2017"; break;
+			default: break;
+			}
+		}
+	}
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szRankType ) );
 }
 
 void CUiComponent_GameTypes::GetSkirmishIdFromInternalName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+	// Official build-730 client_panorama.dll: 0x105214E0 / 0x10633420.
 	int nResult = 0;
-	KeyValues *pKV = GetGameModesKV();
-
-	if ( pKV && args.Length() >= 1 && args[ 0 ]->IsString() )
+	if ( args.Length() && args[ 0 ]->IsString() )
 	{
 		v8::String::Utf8Value szInternalName( args[ 0 ] );
-		CFmtStr szMapGroupName( "mg_skirmish_%s", *szInternalName );
-
-		KeyValues *pMode = pKV->FindKey( "gameTypes/skirmish/gameModes/skirmish" );
-		KeyValues *pEntry = pMode ? pMode->FindKey( CFmtStr( "mapgroupsMP/%s", szMapGroupName.Access() ) ) : NULL;
-		if ( !pEntry )
-			pEntry = pMode ? pMode->FindKey( CFmtStr( "mapgroupsSP/%s", szMapGroupName.Access() ) ) : NULL;
-
-		if ( pEntry )
-			nResult = pEntry->GetInt();
+		const CSkirmishModeDefinition *pSkirmish = *szInternalName ? GetItemSchema()->GetSkirmishModeDefinitionByName( *szInternalName ) : NULL;
+		if ( pSkirmish )
+			nResult = pSkirmish->GetID();
 	}
-
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), nResult ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetCurrentSkirmishId( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x105217D0.
+	static ConVarRef sv_skirmish_id( "sv_skirmish_id" );
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), sv_skirmish_id.GetInt() ) );
 }
 
 void CUiComponent_GameTypes::GetSkirmishInternalName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	v8::Isolate *pIsolate = args.GetIsolate();
-	v8::HandleScope handleScope( pIsolate );
-
-	const char *szResult = "";
-	if ( args.Length() >= 1 )
-	{
-		KeyValues *pMapGroup = FindSkirmishMapGroupById( args[ 0 ]->Int32Value() );
-		if ( pMapGroup )
-			szResult = SkirmishInternalNameFromMapGroupName( pMapGroup->GetName() );
-	}
-
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult ? szResult : "" ) );
+	// Official build-730 client_panorama.dll: 0x10521530.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szName = pSkirmish ? pSkirmish->GetName() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szName ? szName : "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetSkirmishGameMode( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "skirmish" ) );
+	// Official build-730 client_panorama.dll: 0x10521590.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szMode = pSkirmish ? pSkirmish->GetGameMode() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szMode ? szMode : "" ) );
 }
 
 void CUiComponent_GameTypes::GetSkirmishName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	v8::Isolate *pIsolate = args.GetIsolate();
-	v8::HandleScope handleScope( pIsolate );
-
-	const char *szResult = "";
-	if ( args.Length() >= 1 )
-	{
-		KeyValues *pMapGroup = FindSkirmishMapGroupById( args[ 0 ]->Int32Value() );
-		if ( pMapGroup )
-			szResult = pMapGroup->GetString( "nameID" );
-	}
-
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult ? szResult : "" ) );
+	// Official build-730 client_panorama.dll: 0x105215F0.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szName = pSkirmish ? pSkirmish->GetLocNameToken() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szName ? szName : "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetSkirmishRules( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x10521650.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szRules = pSkirmish ? pSkirmish->GetLoadingScreenRulesToken() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szRules ? szRules : "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetSkirmishDesc( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build-730 client_panorama.dll: 0x105216B0.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szDescription = pSkirmish ? pSkirmish->GetDescToken() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szDescription ? szDescription : "" ) );
 }
 
-// [TODO RE]
 void CUiComponent_GameTypes::GetSkirmishDetails( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	args.GetReturnValue().Set( v8::Object::New( args.GetIsolate() ) );
+	// Official build-730 client_panorama.dll: 0x10521710; returns a localization token.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szDetails = pSkirmish ? pSkirmish->GetDetailsToken() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szDetails ? szDetails : "" ) );
 }
 
 void CUiComponent_GameTypes::GetSkrimishIcon( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	v8::Isolate *pIsolate = args.GetIsolate();
-	v8::HandleScope handleScope( pIsolate );
-
-	const char *szResult = "";
-	if ( args.Length() >= 1 )
-	{
-		KeyValues *pMapGroup = FindSkirmishMapGroupById( args[ 0 ]->Int32Value() );
-		if ( pMapGroup )
-			szResult = pMapGroup->GetString( "icon" );
-	}
-
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult ? szResult : "" ) );
+	// Official build-730 client_panorama.dll: 0x10521770.
+	const CSkirmishModeDefinition *pSkirmish = args.Length() ? GetItemSchema()->GetSkirmishModeDefinition( args[ 0 ]->Int32Value() ) : NULL;
+	const char *szIcon = pSkirmish ? pSkirmish->GetIcon() : NULL;
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szIcon ? szIcon : "" ) );
 }
 
 void CUiComponent_GameTypes::GetCustomBotDifficulty( const v8::FunctionCallbackInfo< v8::Value > &args )

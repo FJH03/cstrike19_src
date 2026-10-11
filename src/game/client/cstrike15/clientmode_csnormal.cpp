@@ -102,6 +102,7 @@
 //#include "uicomponents/uicomponent_gamestate.h"
 #include "panorama/csgo_endofmatch.h"
 #include "panorama/hud/csgo_hudfreezepanel.h"
+#include "panorama/hud/csgo_hudrosettaselector.h"
 #include "IGameUIFuncs.h"
 #endif
 
@@ -2169,6 +2170,12 @@ int	ClientModeCSNormal::KeyInput( int down, ButtonCode_t keynum, const char *psz
 
 	// Applies basic tags if we're going to take a screenshot
 	ScreenshotTaggingKeyInput( down, keynum, pszCurrentBinding );
+
+#ifdef PANORAMA_ENABLE
+	CCSGO_HudRosettaSelector *pRosetta = GET_HUDELEMENT( CCSGO_HudRosettaSelector );
+	if ( pRosetta && pRosetta->Visible() && pRosetta->KeyInput( down, keynum, pszCurrentBinding ) )
+		return 0;
+#endif
 
 	return BaseClass::KeyInput( down, keynum, pszCurrentBinding );
 }

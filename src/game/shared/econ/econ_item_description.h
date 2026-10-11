@@ -82,6 +82,26 @@ protected:
 	CUtlVector<econ_item_description_line_t> m_vecDescLines;
 };
 
+#if defined( CLIENT_DLL )
+// Client description sections restored from the official build-730 DLL. Keep the
+// original line interface so further sections can be restored independently.
+class CEconItemDescription : public IEconItemDescription
+{
+public:
+	void AddLine( const locchar_t *pText, attrib_colors_t eColor, uint32 unMetaType );
+	void AddEmptyLine();
+	void AddLocalizedLine( CLocalizationProvider *pProvider, const char *pszToken, attrib_colors_t eColor, uint32 unMetaType );
+
+private:
+	virtual void GenerateDescriptionLines( CLocalizationProvider *pProvider, const IEconItemInterface *pItem ) OVERRIDE;
+	void GenerateName( CLocalizationProvider *pProvider, const IEconItemInterface *pItem );
+	void GenerateTypeAndStatTrak( CLocalizationProvider *pProvider, const IEconItemInterface *pItem );
+	void GenerateBaseDescription( CLocalizationProvider *pProvider, const IEconItemInterface *pItem );
+};
+
+void FormatEconItemDescriptionHTML( const IEconItemDescription &description, locchar_t *pOutput, int nOutputChars, uint32 unMetaMask );
+#endif
+
 #if defined( TF_DLL ) || defined( TF_CLIENT_DLL ) || defined( TF_GC_DLL )
 	#define PROJECT_TF
 #endif

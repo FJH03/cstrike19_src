@@ -29,7 +29,7 @@ class CUiComponent_MyPersona : public CUiComponentGlobalInstanceHelper< CUiCompo
 public:
 	const char *GetXuid();											// [RE] local XUID as string
 	const char *GetName();											// [RE] local persona name
-	const char *GetFriendCode();									// [TODO RE]
+	const char *GetFriendCode();									// [RE]
 	bool IsConnectedToGC();											// route-A: always true (no GC client in this build)
 	const char *GetLauncherType();									// [RE] "steam" / "perfectworld"
 	const char *GetLicenseType();									// "purchased" in this (GC-less) build
@@ -39,22 +39,22 @@ public:
 	int IsVacBanned();												// [TODO RE]
 	int GetCompetitiveRank();										// [TODO RE]
 	int GetCompetitiveWins();										// [TODO RE]
-	const char *GetCompetitiveRankType();							// [TODO RE]
+	const char *GetCompetitiveRankType();							// [RE]
 	int GetCommendations( const char *szType );						// [TODO RE]
 	void HintLoadPipRanks( const char *szTypes );					// [TODO RE]
-	int GetPipRankCount( const char *szType );						// [TODO RE]
+	int GetPipRankCount( const char *szType );						// [RE]
 	int GetPipRankWins( const char *szType );						// [TODO RE]
 	int GetMyMedalRankByType( const char *szType );					// [TODO RE]
 	const char *GetMyMedalAdditionalInfo( const char *szType );		// [TODO RE]
 	int GetMyDisplayItemDefCount();									// [TODO RE]
 	uint16 GetMyDisplayItemDefByIndex( int idx );					// [TODO RE]
-	uint16 GetMyDisplayItemDefFeatured();							// [TODO RE]
-	int GetMyClanCount();											// [TODO RE]
-	uint64 GetMyClanIdByIndex( int idx );							// [TODO RE]
-	uint32 GetMyClanId32BitByIndex( int idx );						// [TODO RE]
-	const char *GetMyClanTagById( const char *szClanId );			// [TODO RE]
-	void GetMyClanTagByIdCensored( const v8::FunctionCallbackInfo< v8::Value > &args );	// [TODO RE]
-	const char *GetMyClanNameById( const char *szClanId );			// [TODO RE]
+	uint16 GetMyDisplayItemDefFeatured();							// [RE]
+	int GetMyClanCount();											// [RE]
+	uint64 GetMyClanIdByIndex( int idx );							// [RE]
+	uint32 GetMyClanId32BitByIndex( int idx );						// [RE]
+	const char *GetMyClanTagById( const char *szClanId );			// [RE]
+	void GetMyClanTagByIdCensored( const v8::FunctionCallbackInfo< v8::Value > &args );	// [RE]
+	const char *GetMyClanNameById( const char *szClanId );			// [RE]
 	void GetMyClanUsersById( const v8::FunctionCallbackInfo< v8::Value > &args );		// [TODO RE]
 	int GetMyOfficialTeamID();										// [TODO RE]
 	const char *GetMyOfficialTeamName();							// [TODO RE]
@@ -64,7 +64,7 @@ public:
 	int GetCurrentXp();												// [TODO RE]
 	int GetCurrentLevel();											// [TODO RE]
 	bool HasPrestige();												// [TODO RE]
-	int GetXpPerLevel();											// [TODO RE]
+	int GetXpPerLevel();											// [RE]
 	const char *GetActiveXpBonuses();								// [TODO RE]
 	const char *GetClientLogonFatalError();							// [TODO RE]
 	int GetTimePlayedTrackingState();								// [TODO RE]
@@ -76,6 +76,15 @@ public:
 	void ActionElevate( bool bTakeover );							// [TODO RE]
 	void ActionClientAuthKeyCode( uint32 nEventId, const char *szAction );	// [TODO RE]
 	const char *GetClientAuthKeyCode( uint32 nEventId );					// [TODO RE]
+private:
+	struct ClanInfo_t
+	{
+		uint64 m_unID;
+		char m_szTag[256];
+		int m_nOnline, m_nInGame, m_nChatting;
+	};
+	void RefreshSteamClans();
+	CUtlVector< ClanInfo_t > m_vecClans;
 };
 
 #endif // UICOMPONENT_MYPERSONA_H

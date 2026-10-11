@@ -4,7 +4,7 @@
 // JS global object: GameTypesAPI
 //
 // API surface reconstructed from official build 730 client_panorama.dll
-// (see _official_api_730/SPEC_GameTypes.md); data comes from GameModes.txt.
+// (see _official_api_730/SPEC_GameTypes.md); data comes from GameModes.txt and the econ schema.
 //
 //=============================================================================//
 
@@ -23,9 +23,11 @@ class CUiComponent_GameTypes : public CUiComponentGlobalInstanceHelper< CUiCompo
 public:
 	// C++ entry point used by csgo_chat.cpp (attribute of a map group)
 	const char *GetMapGroupAttribute( const char *szMapGroup, const char *szAttribute );
+	// Shared with the offline lobby resolver; callers must not modify this tree.
+	KeyValues *GetGameModesKV();
 
 	// JS API (all raw; the official build 730 registers these as v8 functions)
-	void GetGameModeFromInts( const v8::FunctionCallbackInfo< v8::Value > &args );					// [TODO RE]
+	void GetGameModeFromInts( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetGameTypeAttribute( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetGameModeType( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetGameModeAttribute( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -37,29 +39,26 @@ public:
 	void GetMapByMapGroupAndIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetMapAttribute( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetFriendlyMapName( const v8::FunctionCallbackInfo< v8::Value > &args );
-	void GetActiveSeasionIndexValue( const v8::FunctionCallbackInfo< v8::Value > &args );			// [TODO RE]
-	void GetActiveSeasionCodeName( const v8::FunctionCallbackInfo< v8::Value > &args );				// [TODO RE]
-	void GetRankTypeFromGameMode( const v8::FunctionCallbackInfo< v8::Value > &args );				// [TODO RE]
+	void GetActiveSeasionIndexValue( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetActiveSeasionCodeName( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetRankTypeFromGameMode( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSkirmishIdFromInternalName( const v8::FunctionCallbackInfo< v8::Value > &args );
-	void GetCurrentSkirmishId( const v8::FunctionCallbackInfo< v8::Value > &args );					// [TODO RE]
+	void GetCurrentSkirmishId( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSkirmishInternalName( const v8::FunctionCallbackInfo< v8::Value > &args );
-	void GetSkirmishGameMode( const v8::FunctionCallbackInfo< v8::Value > &args );					// [TODO RE]
+	void GetSkirmishGameMode( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSkirmishName( const v8::FunctionCallbackInfo< v8::Value > &args );
-	void GetSkirmishRules( const v8::FunctionCallbackInfo< v8::Value > &args );						// [TODO RE]
-	void GetSkirmishDesc( const v8::FunctionCallbackInfo< v8::Value > &args );						// [TODO RE]
-	void GetSkirmishDetails( const v8::FunctionCallbackInfo< v8::Value > &args );					// [TODO RE]
+	void GetSkirmishRules( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetSkirmishDesc( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetSkirmishDetails( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSkrimishIcon( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetCustomBotDifficulty( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void SetCustomBotDifficulty( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetConfig( const v8::FunctionCallbackInfo< v8::Value > &args );
 
 private:
-	KeyValues * GetGameModesKV();
-
 	const char *GetGameModeTypeInternal( const char *szGameMode );
 	const char *GetGameModeAttributeInternal( const char *szGameType, const char *szGameMode, const char *szAttribute );
 	const char *GetMapGroupAttributeSubKeysInternal( const char *szMapGroup, const char *szAttribute );
-	KeyValues *FindSkirmishMapGroupById( int nSkirmishId );
 
 	KeyValues *m_pGameModesKV;
 };

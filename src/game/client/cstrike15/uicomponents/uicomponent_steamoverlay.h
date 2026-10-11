@@ -3,8 +3,7 @@
 // Panorama UI component CUiComponent_SteamOverlay -- generated from _official_api_730/api_spec.json.
 // JS global object: SteamOverlayAPI
 //
-// NOTE: all bodies are placeholders ([TODO RE]); see tools/gen_uicomponent.py
-// and _official_api_730/SPEC_SteamOverlay.md for the source data.
+// Implementations reconstructed from official build 730 client_panorama.dll.
 //
 //=============================================================================//
 

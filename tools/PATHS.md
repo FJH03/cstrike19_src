@@ -35,6 +35,7 @@
 | `OFFICIAL_DUMP_DIR` | 官方 build 730 只读 dump | `O:\csgo_2019_exe` | 对照 md5 用（`AGENTS.md` §5） |
 | `PYTHON3_EXE` | Python 3 | `E:\py 3.12\python.exe` | 重打 add zip（`tools\make_x64_add_zip.py`） |
 | `IDA_PYTHONPATH` | idalib 的 PYTHONPATH | `E:\ida\idalib\python` | 跑 IDA 脚本时用 |
+| 商店版 CDB x64 | 本地崩溃调试 | `%LOCALAPPDATA%\Microsoft\WindowsApps\Microsoft.WinDbg_8wekyb3d8bbwe\cdbX64.exe` | 使用注册入口；直接执行 WindowsApps 安装目录中的 `amd64\cdb.exe` 会拒绝访问 |
 | `%TEMP%\csgo2019_work\` | 临时脚本 / 日志 / 中间文件 | — | `AGENTS.md` 约定；被系统清理后重建即可 |
 | `C:\MyDump\` | WER 全内存 dump | — | 由 Windows 注册表 LocalDumps 决定，不受本仓库控制 |
 

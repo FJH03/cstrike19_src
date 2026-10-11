@@ -47,6 +47,7 @@
 #include "panorama/hud/csgo_hudspectator.h"
 #include "gameui_hudinterfaces.h"
 #include "uicomponents/uicomponent_gamestate.h"
+#include "uicomponents/uicomponent_matchstats.h"
 #endif
 
 #include "hltvreplaysystem.h"
@@ -641,7 +642,52 @@ bool ContainsBinding( const char *pszBindingString, const char *pszBinding, bool
 
 void ClientModeShared::UpdateCameraManUIState( int iType, int nOptionalParam, uint64 xuid )
 {
-	/* Removed for partner depot */
+#ifdef PANORAMA_ENABLE
+	// Official build-730 client_panorama.dll: 0x1024AA00.
+	ConVarRef autodirector( "spec_autodirector" );
+	if ( autodirector.IsValid() && !autodirector.GetBool() && spec_cameraman_disable_with_user_control.GetBool() )
+		return;
+	C_BasePlayer *pPlayer = C_BasePlayer::GetLocalPlayer();
+	if ( !pPlayer || pPlayer->IsActiveCameraMan() || !pPlayer->IsHLTV() )
+		return;
+	const uint32 account = ( uint32 )xuid;
+	if ( account == ( uint32 )spec_cameraman_xray.GetInt() && CanToggleXRayView() &&
+		( iType == HLTV_UI_XRAY_ON || iType == HLTV_UI_XRAY_OFF ) )
+	{
+		spec_show_xray.SetValue( iType == HLTV_UI_XRAY_ON );
+		return;
+	}
+	if ( account != ( uint32 )spec_cameraman_ui.GetInt() )
+		return;
+	static bool s_bCameramanScoreboard = false;
+	CCSGO_Scoreboard *pScoreboard = CCSGO_Scoreboard::GetInstance();
+	if ( pScoreboard && pScoreboard->BIsVisible() && !s_bCameramanScoreboard )
+		return;
+	if ( iType == HLTV_UI_SCOREBOARD_ON || iType == HLTV_UI_SCOREBOARD_OFF )
+	{
+		s_bCameramanScoreboard = iType == HLTV_UI_SCOREBOARD_ON;
+		engine->ExecuteClientCmd( s_bCameramanScoreboard ? "+showscores" : "-showscores" );
+		return;
+	}
+	CCSGO_MapOverview *pOverview = GET_HUDELEMENT( CCSGO_MapOverview );
+	if ( !pOverview )
+		return;
+	CUiComponent_MatchStats *pStats = CUiComponent_MatchStats::GetInstance();
+	if ( iType == HLTV_UI_OVERVIEW_ON || iType == HLTV_UI_OVERVIEW_OFF )
+	{
+		pOverview->ShowMapOverview( iType == HLTV_UI_OVERVIEW_ON );
+		pStats->SetShow( false );
+	}
+	else if ( iType == HLTV_UI_GRAPHS_ON || iType == HLTV_UI_GRAPHS_OFF )
+	{
+		if ( !pOverview->IsMapOverviewShown() || iType != HLTV_UI_GRAPHS_ON )
+		{
+			pOverview->ShowMapOverview( iType == HLTV_UI_GRAPHS_ON );
+			pStats->SetShow( true );
+		}
+		pStats->SetCurrentPageIndex( nOptionalParam );
+	}
+#endif
 }
 
 void SendCameraManUIStateChange( HltvUiType_t eventType, int nOptionalParam )
@@ -658,12 +704,16 @@ void SendCameraManUIStateChange( HltvUiType_t eventType, int nOptionalParam )
 
 void ClientModeShared::ScoreboardOff()
 {
-	//SendCameraManUIStateChange( HLTV_UI_SCOREBOARD_OFF );
+	SendCameraManUIStateChange( HLTV_UI_SCOREBOARD_OFF );
 }
 
 void ClientModeShared::GraphPageChanged()
 {
-	/* Removed for partner depot */
+#ifdef PANORAMA_ENABLE
+	// Official 0x1024AC90 broadcasts the selected graph page to viewers.
+	if ( GET_HUDELEMENT( CCSGO_MapOverview ) )
+		SendCameraManUIStateChange( HLTV_UI_GRAPHS_ON, CUiComponent_MatchStats::GetInstance()->GetCurrentPageIndex() );
+#endif
 }
 
 
@@ -678,8 +728,8 @@ void ClientModeShared::GraphPageChanged()
 //   +attack2    -> cs_prev_next_spectator   +jump/invprev/invnext -> spec_mode
 //   slot1..10 / raw number keys -> spec_player N
 //   jpeg / screenshot -> screenshot         F1/F2 -> prev/next spectator
-// Simplified: the caster-control, HLTV replay and map-overview branches of the official
-// implementation are not restored (single-player listening server does not use them).
+// Graph/overview selection follows the official MatchStats state; replay and
+// other caster input branches are handled separately from this restoration.
 int ClientModeShared::HandleSpectatorKeyInput( int down, ButtonCode_t keynum, const char *pszCurrentBinding )
 {
 	// Official rate limit: no more than 16 spectator key events in one second.
@@ -701,6 +751,25 @@ int ClientModeShared::HandleSpectatorKeyInput( int down, ButtonCode_t keynum, co
 
 	if ( pszCurrentBinding )
 	{
+		// Official 0x1024ADF5..0x1024AECA: duck opens the map; lastinv opens statistics.
+#ifdef PANORAMA_ENABLE
+		const bool bOverviewBinding = ContainsBinding( pszCurrentBinding, "+duck" );
+		const bool bGraphBinding = ContainsBinding( pszCurrentBinding, "lastinv" );
+		if ( bOverviewBinding || bGraphBinding )
+		{
+			CCSGO_MapOverview *pOverview = GET_HUDELEMENT( CCSGO_MapOverview );
+			if ( pOverview )
+			{
+				CUiComponent_MatchStats *pStats = CUiComponent_MatchStats::GetInstance();
+				const bool bShow = !pOverview->IsMapOverviewShown();
+				if ( bGraphBinding )
+					SendCameraManUIStateChange( bShow ? HLTV_UI_GRAPHS_ON : HLTV_UI_GRAPHS_OFF, pStats->GetCurrentPageIndex() );
+				pOverview->ShowMapOverview( bShow );
+				pStats->SetShow( bGraphBinding );
+			}
+			return 0;
+		}
+#endif
 		// TAB (+showscores): toggle the spectator scoreboard.
 		if ( ContainsBinding( pszCurrentBinding, "+showscores" ) )
 		{

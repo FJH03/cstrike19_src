@@ -46,16 +46,13 @@ void CUiComponent_Streams::GetStreamNameByIndex( const v8::FunctionCallbackInfo<
 
 void CUiComponent_Streams::GetStreamViewersByName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official DLL 0x105BB750 returns a number only for a cached stream.
+	// No stream cache is available yet; an unknown name returns undefined.
 }
-
 void CUiComponent_Streams::GetStreamUpdateStampByName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official DLL 0x105BB800 leaves unknown stream names undefined.
 }
-
 void CUiComponent_Streams::GetStreamDisplayNameByName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	// [TODO RE] placeholder return
@@ -100,10 +97,9 @@ void CUiComponent_Streams::GetStreamVideoFeedByName( const v8::FunctionCallbackI
 
 void CUiComponent_Streams::GetMyTwitchTvState( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official DLL 0x105BBBF0 uses string states; no account query has started.
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "none" ) );
 }
-
 void CUiComponent_Streams::UpdateMyTwitchTvState( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	// [TODO RE] placeholder return
@@ -112,7 +108,6 @@ void CUiComponent_Streams::UpdateMyTwitchTvState( const v8::FunctionCallbackInfo
 
 void CUiComponent_Streams::GetMyTwitchTvChannel( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official DLL 0x105BBE20 starts with an empty cached channel string.
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
 }
-

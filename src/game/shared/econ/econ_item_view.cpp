@@ -315,6 +315,8 @@ CEconItemView::CEconItemView( void )
 	m_pNonSOEconItem = NULL;
 #if defined( CLIENT_DLL )
 	m_bIsTradeItem = false;
+	m_pDescription = NULL;
+	m_pszGrayedOutReason = NULL;
 	m_iEntityQuantity = 1;
 	m_iRarityOverride = -1;
 	m_iQualityOverride = 0;
@@ -411,6 +413,11 @@ void CEconItemView::Cleanup( void )
 {
 	MarkDescriptionDirty();
 
+#ifdef CLIENT_DLL
+	free( m_pszGrayedOutReason );
+	m_pszGrayedOutReason = NULL;
+#endif
+
 #if defined( CSTRIKE_CLIENT_DLL )
 	for ( int i = 0; i < m_ppVisualsDataProcessors.Count(); i++ )
 	{
@@ -461,6 +468,10 @@ void CEconItemView::Cleanup( void )
 CEconItemView::CEconItemView( const CEconItemView &src )
 {
 	m_pNonSOEconItem = NULL;
+#ifdef CLIENT_DLL
+	m_pDescription = NULL;
+	m_pszGrayedOutReason = NULL;
+#endif
 #if defined( CSTRIKE_CLIENT_DLL )
 	m_bInventoryImageRgbaRequested = false;
 	m_bInventoryImageTriedCache = false;
@@ -559,6 +570,8 @@ bool CEconItemView::IsKnife( void ) const
 //-----------------------------------------------------------------------------
 CEconItemView& CEconItemView::operator=( const CEconItemView& src )
 {
+	if ( this == &src )
+		return *this;
 	Cleanup();
 
 	m_iItemDefinitionIndex = src.m_iItemDefinitionIndex;
@@ -576,6 +589,8 @@ CEconItemView& CEconItemView::operator=( const CEconItemView& src )
 	m_iQualityOverride = src.m_iQualityOverride;
 	m_unClientFlags = src.m_unClientFlags;
 	m_unOverrideStyle = src.m_unOverrideStyle;
+	// Rebuild this view's description on demand; do not share its owned cache.
+	m_pszGrayedOutReason = src.m_pszGrayedOutReason ? V_strdup( src.m_pszGrayedOutReason ) : NULL;
 #endif //#if defined( CLIENT_DLL )
 
 #if defined( CSTRIKE_CLIENT_DLL )
@@ -638,10 +653,7 @@ CEconItemView& CEconItemView::operator=( const CEconItemView& src )
 	m_AttributeList = src.m_AttributeList;
 	m_NetworkedDynamicAttributesForDemos = src.m_NetworkedDynamicAttributesForDemos;
 
-	if ( src.m_szCustomNameOverride[0] != '\0' )
-	{
-		V_strncpy(m_szCustomNameOverride, src.m_szCustomNameOverride, sizeof( m_szCustomNameOverride ) );
-	}
+	V_strncpy( m_szCustomNameOverride, src.m_szCustomNameOverride, sizeof( m_szCustomNameOverride ) );
 
 	V_strncpy( m_szCustomName.GetForModify(), src.m_szCustomName.Get(), MAX_ITEM_CUSTOM_NAME_DATABASE_SIZE );
 
@@ -966,18 +978,19 @@ void CEconItemView::IterateAttributes( class IEconItemAttributeIterator *pIterat
 //-----------------------------------------------------------------------------
 void CEconItemView::EnsureDescriptionIsBuilt() const
 {
-	// [CSGO2019] The official implementation (client_panorama.dll sub_1063D540) builds the
-	// CEconItemDescription cache here:
-	//     if ( !m_pDescription )
-	//     {
-	//         m_pDescription = new CEconItemDescription;
-	//         IEconItemDescription::YieldingFillOutEconItemDescription( m_pDescription, GLocalizationProvider(), this );
-	//         ... (grayed out reason handling) ...
-	//     }
-	// The concrete CEconItemDescription class was removed from the leaked tree entirely (only
-	// the IEconItemDescription interface survived), so the cache cannot be built here.
-	// GetItemName() below reads the name straight from the item definition instead, which is
-	// what the weapon selection / spectator UI needs.
+#if defined( CLIENT_DLL )
+	// Official build-730 client_panorama.dll 1063D540.
+	if ( !m_pDescription )
+	{
+		m_pDescription = new CEconItemDescription;
+		IEconItemDescription::YieldingFillOutEconItemDescription( m_pDescription, GLocalizationProvider(), this );
+		if ( m_pszGrayedOutReason && *m_pszGrayedOutReason )
+		{
+			m_pDescription->AddEmptyLine();
+			m_pDescription->AddLocalizedLine( GLocalizationProvider(), m_pszGrayedOutReason, ATTRIB_COL_NEGATIVE, kDescLineFlag_Misc );
+		}
+	}
+#endif
 }
 
 #if defined( CLIENT_DLL )
@@ -987,10 +1000,9 @@ void CEconItemView::EnsureDescriptionIsBuilt() const
 //-----------------------------------------------------------------------------
 void CEconItemView::MarkDescriptionDirty()
 {
-	// [CSGO2019] Official: drop the cached description so the next GetDescription() rebuilds it.
-	// The cache is never populated in this build (see EnsureDescriptionIsBuilt - the concrete
-	// description class is missing), so clearing the pointer is sufficient.
+	delete m_pDescription;
 	m_pDescription = NULL;
+	m_bInitializedTags = false;
 }
 
 //-----------------------------------------------------------------------------
@@ -2087,6 +2099,7 @@ void CEconItemView::CreateCustomClothingMaterials( const char *pchSkinIdent, int
 void CEconItemView::SetCustomNameOverride( const char *pszCustomName )
 {
 	V_strncpy( m_szCustomNameOverride, pszCustomName, sizeof( m_szCustomNameOverride ) );
+	MarkDescriptionDirty();
 }
 
 
@@ -3405,66 +3418,12 @@ extern const char *g_EffectTypes[NUM_EFFECT_TYPES];
 #ifdef CLIENT_DLL
 const wchar_t *CEconItemView::GetItemName( bool bUncustomized /*= false*/ ) const
 {
-	static const wchar_t *pwzDefaultName = L"";
-
-	// [CSGO2019] Restored (was "Removed for partner depot"; the stub returned an empty string,
-	// which made weapon names empty in the weapon selection / spectator panels).
-	// The official implementation goes through the CEconItemDescription cache
-	// (EnsureDescriptionIsBuilt() + the kDescLineFlag_Name line); that concrete class was
-	// removed from the leaked tree, so this reads the same data directly: custom name first
-	// (unless the caller asked for the uncustomized name), then the localized base name of
-	// the item definition.
-	if ( !bUncustomized )
-	{
-		if ( const char *pchCustomName = GetCustomName() )
-		{
-			static locchar_t s_wszCustomName[ 256 ];
-			GLocalizationProvider()->ConvertUTF8ToLocchar( pchCustomName, s_wszCustomName, sizeof( s_wszCustomName ) );
-			if ( s_wszCustomName[ 0 ] )
-				return s_wszCustomName;
-		}
-	}
-
-	const GameItemDefinition_t *pDef = GetItemDefinition();
-	if ( pDef )
-	{
-		locchar_t *pchBaseName = GLocalizationProvider()->Find( pDef->GetItemBaseName() );
-		if ( pchBaseName && pchBaseName[ 0 ] )
-		{
-			// [CSGO2019] Skins read "<weapon> | <skin>" (e.g. "M4A1\u6d88\u97f3\u578b | \u9f99\u738b").
-			// The official code emits this through the description name line; append the
-			// localized paint kit name here instead (same data, see EnsureDescriptionIsBuilt).
-			// The kit's display name is the "description_tag" token ("#PaintKit_x_Tag");
-			// "description_string" is the flavour text ("It has been painted ...").
-			// Paint kit 0 is the schema's "default" kit, which is what every unpainted item
-			// resolves to - those keep the plain weapon name.
-			if ( GetCustomPaintKitIndex() != 0 )
-			{
-				const CPaintKit *pPaintKit = GetCustomPaintKit();
-				locchar_t *pchPaintName = NULL;
-				if ( pPaintKit && pPaintKit->sDescriptionTag.Length() )
-					pchPaintName = GLocalizationProvider()->Find( pPaintKit->sDescriptionTag.String() );
-
-				if ( ( !pchPaintName || !pchPaintName[ 0 ] ) && pPaintKit && pPaintKit->sDescriptionString.Length() )
-					pchPaintName = GLocalizationProvider()->Find( pPaintKit->sDescriptionString.String() );
-
-				if ( pchPaintName && pchPaintName[ 0 ] )
-				{
-					// Rotate a few static buffers so several lookups in one frame do not clobber
-					// each other (callers convert/copy the result immediately).
-					static wchar_t s_wszSkinNames[ 4 ][ 256 ];
-					static int s_nSkinNameNext = 0;
-					wchar_t *pwzOut = s_wszSkinNames[ ( s_nSkinNameNext++ ) & 3 ];
-					V_snwprintf( pwzOut, ( int )V_ARRAYSIZE( s_wszSkinNames[ 0 ] ), L"%s | %s", pchBaseName, pchPaintName );
-					return pwzOut;
-				}
-			}
-
-			return pchBaseName;
-		}
-	}
-
-	return pwzDefaultName;
+	// Official client_panorama.dll 10640FC0 reads the description's cached name.
+	// Preserve the existing caller option through the separate uncustomized line.
+	EnsureDescriptionIsBuilt();
+	const econ_item_description_line_t *pLine = m_pDescription ? m_pDescription->GetFirstLineWithMetaType(
+		bUncustomized ? kDescLineFlag_NameUncustomized : kDescLineFlag_Name ) : NULL;
+	return pLine && pLine->sText.Get() ? pLine->sText.Get() : L"";
 }
 
 
@@ -3733,6 +3692,8 @@ void CEconItemView::InitializeTags()
 	m_bInitializedTags = true;
 
 	const GameItemDefinition_t * pDef = GetItemDefinition();
+	if ( !pDef )
+		return;
 
 	// Item Type: "Weapon", "Tool", "Container", etc.
 
@@ -3775,8 +3736,8 @@ void CEconItemView::InitializeTags()
 
 	if ( pchSlot && pchSlot[ 0 ] )
 	{
-		const char * pchString = CFmtStr( "LoadoutSlot_%s", pchSlot );
-		AddAssetTag( pchSlot, GLocalizationProvider()->Find( pchString ), "LoadoutSlot", GLocalizationProvider()->Find( "#SFUI_InvPanel_sort_slot" ), NULL );
+		const CFmtStr strSlotToken( "LoadoutSlot_%s", pchSlot );
+		AddAssetTag( pchSlot, GLocalizationProvider()->Find( strSlotToken.Get() ), "LoadoutSlot", GLocalizationProvider()->Find( "#SFUI_InvPanel_sort_slot" ), NULL );
 	}
 
 	// Static tags for the item
@@ -3814,8 +3775,8 @@ void CEconItemView::InitializeTags()
 		// stickers and keys are excluded because they are class 1 types and not 'tools' as far as the user is concerned.
 		if ( V_strcmp( pDef->GetItemTypeName(), "#Type_Sticker" ) && V_strcmp( pDef->GetItemTypeName(), "#Type_Container_Key" ) )
 		{
-			const char * pchString = CFmtStr( "#ToolType_%s", pDef->GetEconTool()->GetTypeName() );
-			AddAssetTag( pDef->GetEconTool()->GetTypeName(), GLocalizationProvider()->Find( pchString ), "ToolType", GLocalizationProvider()->Find( "#ToolType" ), NULL );
+			const CFmtStr strToolToken( "#ToolType_%s", pDef->GetEconTool()->GetTypeName() );
+			AddAssetTag( pDef->GetEconTool()->GetTypeName(), GLocalizationProvider()->Find( strToolToken.Get() ), "ToolType", GLocalizationProvider()->Find( "#ToolType" ), NULL );
 		}
 	}
 
@@ -4179,8 +4140,8 @@ void CEconItemView::InitializeTags()
 	{
 		const char * pchRestriction = GetItemDefinition()->GetEconTool()->GetUsageRestriction();
 
-		CEconItemSchema::KeyRestrictionToDefIndexMap_t::IndexType_t index = GetItemSchema()->GetKeyRestrictionToDefIndexMap().Find( pchRestriction );
 		CEconItemSchema::KeyRestrictionToDefIndexMap_t::IndexType_t invalidindex = GetItemSchema()->GetKeyRestrictionToDefIndexMap().InvalidIndex();
+		CEconItemSchema::KeyRestrictionToDefIndexMap_t::IndexType_t index = pchRestriction ? GetItemSchema()->GetKeyRestrictionToDefIndexMap().Find( pchRestriction ) : invalidindex;
 
 		for ( int i = index; ( i != invalidindex ) && !V_strcmp( GetItemSchema()->GetKeyRestrictionToDefIndexMap().Key( i ), pchRestriction ); i = GetItemSchema()->GetKeyRestrictionToDefIndexMap().NextInorder( i ) )
 		{

@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 //
 // Purpose:  Use mouse control to select among displayed options
 //
@@ -115,6 +115,7 @@ private:
 	panorama::CImagePanel *m_pInventoryNext;
 
 	CUtlVector< CRosettaInventoryItemPanel * > m_aInventorySlots;
+	CUtlVector< itemid_t > m_vecSprays;
 
 	panorama::CToggleButton *m_pQuickSprayToggle;
 	panorama::CPanel2D *m_pSprayInfo;

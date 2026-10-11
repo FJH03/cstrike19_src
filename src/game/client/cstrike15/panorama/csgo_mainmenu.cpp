@@ -19,6 +19,11 @@
 #include "c_cs_playerresource.h"
 
 #include "uicomponents/uicomponent_settings.h"
+#include "uicomponents/uicomponent_inventory.h"
+#include "uicomponents/uicomponent_lobby.h"
+#include "econ_item_view.h"
+#include "gametypes/igametypes.h"
+#include "sharedInterface.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -71,6 +76,254 @@ void NotifyMyPersonaInventoryUpdatedToUI();
 // Static data members
 //-----------------------------------------------------------------------------
 /*static*/ CCSGO_MainMenu *CCSGO_MainMenu::s_pMainMenu = NULL;
+
+// Exercise the actual V8 bindings in a loaded menu without touching backend actions.
+// Run from the console (or +csgo_ui_smoke); results are written to console.log.
+CON_COMMAND( csgo_ui_smoke, "Check restored Panorama bindings; optional 'training' launches the training map through LobbyAPI." )
+{
+	CCSGO_MainMenu *pMenu = CCSGO_MainMenu::GetInstance();
+	if ( !pMenu )
+	{
+		Warning( "[ui smoke] FAIL: main menu is not loaded\n" );
+		return;
+	}
+	// The description and tags must follow edits to a view already queried by UI.
+	CEconItemView cacheProbe;
+	cacheProbe.Init( 7, AE_UNIQUE, AE_USE_SCRIPT_VALUE, 0 );
+	char szOriginal[ 256 ], szRenamed[ 256 ], szRestored[ 256 ];
+	cacheProbe.GetItemDisplayNameUtf8( szOriginal, sizeof( szOriginal ) );
+	cacheProbe.SetCustomNameOverride( "panorama cache smoke" );
+	cacheProbe.GetItemDisplayNameUtf8( szRenamed, sizeof( szRenamed ) );
+	cacheProbe.SetCustomNameOverride( "" );
+	cacheProbe.GetItemDisplayNameUtf8( szRestored, sizeof( szRestored ) );
+	const bool bNameCache = V_strstr( szRenamed, "panorama cache smoke" ) && !V_strcmp( szOriginal, szRestored );
+	cacheProbe.GetTags();
+	cacheProbe.SetItemQualityOverride( AE_UNUSUAL );
+	const bool bTagCache = cacheProbe.HasTag( "Quality", "unusual" );
+	Msg( "[ui smoke] %s native name and tag cache invalidation\n", bNameCache && bTagCache ? "PASS" : "FAIL" );
+	static const char *s_pszChecks = R"JS((function () {
+    var passed = 0, failed = 0;
+    function check(name, run) {
+        try {
+            if (!run()) throw new Error('unexpected result');
+            ++passed;
+            $.Msg('[ui smoke] PASS ' + name);
+        } catch (e) {
+            ++failed;
+            $.Msg('[ui smoke] FAIL ' + name + ': ' + e);
+        }
+    }
+    check('game mode lookup', function () { return GameTypesAPI.GetGameModeFromInts(0, 1) === 'competitive'; });
+    check('play mode mappings', function () { return GameTypesAPI.GetGameModeFromInts(0, 2) === 'scrimcomp2v2' && GameTypesAPI.GetGameModeFromInts(1, 0) === 'gungameprogressive' && GameTypesAPI.GetGameModeFromInts(1, 1) === 'gungametrbomb' && GameTypesAPI.GetGameModeFromInts(1, 2) === 'deathmatch' && GameTypesAPI.GetGameModeFromInts(6, 0) === 'survival'; });
+    check('play map configuration', function () { var c = GameTypesAPI.GetConfig(), m = c.gameTypes.classic.gameModes.competitive; return m.mapgroupsSP.hasOwnProperty('mg_de_mirage') && m.mapgroupsMP.hasOwnProperty('mg_de_mirage') && c.mapgroups.mg_de_mirage.maps.hasOwnProperty('de_mirage') && GameTypesAPI.GetMapByMapGroupAndIndex('mg_de_mirage', 1) === 'de_mirage'; });
+    check('skirmish details type', function () { return typeof GameTypesAPI.GetSkirmishDetails(0) === 'string'; });
+    check('official season sentinel', function () { return GameTypesAPI.GetActiveSeasionIndexValue() === -1 && GameTypesAPI.GetActiveSeasionCodeName() === ''; });
+    check('overlay queries', function () { return typeof SteamOverlayAPI.IsEnabled() === 'boolean' && typeof SteamOverlayAPI.GetAppID() === 'number'; });
+    check('friend list queries', function () { return FriendsListAPI.GetCount() >= 0 && FriendsListAPI.GetFriendRequestsNotificationNumber() <= FriendsListAPI.GetFriendRequestsCount(); });
+    check('persona queries', function () { return MyPersonaAPI.GetMyClanCount() >= 0 && typeof MyPersonaAPI.GetFriendCode() === 'string' && typeof MyPersonaAPI.GetCompetitiveRankType() === 'string'; });
+    check('offline news and stream defaults', function () { return NewsAPI.GetCurrentActiveAlertForUser() === '' && typeof NewsAPI.GetBlogText() === 'undefined' && StreamsAPI.GetMyTwitchTvState() === 'none' && StreamsAPI.GetMyTwitchTvChannel() === '' && typeof StreamsAPI.GetStreamViewersByName('__panorama_smoke_missing__') === 'undefined'; });
+    check('embedded stream audio', function () { var n = EmbeddedStreamAPI.GetAudioVolume(); return typeof n === 'number' && n >= 0 && n <= 100; });
+    check('lobby query bindings', function () { return typeof LobbyAPI.BIsHost() === 'boolean' && typeof LobbyAPI.GetHostSteamID() === 'string' && typeof LobbyAPI.GetSessionSettings().game === 'object'; });
+    check('spray query bindings', function () { return LoadoutAPI.GetSprayCooldownSetting() === 45 && LoadoutAPI.GetSprayCooldownRemaining() >= 0 && typeof LoadoutAPI.GetSprayApplicationError() === 'string'; });
+    check('match player counts', function () { var n = MatchStatsAPI.GetPlayerCount(); return n >= 0 && n <= 64 && MatchStatsAPI.GetHumanPlayerCount() <= n; });
+    check('match index boundary', function () { return MatchStatsAPI.GetPlayerByIndex(-1) === -1 && typeof MatchStatsAPI.GetPlayerIndexForXUID('0') === 'number'; });
+    check('match stat descriptors', function () { var n = MatchStatsAPI.GetSpecStatCount(); return n >= 0 && (n === 0 || typeof MatchStatsAPI.GetSpecStatNameByIndex(0) === 'string'); });
+    check('match graph ranges', function () { return MatchStatsAPI.GetRangeCount() === 6 && MatchStatsAPI.GetRangeNameByIndex(0) === 'damage'; });
+    check('match stats object', function () { var s = MatchStatsAPI.GetPlayerStatsJSO('0'); return s && typeof s.damage === 'number' && typeof s.kills === 'number' && typeof s.enemiesflashed === 'number'; });
+    check('item definition description', function () { var s = ItemDataAPI.GetItemDescription(1); return typeof s === 'string' && s.length > 0; });
+    check('definition icon and name', function () { return ItemDataAPI.GetItemInventoryImage(7).length > 0 && ItemDataAPI.GetItemName(7).length > 0; });
+    check('definition slot and rarity', function () { return ItemDataAPI.GetSlot(7) === 'rifle' && ItemDataAPI.GetItemRarity(7) === 0 && ItemDataAPI.GetItemType(7).length > 0; });
+    check('invalid item description', function () { return InventoryAPI.GetItemDescription('0') === ''; });
+    check('invalid sticker and spray kits', function () { return [1209, 1348, 1349].every(function (def) { return ItemDataAPI.GetItemName(def, 2147483647) === '' && ItemDataAPI.GetItemDescription(def, 2147483647) === ''; }); });
+    check('music kit metadata', function () { return InventoryAPI.GetMusicNameFromMusicID(3).length > 0 && InventoryAPI.GetItemInventoryImageFromMusicID(3).length > 0 && InventoryAPI.GetMusicNameFromMusicID(-1) === '' && InventoryAPI.GetItemInventoryImageFromMusicID(-1) === ''; });
+    check('music kit description', function () {
+        var id = InventoryAPI.GetFauxItemIDFromDefAndPaintIndex(1314, 3);
+        var text = InventoryAPI.GetMusicDescription(null, id);
+        $.Msg('[music description] ' + String(text));
+        return text === '#musickit_danielsadowski_01_desc';
+    });
+    check('music preview restores volume', function () {
+        var id = InventoryAPI.GetFauxItemIDFromDefAndPaintIndex(1314, 3);
+        var master = GameInterfaceAPI.GetSettingString('snd_musicvolume_fixed'), menu = GameInterfaceAPI.GetSettingString('snd_menumusic_volume');
+        try {
+            InventoryAPI.PlayItemPreviewMusic(null, id);
+            InventoryAPI.PlayItemPreviewMusic(null, id);
+            InventoryAPI.StopItemPreviewMusic();
+            var masterAfter = GameInterfaceAPI.GetSettingString('snd_musicvolume_fixed'), menuAfter = GameInterfaceAPI.GetSettingString('snd_menumusic_volume');
+            $.Msg('[music restore] master ' + master + ' -> ' + masterAfter + ', menu ' + menu + ' -> ' + menuAfter);
+            return Math.abs(parseFloat(masterAfter) - parseFloat(master)) < 0.000001 && Math.abs(parseFloat(menuAfter) - parseFloat(menu)) < 0.000001;
+        } finally {
+            InventoryAPI.StopItemPreviewMusic();
+            GameInterfaceAPI.SetSettingString('snd_musicvolume_fixed', master);
+            GameInterfaceAPI.SetSettingString('snd_menumusic_volume', menu);
+        }
+    });
+    check('music volume settings', function () {
+        var saved = GameInterfaceAPI.GetSettingString('snd_musicvolume_fixed');
+        try {
+            GameInterfaceAPI.SetSettingString('snd_musicvolume_fixed', '0.02');
+            if (InventoryAPI.TestMusicVolume()) return false;
+            GameInterfaceAPI.SetSettingString('snd_musicvolume_fixed', '0.04');
+            if (!InventoryAPI.TestMusicVolume()) return false;
+            InventoryAPI.SetDefaultMusicVolume();
+            return Math.abs(parseFloat(GameInterfaceAPI.GetSettingString('snd_musicvolume_fixed')) - 0.7) < 0.001;
+        } finally { GameInterfaceAPI.SetSettingString('snd_musicvolume_fixed', saved); }
+    });
+    check('inventory saved settings', function () { return typeof InventoryAPI.GetSavedSortMethod() === 'string' && typeof InventoryAPI.GetSavedFilterMethod() === 'string'; });
+    check('inventory sort methods', function () { return InventoryAPI.GetSortMethodsCount() === 6 && InventoryAPI.GetSortMethodByIndex(2) === 'inv_sort_alpha'; });
+    try {
+        InventoryAPI.SetInventorySortAndFilters('inv_sort_age', false, 'all', '', '');
+        var all = InventoryAPI.GetInventoryCount(), first = InventoryAPI.GetInventoryItemIDByIndex(0);
+        check('inventory list and IDs', function () { return all > 0 && typeof first === 'string' && /^[0-9]+$/.test(first) && InventoryAPI.IsValidItemID(first); });
+        check('inventory description', function () { for (var i = 0; i < all; ++i) { var s = InventoryAPI.GetItemDescription(InventoryAPI.GetInventoryItemIDByIndex(i)); if (typeof s === 'string' && s.length > 0) return true; } return false; });
+        check('inventory metadata', function () { return InventoryAPI.GetItemType(first).length > 0 && typeof InventoryAPI.GetItemTypeFromEnum(first) === 'string' && InventoryAPI.IsItemDefault(first) === true && InventoryAPI.IsItemUnusual(first) === false; });
+        check('stock item tool boundaries', function () { return InventoryAPI.CanUseStattTrakSwap(first, first) === false && InventoryAPI.GetSprayTintColorCode(first) === '' && typeof InventoryAPI.GetSprayChargesAsBaseline(first) === 'undefined'; });
+        check('inventory tag roundtrip', function () { var tags = InventoryAPI.BuildItemTagsObject(first), keys = Object.keys(tags); return keys.length > 0 && keys.every(function (key) { var tag = tags[key], category = Object.keys(tag)[0]; return InventoryAPI.HasTag(first, category, tag[category]) && typeof InventoryAPI.GetTag(first, category) === 'string' && typeof InventoryAPI.GetTagString(tag[category]) === 'string'; }); });
+        check('inventory image panels', function () {
+            var panel = $.CreatePanel('ItemImage', $.GetContextPanel(), 'PanoramaSmokeItemImage');
+            panel.visible = false;
+            try { for (var i = 0; i < all; ++i) panel.itemid = InventoryAPI.GetInventoryItemIDByIndex(i); }
+            finally { panel.DeleteAsync(0); }
+            return true;
+        });
+        InventoryAPI.SetInventorySortAndFilters('inv_sort_rarity', false, 'rifle', '', '');
+        check('inventory category filter', function () { var n = InventoryAPI.GetInventoryCount(); return n > 0 && n < all; });
+        InventoryAPI.SetInventorySortAndFilters('inv_sort_alpha', false, 'all', '', '__panorama_smoke_no_such_item__');
+        check('inventory name filter', function () { return InventoryAPI.GetInventoryCount() === 0 && InventoryAPI.GetInventoryItemIDByIndex(0) === ''; });
+    } catch (e) {
+        ++failed;
+        $.Msg('[ui smoke] FAIL inventory queries: ' + e);
+    }
+    $.Msg('[ui smoke] COMPLETE passed=' + passed + ' failed=' + failed);
+})())JS";
+	// Restore the active query, including an unsaved name filter, even if script
+	// execution exits early. Saved console variables can differ from this state.
+	class CScopedInventoryQuerySettings
+	{
+	public:
+		explicit CScopedInventoryQuerySettings( CUiComponent_Inventory *pInventory ) : m_pInventory( pInventory )
+		{
+			if ( m_pInventory )
+				m_pInventory->CopyInventoryQuerySettings( m_sort, m_filters, m_name );
+		}
+		~CScopedInventoryQuerySettings()
+		{
+			if ( m_pInventory )
+				m_pInventory->RestoreInventoryQuerySettings( m_sort.String(), m_filters.String(), m_name.String() );
+		}
+	private:
+		CUiComponent_Inventory *m_pInventory;
+		CUtlString m_sort, m_filters, m_name;
+	} restoreInventoryQuery( CUiComponent_Inventory::GetInstance() );
+	UIEngine()->RunScript( pMenu->UIPanel(), s_pszChecks, "csgo_ui_smoke", 0, 0, false, false );
+	if ( args.ArgC() > 1 && !V_stricmp( args[ 1 ], "training" ) )
+	{
+		if ( CUiComponent_Lobby *pLobby = CUiComponent_Lobby::GetInstance() )
+		{
+			Msg( "[ui smoke] launching training through LobbyAPI\n" );
+			pLobby->LaunchTrainingMap();
+		}
+	}
+}
+
+// Exercises the same settings update and start bindings used by mainmenu_play.js.
+// Without 'launch', the previous selection is restored after the checks.
+CON_COMMAND( csgo_lobby_smoke, "Check lobby selection: <official|listen> <mode> <mapgroups> [launch], or status." )
+{
+	CCSGO_MainMenu *pMenu = CCSGO_MainMenu::GetInstance();
+	CUiComponent_Lobby *pLobby = CUiComponent_Lobby::GetInstance();
+	if ( pMenu && pLobby && args.ArgC() == 2 && !V_strcmp( args[ 1 ], "status" ) )
+	{
+		UIEngine()->RunScript( pMenu->UIPanel(),
+			"$.Msg('[lobby smoke] CURRENT '+JSON.stringify(LobbyAPI.GetSessionSettings()));",
+			"csgo_lobby_smoke_status", 0, 0, false, false );
+		return;
+	}
+	if ( !pMenu || !pLobby || args.ArgC() < 4 ||
+		( V_strcmp( args[ 1 ], "official" ) && V_strcmp( args[ 1 ], "listen" ) ) )
+	{
+		Warning( "[lobby smoke] unavailable or invalid arguments: menu=%p lobby=%p argc=%d command=%s\n",
+			pMenu, pLobby, args.ArgC(), args.GetCommandString() );
+		Warning( "[lobby smoke] usage: csgo_lobby_smoke <official|listen> <mode> <mapgroups> [launch]\n" );
+		return;
+	}
+	// Keep command arguments literal when embedding them in the diagnostic script.
+	for ( int i = 2; i <= 3; ++i )
+	{
+		if ( !*args[ i ] || V_strlen( args[ i ] ) > 1024 )
+			return;
+		for ( const char *p = args[ i ]; *p; ++p )
+		{
+			if ( !V_isalnum( *p ) && *p != '_' && *p != '-' && *p != ',' && *p != '@' && *p != '/' )
+				return;
+		}
+	}
+	const bool bLaunch = args.ArgC() > 4 && !V_strcmp( args[ 4 ], "launch" );
+	pMenu->UIPanel()->SetAttribute( "lobby_smoke_ok", 0 );
+	CFmtStrN< 4096 > script(
+		"(function(){ var p=$.GetContextPanel(); p._lobbySmokePrevious=LobbyAPI.GetSessionSettings();"
+		"var mode='%s', groups='%s', server='%s'; var type=GameTypesAPI.GetGameModeType(mode);"
+		"if(!type) throw new Error('unknown game mode');"
+		"var game={type:type,mode:mode,mapgroupname:groups};"
+		"if(groups.indexOf('random_')===0){var choices=Object.keys(GameTypesAPI.GetConfig().gameTypes[type].gameModes[mode].mapgroupsSP); game.map=choices[1].substring(3);}"
+		"LobbyAPI.UpdateSessionSettings({update:{Options:{action:'custommatch',server:server},Game:game}});"
+		"function verify(){var s=LobbyAPI.GetSessionSettings();"
+		"if(s.options.server!==server||s.game.type!==type||s.game.mode!==mode||s.game.mapgroupname!==groups)"
+		"throw new Error('selection changed: '+JSON.stringify(s));}"
+		"verify(); LobbyAPI.CloseSession(); LobbyAPI.CreateSession(); verify();"
+		"p.SetAttributeInt('lobby_smoke_ok',1);"
+		"$.Msg('[lobby smoke] PASS selection and session recreation '+server+' '+mode+' '+groups); })()",
+		args[ 2 ], args[ 3 ], args[ 1 ] );
+	UIEngine()->RunScript( pMenu->UIPanel(), script.Get(), "csgo_lobby_smoke", 0, 0, false, false );
+
+	bool bValid = pMenu->UIPanel()->GetAttribute( "lobby_smoke_ok", 0 ) == 1, bVaried = false;
+	int nCandidates = 0;
+	CUtlString firstMap;
+	for ( int i = 0; bValid && i < 64; ++i )
+	{
+		KeyValues *pLaunch = pLobby->BuildOfflineLaunchSettings( &nCandidates );
+		if ( !pLaunch )
+		{
+			bValid = false;
+			break;
+		}
+		const char *pszMap = pLaunch->GetString( "game/map" );
+		const char *pszGroup = pLaunch->GetString( "game/mapgroupname" );
+		const bool bMapInSelection = !V_strnicmp( pszGroup, "random_", 7 ) ?
+			g_pFullFileSystem->FileExists( CFmtStr( "maps/%s.bsp", pszMap ), "GAME" ) :
+			( g_pGameTypes && g_pGameTypes->IsValidMapInMapGroup( pszGroup, pszMap ) );
+		bValid = bValid && *pszMap && !V_strcmp( pLaunch->GetString( "system/network" ), "offline" ) &&
+			!V_strcmp( pLaunch->GetString( "options/server" ), "listen" ) &&
+			bMapInSelection;
+		if ( !V_strcmp( args[ 2 ], "skirmish" ) && !V_strcmp( args[ 3 ], "mg_skirmish_flyingscoutsman" ) )
+			bValid = bValid && pLaunch->GetInt( "game/skirmishmode" ) == 3 &&
+				!V_strcmp( pLaunch->GetString( "game/type" ), "classic" ) &&
+				!V_strcmp( pLaunch->GetString( "game/mode" ), "casual" );
+		if ( i == 0 )
+		{
+			firstMap = pszMap;
+			Msg( "[lobby smoke] resolved type=%s mode=%s group=%s map=%s candidates=%d skirmish=%d\n",
+				pLaunch->GetString( "game/type" ), pLaunch->GetString( "game/mode" ), pszGroup, pszMap,
+				nCandidates, pLaunch->GetInt( "game/skirmishmode" ) );
+		}
+		else if ( V_strcmp( firstMap.String(), pszMap ) )
+			bVaried = true;
+		pLaunch->deleteThis();
+	}
+	Msg( "[lobby smoke] %s offline resolution candidates=%d varied=%d\n", bValid ? "PASS" : "FAIL", nCandidates, bVaried );
+	if ( bLaunch && bValid )
+	{
+		const bool bStarted = pLobby->StartMatchmaking( "", "", "", "" );
+		Msg( "[lobby smoke] %s local start\n", bStarted ? "PASS" : "FAIL" );
+	}
+	else
+	{
+		UIEngine()->RunScript( pMenu->UIPanel(),
+			"(function(){var p=$.GetContextPanel(); if(p._lobbySmokePrevious) {"
+			"LobbyAPI.UpdateSessionSettings({update:p._lobbySmokePrevious}); delete p._lobbySmokePrevious;}})()",
+			"csgo_lobby_smoke_restore", 0, 0, false, false );
+	}
+}
 
 //-----------------------------------------------------------------------------
 // Purpose:

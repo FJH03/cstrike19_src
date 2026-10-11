@@ -40,10 +40,9 @@ void CUiComponent_News::GetBlogTitle( const v8::FunctionCallbackInfo< v8::Value 
 
 void CUiComponent_News::GetBlogText( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official DLL 0x1058A300 leaves the return value undefined without a blog cache.
+	// [TODO RE] restore cached blog text when the feed provider is available.
 }
-
 void CUiComponent_News::GetPlayersOnline( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	// [TODO RE] placeholder return
@@ -94,7 +93,7 @@ void CUiComponent_News::SubmitMySurveyVote( const v8::FunctionCallbackInfo< v8::
 
 void CUiComponent_News::GetCurrentActiveAlertForUser( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official DLL 0x1058A680 returns an empty string without a GC or ping alert.
+	// The JS matchmaking warning checks this string against empty/undefined.
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
 }
-

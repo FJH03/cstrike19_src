@@ -109,7 +109,8 @@ bool CItemImagePanel::BSetFromEconItem( const CEconItemView* pItem )
 	EEconItemInventoryImagePurpose_t eImagePurpose = k_EEconItemInventoryImagePurpose_Generic;
 	if ( const GameItemDefinition_t *pImageDef = pItem->GetStaticData() )
 	{
-		const char *pszSubPosition = pImageDef->GetRawDefinition()->GetString( "item_sub_position", NULL );
+		// Stock definitions such as the CT knife omit this optional key.
+		const char *pszSubPosition = pImageDef->GetRawDefinition()->GetString( "item_sub_position", "" );
 		if ( !V_strcmp( "inv_graphic_art", pszSubPosition ) )
 			eImagePurpose = k_EEconItemInventoryImagePurpose_Graffiti;
 	}

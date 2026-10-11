@@ -4,8 +4,7 @@
 // JS global object: MatchStatsAPI
 //
 // API surface reconstructed from official build 730 client_panorama.dll
-// (see _official_api_730/SPEC_MatchStats.md). All methods are raw v8 functions in
-// the official build; bodies marked [TODO RE] return safe defaults for now.
+// Statistics and graph state recovered from the official build.
 //
 //=============================================================================//
 
@@ -22,6 +21,10 @@ class CUiComponent_MatchStats : public CUiComponentGlobalInstanceHelper< CUiComp
 	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_MatchStats );
 
 public:
+	void SetShow( bool show ) { m_bShow = show; }
+	bool IsShown() const { return m_bShow; }
+	void SetCurrentPageIndex( int page ) { m_nCurrentPage = page; }
+	int GetCurrentPageIndex() const { return m_nCurrentPage; }
 	void ShouldShow( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetDesiredPage( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void SetCurrentPage( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -67,7 +70,9 @@ public:
 	void GetServerWebsiteURL( const v8::FunctionCallbackInfo< v8::Value > &args );
 
 private:
-	// Shared helpers for the placeholder bodies
+	bool m_bShow;
+	int m_nCurrentPage;
+	// Raw JavaScript return helpers.
 	void ReturnString( const v8::FunctionCallbackInfo< v8::Value > &args, const char *szValue );
 	void ReturnInt( const v8::FunctionCallbackInfo< v8::Value > &args, int nValue );
 	void ReturnBool( const v8::FunctionCallbackInfo< v8::Value > &args, bool bValue );

@@ -22,9 +22,9 @@
 enum InventorySort
 {
 	k_InventorySort_Age = 0,
-	k_InventorySort_Rarity,
-	k_InventorySort_Alpha,
-	k_InventorySort_Slot,
+	k_InventorySort_Rarity = 2,
+	k_InventorySort_Alpha = 1,
+	k_InventorySort_Slot = 3,
 	k_InventorySort_Collection,
 	k_InventorySort_Equipped,
 };
@@ -38,12 +38,8 @@ PANORAMA_COMPONENT_DECLARE_EVENT4( Inventory, PlayerEquipSlotChanged, int, const
 
 // [CSGO2019] Inventory item list filter (see csgo_inventory_item_list.cpp).
 //
-// The shipping code hands this class a comma separated filter string:
-//   * the loadout panels pass the slot sub position, optionally team prefixed
-//     ("rifle1" from loadout.js, "ct,rifle1" from csgo_loadout.cpp),
-//   * the capability popup passes "<capability>:<itemid>" ("can_stattrack_swap:1234").
-// Only the slot sub position can be answered from the local schema; every other token is
-// ignored on purpose so those call sites keep listing items instead of going empty.
+// Official build 730: parser 0x10527160, predicate 0x105274D0.
+// Flags accumulate; category, definition, feature and capability each keep their last value.
 class CInventoryFilters
 {
 public:
@@ -53,11 +49,14 @@ public:
 	bool BShouldFilterItem( const CEconItemView *pItem ) const;
 
 private:
-	CUtlVector< CUtlString > m_vecSlotFilters;
-	// [CSGO2019] Restored from the official client: the filter object stores the requested team
-	// ("ct" -> TEAM_CT, "t" -> TEAM_TERRORIST; see sub_10527160) and BShouldFilterItem compares
-	// it against the definition's GetUsedByTeam() (sub_105274D0).
+	uint32 m_unFlags;
 	int m_nTeamFilter;
+	uint32 m_unCapability;
+	itemid_t m_unCapabilityItem;
+	const CEconItemAttributeDefinition *m_pAttribute;
+	CUtlString m_strCategory;
+	CUtlString m_strDefinition;
+	CUtlString m_strFeature;
 };
 
 class CUiComponent_Inventory : public CUiComponentGlobalInstanceHelper< CUiComponent_Inventory >
@@ -66,6 +65,9 @@ class CUiComponent_Inventory : public CUiComponentGlobalInstanceHelper< CUiCompo
 
 public:
 	static int SortFunc_Helper( const CEconItemView **ppLHS, const CEconItemView **ppRHS, InventorySort eSort );
+	const CUtlVector< itemid_t > &GetCraftIngredients() const { return m_vecCraftIngredients; }
+	void CopyInventoryQuerySettings( CUtlString &sort, CUtlString &filters, CUtlString &name ) const;
+	void RestoreInventoryQuerySettings( const char *sort, const char *filters, const char *name );
 
 	void GetInventoryCount( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetInventoryItemIDByIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -251,6 +253,17 @@ public:
 	void PrecacheCustomMaterials( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void IsValidItemID( const v8::FunctionCallbackInfo< v8::Value > &args );
 	const char * GetEconItemDefinition( uint32 arg0 );
+
+private:
+	void RebuildInventoryQuery();
+	CUtlVector< itemid_t > m_vecInventoryQuery;
+	char m_szInventorySort[ 64 ];
+	char m_szInventoryFilters[ 256 ];
+	char m_szInventoryNameFilter[ 255 ];
+	bool m_bInventoryQueryInitialized;
+	CUtlVector< itemid_t > m_vecCraftIngredients;
+	itemid_t m_StatTrakSwapItems[ 2 ];
+	bool m_bMusicPreviewActive;
 };
 
 #endif // UICOMPONENT_INVENTORY_H

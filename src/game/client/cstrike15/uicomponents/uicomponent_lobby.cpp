@@ -12,10 +12,14 @@
 #include "cbase.h"
 
 #include "uicomponent_lobby.h"
+#include "uicomponent_gametypes.h"
 #include "panorama/csgo_panorama_script_bindings.h"
 #include "clientsteamcontext.h"
 #include "matchmaking/mm_helpers.h"
 #include "cdll_client_int.h"
+#include "gametypes/igametypes.h"
+#include "game_item_schema.h"
+#include "sharedInterface.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -113,20 +117,6 @@ static KeyValues *Helper_FallbackLobbySettings()
 	return s_pFallbackLobbySettings;
 }
 
-static void Helper_CopyKeyValues( KeyValues *pDst, KeyValues *pSrc )
-{
-	if ( !pDst || !pSrc )
-		return;
-
-	for ( KeyValues *pEntry = pSrc->GetFirstSubKey(); pEntry; pEntry = pEntry->GetNextKey() )
-	{
-		if ( pEntry->GetDataType() == KeyValues::TYPE_NONE )
-			Helper_CopyKeyValues( pDst->FindKey( pEntry->GetName(), true ), pEntry );
-		else
-			pDst->SetString( pEntry->GetName(), pEntry->GetString() );
-	}
-}
-
 static void Helper_NotifyLobbySessionUpdate( const char *szState )
 {
 	panorama::UIEngine()->DispatchEvent( PanoramaComponent_Lobby_MatchmakingSessionUpdate::MakeEvent( NULL, szState ) );
@@ -166,19 +156,31 @@ static void Helper_EnsureSessionMembers( KeyValues *pSettings )
 	pMachine->SetString( "player0/xuid", szLocalXuid );
 }
 
-static KeyValues *Helper_LoadGameModesKV()
+static void Helper_RememberLobbySettings( KeyValues *pSettings )
 {
-	KeyValues *pKV = new KeyValues( "gamemodes" );
-	if ( pKV->LoadFromFile( g_pFullFileSystem, "gamemodes.txt" ) )
-		return pKV;
+	if ( !pSettings || pSettings == s_pFallbackLobbySettings )
+		return;
+	// The Panorama launch closes its match session. Keep the menu selection,
+	// including the UI's official/listen selector, independently of launch settings.
+	KeyValues *pCopy = pSettings->MakeCopy();
+	if ( s_pFallbackLobbySettings )
+		s_pFallbackLobbySettings->deleteThis();
+	s_pFallbackLobbySettings = pCopy;
+}
 
-	pKV->deleteThis();
-	return NULL;
+static KeyValues *Helper_GetModeSettings( KeyValues *pConfig, KeyValues *pSettings )
+{
+	if ( !pSettings || !*pSettings->GetString( "game/type" ) || !*pSettings->GetString( "game/mode" ) )
+		return NULL;
+	KeyValues *pTypes = pConfig ? pConfig->FindKey( "gameTypes" ) : NULL;
+	KeyValues *pType = pTypes ? pTypes->FindKey( pSettings->GetString( "game/type" ) ) : NULL;
+	KeyValues *pModes = pType ? pType->FindKey( "gameModes" ) : NULL;
+	return pModes ? pModes->FindKey( pSettings->GetString( "game/mode" ) ) : NULL;
 }
 
 // The Play menu does `settings.game.mapgroupname.split(',')` unconditionally
-// (mainmenu_play.js:645), so the session must always expose at least one map group - default to
-// the first group of the current mode's offline ("SP") map group list.
+// (mainmenu_play.js:645). A missing selection uses the first group from the same
+// MP/SP list that the UI is displaying; an unknown mode still gets a string.
 static void Helper_EnsureMapGroupName( KeyValues *pSettings )
 {
 	if ( !pSettings )
@@ -188,80 +190,42 @@ static void Helper_EnsureMapGroupName( KeyValues *pSettings )
 	if ( szCurrent && *szCurrent )
 		return;
 
-	KeyValues *pGameModes = Helper_LoadGameModesKV();
-	if ( !pGameModes )
-		return;
-
-	KeyValues *pGameTypes = pGameModes->FindKey( "gameTypes" );
-	const char *szType = pSettings->GetString( "game/type", "" );
-
-	KeyValues *pGameType = NULL;
-	if ( pGameTypes )
-	{
-		if ( szType && *szType )
-			pGameType = pGameTypes->FindKey( szType );
-		else
-			pGameType = pGameTypes->GetFirstSubKey();
-	}
-
-	KeyValues *pModes = pGameType ? pGameType->FindKey( "gameModes" ) : NULL;
-	KeyValues *pMode = pModes ? pModes->FindKey( pSettings->GetString( "game/mode", "casual" ) ) : NULL;
-
-	KeyValues *pGroups = pMode ? pMode->FindKey( "mapgroupsSP" ) : NULL;
-	if ( !pGroups )
-		pGroups = pGameModes->FindKey( "mapgroups" );
+	KeyValues *pConfig = CUiComponent_GameTypes::GetInstance()->GetGameModesKV();
+	KeyValues *pMode = Helper_GetModeSettings( pConfig, pSettings );
+	const bool bOfficial = !V_stricmp( pSettings->GetString( "options/server" ), "official" );
+	KeyValues *pGroups = pMode ? pMode->FindKey( bOfficial ? "mapgroupsMP" : "mapgroupsSP" ) : NULL;
+	if ( !pGroups && pMode )
+		pGroups = pMode->FindKey( bOfficial ? "mapgroupsSP" : "mapgroupsMP" );
 
 	if ( pGroups && pGroups->GetFirstSubKey() )
 		pSettings->SetString( "game/mapgroupname", pGroups->GetFirstSubKey()->GetName() );
-
-	pGameModes->deleteThis();
+	else
+		pSettings->SetString( "game/mapgroupname", "" );
 }
 
-// Same job as CMatchTitleGameSettingsMgr::SetBspnameFromMapgroup() (mm_title_gamesettingsmgr.cpp:987):
-// turn the selected map group into a concrete map. Uses the group's own map list and picks one at
-// random, like the official implementation does.
-static bool Helper_ResolveMapFromMapGroup( const char *szMapGroupList, char *pOut, int nOutLen )
+static void Helper_ApplySkirmishMode( KeyValues *pSettings )
 {
-	if ( !szMapGroupList || !*szMapGroupList || !pOut || nOutLen <= 0 )
-		return false;
-
-	// The Play menu may hand over several groups ("a,b"); take the first one.
-	char szMapGroup[ 128 ] = { 0 };
-	const char *szComma = strchr( szMapGroupList, ',' );
-	const int nLen = szComma ? ( int )( szComma - szMapGroupList ) : ( int )V_strlen( szMapGroupList );
-	V_strncpy( szMapGroup, szMapGroupList, Min( nLen + 1, ( int )sizeof( szMapGroup ) ) );
-
-	KeyValues *pGameModes = Helper_LoadGameModesKV();
-	if ( !pGameModes )
-		return false;
-
-	bool bResolved = false;
-	KeyValues *pMapGroups = pGameModes->FindKey( "mapgroups" );
-	KeyValues *pGroup = pMapGroups ? pMapGroups->FindKey( szMapGroup ) : NULL;
-	KeyValues *pMaps = pGroup ? pGroup->FindKey( "maps" ) : NULL;
-	if ( pMaps )
+	// Official build-730 client_panorama.dll 105527C0: a positive explicit ID
+	// wins; otherwise the mg_skirmish_ suffix names the schema definition.
+	const CSkirmishModeDefinition *pSkirmish = NULL;
+	const int nSkirmish = pSettings->GetInt( "game/skirmishmode" );
+	if ( nSkirmish > 0 )
+		pSkirmish = GetItemSchema()->GetSkirmishModeDefinition( nSkirmish );
+	else if ( const char *szName = StringAfterPrefix( pSettings->GetString( "game/mapgroupname" ), "mg_skirmish_" ) )
 	{
-		int nMapCount = 0;
-		for ( KeyValues *pMap = pMaps->GetFirstSubKey(); pMap; pMap = pMap->GetNextKey() )
-			++nMapCount;
-
-		if ( nMapCount > 0 )
-		{
-			int nPick = RandomInt( 0, nMapCount - 1 );
-			for ( KeyValues *pMap = pMaps->GetFirstSubKey(); pMap; pMap = pMap->GetNextKey() )
-			{
-				if ( nPick-- == 0 )
-				{
-					V_strncpy( pOut, pMap->GetName(), nOutLen );
-					bResolved = true;
-					break;
-				}
-			}
-		}
+		pSkirmish = GetItemSchema()->GetSkirmishModeDefinitionByName( szName );
+		if ( pSkirmish )
+			pSettings->SetInt( "game/skirmishmode", pSkirmish->GetID() );
 	}
+	if ( !pSkirmish )
+		return;
 
-	pGameModes->deleteThis();
-	return bResolved;
+	const char *szGameType = NULL;
+	if ( g_pGameTypes->GetGameTypeFromMode( pSkirmish->GetGameMode(), szGameType ) )
+	{
+		pSettings->SetString( "game/type", szGameType );
+		pSettings->SetString( "game/mode", pSkirmish->GetGameMode() );
+	}
 }
 
 KeyValues * CUiComponent_Lobby::GetSessionSettingsKV() const
@@ -291,31 +255,80 @@ void CUiComponent_Lobby::CreateSession()
 		return;
 	}
 
-	if ( g_pMatchFramework->GetMatchSession() )
-		return;
+	if ( IMatchSession *pSession = GetSession() )
+	{
+		if ( !V_stricmp( pSession->GetSessionSettings()->GetString( "system/network" ), "offline" ) )
+			return;
+		Helper_RememberLobbySettings( pSession->GetSessionSettings() );
+	}
 
-	KeyValues *pSettings = new KeyValues( "settings" );
+	KeyValues *pSettings = Helper_FallbackLobbySettings()->MakeCopy();
 	pSettings->SetString( "system/network", "offline" );
 	pSettings->SetInt( "system/host", 1 );
-	pSettings->SetString( "system/access", "private" );
-	pSettings->SetString( "options/server", "listen" );
-	pSettings->SetString( "options/action", "custommatch" );
-	pSettings->SetString( "game/mode", "casual" );
-	pSettings->SetString( "game/type", "classic" );
-
-	// Carry over anything the Play menu already pushed into the fallback block (it may have
-	// updated the mode/map group before the session existed).
-	if ( KeyValues *pFallback = Helper_FallbackLobbySettings() )
-	{
-		Helper_CopyKeyValues( pSettings->FindKey( "game", true ), pFallback->FindKey( "game" ) );
-		Helper_CopyKeyValues( pSettings->FindKey( "options", true ), pFallback->FindKey( "options" ) );
-	}
 	Helper_EnsureMapGroupName( pSettings );
 
 	g_pMatchFramework->CreateSession( pSettings );
 	pSettings->deleteThis();			// the session keeps its own copy
 
 	Helper_NotifyLobbySessionUpdate( "ready" );
+}
+
+KeyValues *CUiComponent_Lobby::BuildOfflineLaunchSettings( int *pCandidateCount )
+{
+	if ( pCandidateCount )
+		*pCandidateCount = 0;
+	KeyValues *pSettings = GetSessionSettingsKV();
+	KeyValues *pConfig = CUiComponent_GameTypes::GetInstance()->GetGameModesKV();
+	KeyValues *pMode = Helper_GetModeSettings( pConfig, pSettings );
+	if ( !pMode || !g_pGameTypes )
+	{
+		Warning( "[lobby] invalid local game type/mode: %s/%s\n", pSettings->GetString( "game/type" ), pSettings->GetString( "game/mode" ) );
+		return NULL;
+	}
+
+	KeyValues *pLaunch = pSettings->MakeCopy();
+	if ( !V_stricmp( pSettings->GetString( "options/server" ), "official" ) )
+	{
+		// Offline adaptation: official matchmaking also takes the listen path.
+		// GameTypes resolves comma lists through their first group. Select that
+		// same group explicitly so the skirmish-name lookup receives one name.
+		CUtlVector< CUtlString > groups;
+		V_SplitString( pSettings->GetString( "game/mapgroupname" ), ",", groups );
+		if ( groups.Count() )
+			pLaunch->SetString( "game/mapgroupname", groups[0].String() );
+	}
+	const char *szGroup = pLaunch->GetString( "game/mapgroupname" );
+	// Official 10553640 preserves an existing valid map, and only substitutes
+	// GetRandomMap when needed. For random_* the official JS supplies game/map;
+	// its empty mapgroup produces NULL here, leaving that explicit choice intact.
+	if ( *szGroup && !g_pGameTypes->IsValidMapInMapGroup( szGroup, pLaunch->GetString( "game/map" ) ) )
+	{
+		if ( const char *szMap = g_pGameTypes->GetRandomMap( szGroup ) )
+			pLaunch->SetString( "game/map", szMap );
+	}
+	const char *szMap = pLaunch->GetString( "game/map" );
+	if ( !*szMap || !g_pFullFileSystem->FileExists( CFmtStr( "maps/%s.bsp", szMap ), "GAME" ) )
+	{
+		Warning( "[lobby] selected local map is not installed: group=%s map=%s\n", szGroup, szMap );
+		pLaunch->deleteThis();
+		return NULL;
+	}
+	const CUtlStringList *pMaps = g_pGameTypes->GetMapGroupMapList( szGroup );
+	const int nCandidates = pMaps && pMaps->Count() ? pMaps->Count() : 1;
+	if ( pCandidateCount )
+		*pCandidateCount = nCandidates;
+	Helper_ApplySkirmishMode( pLaunch );
+
+	pLaunch->SetString( "system/network", "offline" );
+	pLaunch->SetInt( "system/host", 1 );
+	pLaunch->SetString( "system/access", "private" );
+	pLaunch->SetString( "options/server", "listen" );
+	pLaunch->SetString( "options/action", "custommatch" );
+	DevMsg( "[lobby] local selection: source=%s type=%s mode=%s selected=%s candidates=%d group=%s map=%s skirmish=%d\n",
+		pSettings->GetString( "options/server" ), pLaunch->GetString( "game/type" ), pLaunch->GetString( "game/mode" ),
+		pSettings->GetString( "game/mapgroupname" ), nCandidates, pLaunch->GetString( "game/mapgroupname" ),
+		pLaunch->GetString( "game/map" ), pLaunch->GetInt( "game/skirmishmode" ) );
+	return pLaunch;
 }
 
 //-----------------------------------------------------------------------------
@@ -327,34 +340,30 @@ void CUiComponent_Lobby::CreateSession()
 //-----------------------------------------------------------------------------
 bool CUiComponent_Lobby::StartMatchmaking( const char *szTournament, const char *szMyTeam, const char *szOpponentTeam, const char *szStage )
 {
-	if ( !GetSession() )
-		CreateSession();
-
-	IMatchSession *pSession = GetSession();
-	if ( !pSession )
+	if ( !g_pMatchFramework )
 	{
 		Warning( "[lobby] start failed: no match session (match framework unavailable?)\n" );
 		return false;
 	}
-
-	KeyValues *pSettings = pSession->GetSessionSettings();
+	int nCandidates = 0;
+	KeyValues *pSettings = BuildOfflineLaunchSettings( &nCandidates );
 	if ( !pSettings )
 		return false;
+	KeyValues::AutoDelete deleteSettings( pSettings );
+	Helper_RememberLobbySettings( GetSessionSettingsKV() );
 
-	Helper_EnsureMapGroupName( pSettings );
+	// Both Play selectors launch through a fresh OfflineCustom session. Changing
+	// network keys on an existing online/running session would not change its class/state.
+	g_pMatchFramework->CreateSession( pSettings );
+	IMatchSession *pSession = GetSession();
+	if ( !pSession )
+		return false;
 
-	// CMatchTitle::StartServerMap() requires a concrete "game/map". Always re-resolve it from the
-	// *currently selected* map group: the session was created with the default group, so its
-	// "game/map" may still point at a map that belonged to that earlier group.
-	char szResolvedMap[ 128 ] = { 0 };
-	if ( Helper_ResolveMapFromMapGroup( pSettings->GetString( "game/mapgroupname", "" ), szResolvedMap, sizeof( szResolvedMap ) ) )
-		pSettings->SetString( "game/map", szResolvedMap );
-
-	Msg( "[lobby] starting listen server: type=%s mode=%s mapgroup=%s map=%s\n",
+	Msg( "[lobby] starting local listen server: type=%s mode=%s mapgroup=%s map=%s candidates=%d\n",
 		 pSettings->GetString( "game/type", "?" ),
 		 pSettings->GetString( "game/mode", "?" ),
 		 pSettings->GetString( "game/mapgroupname", "?" ),
-		 pSettings->GetString( "game/map", "?" ) );
+		 pSettings->GetString( "game/map", "?" ), nCandidates );
 
 	// Official payload (sub_10553790): the command name is what CMatchSessionOfflineCustom
 	// reacts to, "panorama" makes it close the session once the map is loading.
@@ -374,6 +383,7 @@ void CUiComponent_Lobby::CloseSession()
 {
 	if ( g_pMatchFramework && g_pMatchFramework->GetMatchSession() )
 	{
+		Helper_RememberLobbySettings( GetSessionSettingsKV() );
 		g_pMatchFramework->CloseSession();
 	}
 }
@@ -399,29 +409,43 @@ void CUiComponent_Lobby::UpdateSessionSettings( const v8::FunctionCallbackInfo< 
 	JSObjectAsKeyValues jsSettings;
 	V8ParamToPanoramaType( args[ 0 ], &jsSettings );
 
-	// [CSGO2019] The Play menu sends { update { Options { ... } Game { ... } } }. Merge the
-	// contents straight into the session settings (KeyValues is case insensitive, so "Game"
-	// lands in the session's "game" node) and tell the menu - that is what makes it rebuild the
-	// mode/map list.
-	KeyValues *pUpdate = jsSettings;
-	if ( !pUpdate )
+	KeyValues *pPackage = jsSettings;
+	if ( !pPackage )
 		return;
+	// The official JS sends an update/delete package. Retain its typed values.
+	KeyValues *pUpdate = pPackage->FindKey( "update", true );
+	KeyValues *pGameUpdate = pUpdate->FindKey( "game" );
+	if ( pGameUpdate )
+	{
+		KeyValues *pPrevious = GetSessionSettingsKV();
+		const bool bModeChanged =
+			( pGameUpdate->FindKey( "mode" ) && V_stricmp( pGameUpdate->GetString( "mode" ), pPrevious->GetString( "game/mode" ) ) ) ||
+			( pGameUpdate->FindKey( "type" ) && V_stricmp( pGameUpdate->GetString( "type" ), pPrevious->GetString( "game/type" ) ) );
+		const bool bGroupChanged = pGameUpdate->FindKey( "mapgroupname" ) &&
+			V_stricmp( pGameUpdate->GetString( "mapgroupname" ), pPrevious->GetString( "game/mapgroupname" ) );
+		if ( ( bModeChanged || bGroupChanged ) && !pGameUpdate->FindKey( "map" ) )
+			pPackage->SetString( "delete/game/map", "" );
+		if ( ( bModeChanged || bGroupChanged ) && !pGameUpdate->FindKey( "skirmishmode" ) )
+			pPackage->SetString( "delete/game/skirmishmode", "" );
+	}
+	pUpdate->SetString( "system/network", "offline" );
+	pUpdate->SetInt( "system/host", 1 );
 
-	if ( KeyValues *pNested = pUpdate->FindKey( "update" ) )
-		pUpdate = pNested;
-
-	// Make sure the session exists first: the Play menu updates the lobby before the user ever
-	// starts a map, and a session created later would silently drop those settings.
+	// CreateSession dispatches ready, which re-enters PlayMenu.Init. Seed the
+	// requested selection first so that callback cannot initialize from old defaults.
 	if ( !GetSession() )
-		CreateSession();
+		Helper_FallbackLobbySettings()->MergeFrom( pPackage );
+	CreateSession();
 
+	// Official build-730 client_panorama.dll 10553C00 forwards the complete
+	// update to the session, including system keys, deletions and typed values.
+	if ( IMatchSession *pSession = GetSession() )
+		pSession->UpdateSessionSettings( pPackage );
+	else
+		Helper_FallbackLobbySettings()->MergeFrom( pPackage );
 	KeyValues *pSettings = GetSessionSettingsKV();
-	if ( !pSettings )
-		return;
-
-	Helper_CopyKeyValues( pSettings->FindKey( "options", true ), pUpdate->FindKey( "Options" ) );
-	Helper_CopyKeyValues( pSettings->FindKey( "game", true ), pUpdate->FindKey( "Game" ) );
 	Helper_EnsureMapGroupName( pSettings );
+	Helper_RememberLobbySettings( pSettings );
 
 	DevMsg( "[lobby] session update: server=%s mode=%s type=%s maps=%s\n",
 			pSettings->GetString( "options/server", "?" ),
@@ -432,9 +456,23 @@ void CUiComponent_Lobby::UpdateSessionSettings( const v8::FunctionCallbackInfo< 
 	Helper_NotifyLobbySessionUpdate( "updated" );
 }
 
-// [TODO RE] Official implementation asks the session who owns it.
 bool CUiComponent_Lobby::BIsHost()
 {
+	// Official 10553B20: single-slot sessions are local; otherwise compare the
+	// system owner with the local player rather than trusting system/host.
+	if ( IMatchSession *pSession = GetSession() )
+	{
+		KeyValues *pSessionSettings = pSession->GetSessionSettings();
+		KeyValues *pMembers = pSessionSettings ? pSessionSettings->FindKey( "members" ) : NULL;
+		if ( pMembers && pMembers->GetInt( "numSlots", 1 ) == 1 )
+			return true;
+		if ( KeyValues *pSystemData = pSession->GetSessionSystemData() )
+		{
+			const uint64 xuid = ClientSteamContext().GetLocalPlayerSteamID().ConvertToUint64();
+			return xuid && pSystemData->GetUint64( "xuidHost" ) == xuid;
+		}
+	}
+	// Preserve ownership of this build's offline Play-menu session/fallback.
 	KeyValues *pSettings = GetSessionSettingsKV();
 	if ( !pSettings )
 		return false;
@@ -465,14 +503,45 @@ void CUiComponent_Lobby::GetSessionSettings( const v8::FunctionCallbackInfo< v8:
 // Maps
 //
 
-// [TODO RE]
 void CUiComponent_Lobby::LaunchTrainingMap()
 {
+	// Official 10553CB0 -> 103C6970, settings string at 10B0C850.
+	if ( !g_pMatchFramework )
+		return;
+	KeyValues *pSettings = KeyValues::FromString( "settings",
+		"system { network offline } "
+		"game { type training mode training mapgroupname mg_training1 } "
+		"options { action create } contexts {} properties {}" );
+	g_pMatchFramework->CreateSession( pSettings );
+	pSettings->deleteThis();
+	if ( IMatchSession *pSession = GetSession() )
+	{
+		KeyValues *pCommand = new KeyValues( "Start" );
+		pCommand->SetBool( "panorama", true );
+		pSession->Command( pCommand );
+		pCommand->deleteThis();
+	}
 }
 
-// [TODO RE]
 void CUiComponent_Lobby::LaunchWarmupMap()
 {
+	// Official 10553CC0 permits only a single map-name token.
+	static ConVarRef warmupMap( "ui_playsettings_warmup_map_name" );
+	if ( !warmupMap.IsValid() || !engine )
+		return;
+	const char *pszMap = warmupMap.GetString();
+	const int nLength = V_strlen( pszMap );
+	if ( !nLength || nLength > 128 )
+		return;
+	for ( int i = 0; i < nLength; ++i )
+	{
+		const unsigned char ch = ( unsigned char )pszMap[ i ];
+		if ( !V_isalnum( ch ) && ch != '-' && ch != '_' && ch != '~' )
+			return;
+	}
+	char szCommand[ 192 ];
+	V_snprintf( szCommand, sizeof( szCommand ), "map %s dontmodifylocalsession deathmatch", pszMap );
+	engine->ClientCmd_Unrestricted( szCommand );
 }
 
 // [TODO RE]
@@ -498,9 +567,15 @@ bool CUiComponent_Lobby::IsPartyMember( uint64 xuidSteamID )
 	return SessionMembersFindPlayer( GetSessionSettingsKV(), xuidSteamID ) != NULL;
 }
 
-// [TODO RE]
 void CUiComponent_Lobby::KickPlayer( const char *szSteamID )
 {
+	// Official 10553EF0: the host forwards a Kick command to its session.
+	IMatchSession *pSession = GetSession();
+	if ( !pSession || !BIsHost() || !szSteamID || !*szSteamID )
+		return;
+	KeyValues *pCommand = new KeyValues( "Kick", "xuid", szSteamID );
+	pSession->Command( pCommand );
+	pCommand->deleteThis();
 }
 
 // [TODO RE]
@@ -547,9 +622,15 @@ uint32 CUiComponent_Lobby::GetReadyTimeRemainingSeconds()
 	return 0;
 }
 
-// [TODO RE] Official implementation reads the lobby owner from the session.
 uint64 CUiComponent_Lobby::GetHostSteamID()
 {
+	// Official 10554260 uses the session's owner, not its first listed member.
+	if ( IMatchSession *pSession = GetSession() )
+	{
+		if ( KeyValues *pSystemData = pSession->GetSessionSystemData() )
+			return pSystemData->GetUint64( "xuidHost" );
+	}
+	// Offline sessions have no system data; retain the local Play-menu owner.
 	KeyValues *pSettings = GetSessionSettingsKV();
 	if ( !pSettings )
 		return 0;
@@ -566,7 +647,36 @@ uint64 CUiComponent_Lobby::GetHostSteamID()
 	return pPlayer ? pPlayer->GetUint64( "xuid" ) : 0;
 }
 
-// [TODO RE]
 void CUiComponent_Lobby::ChangeTeammateColor()
 {
+	// Official 105542D0 cycles cl_color and refreshes the local party member.
+	static ConVarRef color( "cl_color" );
+	if ( !color.IsValid() )
+		return;
+	const int nColor = ( color.GetInt() + 1 ) % 5;
+	color.SetValue( nColor );
+	IMatchSession *pSession = GetSession();
+	if ( !pSession )
+		return;
+	const uint64 xuid = ClientSteamContext().GetLocalPlayerSteamID().ConvertToUint64();
+	KeyValues *pPlayer = SessionMembersFindPlayer( GetSessionSettingsKV(), xuid );
+	if ( !pPlayer )
+		return;
+	if ( pSession->GetSessionSystemData() )
+	{
+		// Official PartyList refresh (10599920) uses this existing session
+		// command. Only update the color; other persona fields retain their data.
+		KeyValues *pCommand = new KeyValues( "Game::SetPlayerRanking" );
+		pCommand->SetString( "run", "host" );
+		pCommand->SetUint64( "xuid", xuid );
+		pCommand->SetInt( "game/teamcolor", nColor );
+		pSession->Command( pCommand );
+		pCommand->deleteThis();
+	}
+	else
+	{
+		// The offline session has no system block for the ranking command.
+		pPlayer->SetInt( "game/teamcolor", nColor );
+		Helper_NotifyLobbySessionUpdate( "updated" );
+	}
 }

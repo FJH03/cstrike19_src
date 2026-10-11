@@ -13,9 +13,16 @@
 #include "cstrike15_item_inventory.h"
 #include "cs_weapon_parse.h"
 #include "cs_weapon_cache.h"
+#include "c_cs_player.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
+
+// Official build 730: constructor 0x1006E510, action gate 0x10550260.
+ConVar cl_playerspray_auto_apply( "cl_playerspray_auto_apply", "1", FCVAR_ARCHIVE | FCVAR_RELEASE,
+	"Automatically apply graffiti when graffiti menu closes" );
+bool g_playerspray_menu_closing_by_user = false;
+extern void PlayerDecalDataSendActionSprayToServer( int nSlot );
 
 SF_COMPONENT_API_DEF_BEGIN( CUiComponent_Loadout )
 SF_COMPONENT_API_DEF_END( CUiComponent_Loadout )
@@ -243,26 +250,39 @@ bool CUiComponent_Loadout::IsLoadoutAllowed(  )
 	return GetItemSchema() != NULL && CSInventoryManager() != NULL && CSInventoryManager()->GetLocalCSInventory() != NULL;
 }
 
-// [TODO RE]
 float CUiComponent_Loadout::GetSprayCooldownSetting(  )
 {
-	return 0.0f; // [TODO RE]
+	// Official build-730 client_panorama.dll: 0x105502E0.
+	return 45.0f;
 }
 
-// [TODO RE]
 float CUiComponent_Loadout::GetSprayCooldownRemaining(  )
 {
-	return 0.0f; // [TODO RE]
+	// Official build-730 client_panorama.dll: 0x10550290.
+	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
+	return pPlayer ? MAX( 0.0f, pPlayer->GetNextDecalTime() - gpGlobals->curtime ) : 0.0f;
 }
 
-// [TODO RE]
 const char * CUiComponent_Loadout::GetSprayApplicationError(  )
 {
-	return ""; // [TODO RE]
+	// Official build-730 client_panorama.dll: 0x10550220.
+	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
+	if ( !pPlayer )
+		return "#SFUI_Notice_SprayPaint_NotAlive";
+	const char *szError = pPlayer->IsAbleToApplySpray( NULL, NULL, NULL );
+	return szError ? szError : "";
 }
 
-// [TODO RE]
-void CUiComponent_Loadout::ActionSpray( int arg0 )
+void CUiComponent_Loadout::ActionSpray( int nSlot )
 {
-	// [TODO RE] placeholder body
+	// Automatic application must be caused by releasing the spray-menu binding.
+	// Other panel closes (death, level change, clicking to spray) must not spray again.
+	if ( cl_playerspray_auto_apply.GetBool() )
+	{
+		if ( !g_playerspray_menu_closing_by_user )
+			return;
+		g_playerspray_menu_closing_by_user = false;
+	}
+	if ( nSlot >= 0 && nSlot < 4 && steamapicontext && steamapicontext->SteamUser() )
+		PlayerDecalDataSendActionSprayToServer( nSlot );
 }

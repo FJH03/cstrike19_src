@@ -40,16 +40,18 @@ public:
 	void UpdateSessionSettings( const v8::FunctionCallbackInfo< v8::Value > &args );
 	bool BIsHost();
 	void GetSessionSettings( const v8::FunctionCallbackInfo< v8::Value > &args );
+	// Returns a validated copy for local play; caller owns it. Does not start a session.
+	KeyValues *BuildOfflineLaunchSettings( int *pCandidateCount = NULL );
 
 	// Maps
-	void LaunchTrainingMap();													// [TODO RE]
-	void LaunchWarmupMap();														// [TODO RE]
+	void LaunchTrainingMap();
+	void LaunchWarmupMap();
 	uint32 GetMapWaitTimeInSeconds( const char *szGameMode, const char *szMapGroup );	// [TODO RE]
 	uint32 GetPlayersInQueueForMap( const char *szGameMode, const char *szMapGroup );	// [TODO RE]
 
 	// Party / players
 	bool IsPartyMember( uint64 xuidSteamID );									// [TODO RE]
-	void KickPlayer( const char *szSteamID );									// [TODO RE]
+	void KickPlayer( const char *szSteamID );
 	bool SetLocalPlayerReady( const char *szReason );							// [TODO RE]
 	void StopMatchmaking();														// [TODO RE]
 	uint32 GetTimeSpentMatchmaking();											// [TODO RE]
@@ -57,7 +59,7 @@ public:
 	const char *GetMatchmakingStatusString();
 	uint32 GetReadyTimeRemainingSeconds();										// [TODO RE]
 	uint64 GetHostSteamID();
-	void ChangeTeammateColor();													// [TODO RE]
+	void ChangeTeammateColor();
 
 private:
 	IMatchSession * GetSession() const;
