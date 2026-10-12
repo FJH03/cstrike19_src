@@ -133,7 +133,11 @@ namespace
 
 		const CEconItemView *pItem = pInventory->GetItemInLoadout( nTeam, nSlot );
 		if ( !pItem || !pItem->IsValid() || !pItem->GetItemDefinition() || !pItem->GetItemIndex() )
+		{
+			// Empty cosmetic slots must still remove their server-side item.
+			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s 0",szTeam,g_szLoadoutStringsSubPositions[nSlot]));
 			return;
+		}
 
 		const CEconItem *pData = pInventory->GetSOCDataForItem(pItem->GetItemID());
 		if ( pData )
@@ -178,8 +182,12 @@ namespace
 						if ( !m_Pending[team][slot] ) continue;
 						const char *name=Helper_LoadoutTeamToString(team);
 						const CEconItemView *item=inventory->GetItemInLoadout(team,slot);
-						if ( !name || !item || !item->IsValid() || !item->GetItemIndex() ) { m_Pending[team][slot]=false; continue; }
-						if ( pass==0 && !item->GetItemID() ) continue;
+						if ( !name ) { m_Pending[team][slot]=false; continue; }
+						const bool empty = !item || !item->IsValid() || !item->GetItemIndex();
+						// The schema may not provide a valid stock music view. Send
+						// its empty state as well, so unequipping reaches the server.
+						if ( empty && slot!=LOADOUT_POSITION_MUSICKIT ) { m_Pending[team][slot]=false; continue; }
+						if ( pass==0 && (empty || !item->GetItemID()) ) continue;
 						m_Pending[team][slot]=false;
 						Helper_SendLoadoutSlotToServer(name,team,slot);
 						m_flNextSend=Plat_FloatTime()+0.1;

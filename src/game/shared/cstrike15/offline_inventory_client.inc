@@ -48,6 +48,16 @@ bool OfflineFields( const byte *p, uint32 size, CUtlVector< OfflineProtoField > 
 	return true;
 }
 
+struct OfflineInventoryCommand
+{
+	CUtlString text;
+	uint64 itemID;
+	int team, slot;
+	bool gcEquip;
+	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false) {}
+	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true) {}
+};
+
 typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint32, uint32 * );
 
 class COfflineInventory : public CAutoGameSystemPerFrame
@@ -59,7 +69,13 @@ public:
 	bool Queue( const char *command )
 	{
 		if ( !m_pO1 || m_Commands.Count() >= 128 ) return false;
-		m_Commands.AddToTail( CUtlString(command) );
+		m_Commands.AddToTail( OfflineInventoryCommand(command) );
+		return true;
+	}
+	bool QueueBaseEquip( uint64 id, int team, int slot )
+	{
+		if ( !m_pGC || m_Commands.Count() >= 128 ) return false;
+		m_Commands.AddToTail( OfflineInventoryCommand(id,team,slot) );
 		return true;
 	}
 	bool Ready() const { return m_bReady; }
@@ -114,7 +130,33 @@ public:
 			&& ( !g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt", "MOD")
 				|| g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt", "MOD") == 0 ) )
 		{
-			const char *command = m_Commands[0].Get();
+			const OfflineInventoryCommand &pending = m_Commands[0];
+			if ( pending.gcEquip )
+			{
+				if ( !m_bReady ) return;
+				// The backend's SG|eq mailbox only handles owned items. GC 1059
+				// also persists base definitions in loadout.txt and updates the SOs.
+				CMsgAdjustItemEquippedState request;
+				request.set_item_id(pending.itemID);
+				request.set_new_class(pending.team);
+				request.set_new_slot(pending.slot);
+				request.set_swap(false);
+				const uint32 messageType = 1059u | 0x80000000u;
+				CUtlVector<byte> packet; packet.SetCount(8+request.ByteSize());
+				V_memset(packet.Base(),0,8);
+				V_memcpy(packet.Base(),&messageType,sizeof(messageType));
+				if ( !request.SerializeToArray(packet.Base()+8,packet.Count()-8)
+					|| m_pGC->SendMessage(messageType,packet.Base(),packet.Count()) != k_EGCResultOK )
+				{
+					Warning("[offline inventory] base equip submission failed\n");
+					m_flCommand = now + 0.25;
+					return;
+				}
+				m_Commands.Remove(0);
+				m_flCommand = now + 0.25;
+				return;
+			}
+			const char *command = pending.text.Get();
 			if ( !V_strncmp(command, "SG|eq|", 6) && now < m_flBridgeReady ) return;
 			uint32 written=0;
 			if ( m_pO1(1, command, V_strlen(command)+1, NULL, 0, &written) != 0 )
@@ -237,7 +279,7 @@ private:
 	OfflineO1 m_pO1;
 	bool m_bReady;
 	double m_flBridgeReady, m_flHello, m_flCommand;
-	CUtlVector<CUtlString> m_Commands;
+	CUtlVector<OfflineInventoryCommand> m_Commands;
 };
 COfflineInventory g_OfflineInventory;
 }
@@ -248,6 +290,8 @@ void COfflineInventory::NotifyOfflineInventoryUI() { NotifyMyPersonaInventoryUpd
 bool OfflineInventoryEquip( uint64 itemID, int team, int slot )
 {
 	if ( team<0 || team>=LOADOUT_COUNT || slot<0 || slot>=LOADOUT_POSITION_COUNT ) return false;
+	if ( CombinedItemIdIsDefIndexAndPaint(itemID) )
+		return g_OfflineInventory.QueueBaseEquip(itemID,team,slot);
 	return g_OfflineInventory.Queue(CFmtStr("SG|eq|%llu|%d|%d",itemID,team,slot));
 }
 

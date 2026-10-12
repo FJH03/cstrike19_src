@@ -17,12 +17,22 @@
 - 遗留：当前游戏内属性同步限本地 listen host，基础皮肤/磨损/种子/StatTrak 已接；专服远程玩家、贴纸/命名等扩展属性及完整 UI 交互回归待补。控制台 `csgo2019_inventory_grant` / `equip` / `status` 可诊断和操作离线物品。
 - 参考：`https://github.com/jhmhjhjhj-del/CSGO-2019-port-from-x86-to-x64`。
 
+## 库存装备审计修复（2026-10-12，已部署）
+
+- 基础武器原走 `SG|eq`，第三方后端只认真实库存 ID；改走后端 GC 1059，P2000/USP、M4A4/M4A1-S 选择写入 `loadout.txt`，隔离存档重启恢复通过。
+- 服务端更新某阵营装备时保留同物品的其他阵营状态；双阵营 PP-Bizon 同 ID/皮肤实测通过。音乐盒卸下补齐客户端空槽同步和服务端刷新，实际音乐 ID 从 2 恢复默认 1。
+- 导入工具补认 `srcds_x64.exe`，进程运行时拒绝写档已验证。x64 Release client/server 已编译、同步和部署，三处 SHA256 一致：client `6307D074…B5A72EE`，server `FD921F05…CA4893A`；正式存档三个文件哈希未变。
+
 ## 手套 wearable 恢复（2026-10-11，已部署）
 
 - 发放、校验和清理函数被删空，实体注册、网络句柄及第一人称挂接也缺失。对照官方 build 730 server.dll 和 client_panorama.dll，恢复 `wearable_item` / `DT_WearableItem`，接入出生及本地装备同步。
 - 黑手套原因是第一人称模型匹配失败：MDL 内部名称与完整模型路径不同，合成材质没有复制到手臂。改用模型系统路径匹配；卸下时比较句柄序号，防止已删除实体留下旧手套。
 - 外置清单加入 schema 中 48 套合法手套搭配。已实测运动手套 Vice、切换血猎手套及卸下恢复默认手臂；实体、属性、第一人称材质正常，用户截图确认颜色正确。
 - 已移除自动库存/装备成功日志，保留手动诊断。x64 Release client/server 编译、部署三处哈希一致：client `BA48B244…5977F990`，server `9332EBED…872EA17F`。
+
+- 第三人称修复（2026-10-12）：实体改用 `model_world` 并预缓存两套模型，第一/第三人称按各自材质槽位生成；装备隐藏角色默认 `gloves` bodygroup，卸下恢复，世界手套同步角色肤色。
+- 对照官方 build 730 client_panorama.dll 的尸体副本路径补齐挂接：保留死亡时的物品、模型、材质及肤色，随尸体骨骼/显隐/淡出变化，尸体删除时清理。扩展手动诊断输出世界模型、bodygroup 和尸体状态。
+- 隔离存档实测 Vice/血猎第一及第三人称、T/CT 切换、死亡保留原手套、复活、卸下恢复和换图清理通过。x64 client/server 已编译部署，三处 SHA256 一致：client `FDBBE1EF…4A70F962`，server `D06E4EF4…F8333217`；正式存档哈希未变。
 
 ## StatTrak 与贴纸（2026-10-12）
 

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -349,6 +349,7 @@ public:
 
 	virtual void NotifyShouldTransmit( ShouldTransmitState_t state );
 	virtual void ClientThink();
+	void UpdateWearableBodygroups();
 	virtual void OnTimeJump() OVERRIDE;
 	
 	virtual void PreDataUpdate( DataUpdateType_t updateType ) OVERRIDE;
@@ -1367,6 +1368,8 @@ public:
 
 	void AttachWearableGibsFromPlayer( C_CSPlayer *pParentPlayer );
 	void DestroyAttachedWearableGibs( void );
+	C_BaseAnimating *GetAttachedWearableGib() const { return m_hWearableGib.Get(); }
+	virtual void UpdateOnRemove() OVERRIDE;
 	
 	int GetDeathPose( void ) { return m_iDeathPose; }
 
@@ -1387,6 +1390,7 @@ private:
 private:
 
 	EHANDLE	m_hPlayer;
+	CHandle<C_BaseAnimating> m_hWearableGib;
 	CHandle<C_BaseAnimating> m_hHolidayHatAddon;
 	CHandle<C_BaseAnimating> m_hHolidayGhostAddon;
 	CHandle<C_BaseAnimating> m_hAssassinationTargetAddon;

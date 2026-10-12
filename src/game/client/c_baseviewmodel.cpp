@@ -1095,10 +1095,10 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 	}
 	if ( pWearable )
 	{
-		// Share the item's asynchronous composites with both glove renderers.
+		// The networked item holds viewmodel materials; the wearable owns
+		// its separate world materials. Never copy these onto the world glove.
 		CEconItemView *pGlove = pWearable->GetAttributeContainer()->GetItem();
 		pGlove->UpdateGeneratedMaterial();
-		pGlove->DuplicateCustomMaterialsToOther( pWearable );
 		if ( C_ViewmodelAttachmentModel *pArm = FindArmModelForLoadoutPosition( LOADOUT_POSITION_CLOTHING_HANDS ) )
 			pGlove->DuplicateCustomMaterialsToOther( pArm );
 	}
@@ -1180,7 +1180,7 @@ C_ViewmodelAttachmentModel* C_BaseViewModel::FindArmModelForLoadoutPosition( loa
 	return NULL;
 }
 
-CON_COMMAND( csgo2019_inventory_wearable_status, "Print the local wearable and first-person material state." )
+CON_COMMAND( csgo2019_inventory_wearable_status, "Print wearable models, bodygroups and first/third-person material state." )
 {
 	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
 	CEconWearable *pWearable = pPlayer ? dynamic_cast<CEconWearable *>( pPlayer->GetWearable() ) : NULL;
@@ -1199,6 +1199,37 @@ CON_COMMAND( csgo2019_inventory_wearable_status, "Print the local wearable and f
 		pWearable ? pWearable->GetCustomMaterialCount() : 0, pArm ? pArm->entindex() : -1,
 		pArm ? pArm->GetCustomMaterialCount() : 0,
 		bReady );
+	if ( pWearable )
+	{
+		bool bWorldReady = false;
+		for ( int i=0; i<pWearable->GetCustomMaterialCount(); ++i )
+			if ( ICustomMaterial *pMaterial=pWearable->GetCustomMaterial(i) ) bWorldReady |= pMaterial->IsValid();
+		int nGloves = pPlayer->FindBodygroupByName("gloves");
+		Msg("[offline wearable world] model=%s parent=%d gloves=%d skin=%d materials=%d ready=%d draw=%d\n",
+			pWearable->GetModel() ? modelinfo->GetModelName(pWearable->GetModel()) : "",
+			pWearable->GetMoveParent() ? pWearable->GetMoveParent()->entindex() : -1,
+			nGloves!=-1 ? pPlayer->GetBodygroup(nGloves) : -1, pWearable->GetSkin(),
+			pWearable->GetCustomMaterialCount(),bWorldReady,pWearable->ShouldDraw());
+	}
+	else if ( pPlayer )
+	{
+		int nGloves=pPlayer->FindBodygroupByName("gloves");
+		Msg("[offline wearable world] entity=none gloves=%d\n",nGloves!=-1 ? pPlayer->GetBodygroup(nGloves) : -1);
+	}
+	for ( int i=0; i<=ClientEntityList().GetHighestEntityIndex(); ++i )
+	{
+		C_CSRagdoll *pRagdoll=dynamic_cast<C_CSRagdoll *>(ClientEntityList().GetBaseEntity(i));
+		CEconEntity *pGib=pRagdoll ? dynamic_cast<CEconEntity *>(pRagdoll->GetAttachedWearableGib()) : NULL;
+		if ( !pGib ) continue;
+		const CEconItemView *pSnapshot=pGib->GetEconItemView();
+		bool bGibReady=false;
+		for ( int j=0; j<pGib->GetCustomMaterialCount(); ++j )
+			if ( ICustomMaterial *pMaterial=pGib->GetCustomMaterial(j) ) bGibReady |= pMaterial->IsValid();
+		Msg("[offline wearable ragdoll] entity=%d parent=%d id=%llu paint=%d model=%s materials=%d ready=%d draw=%d\n",
+			pGib->entindex(),pRagdoll->entindex(),pSnapshot->GetItemID(),pSnapshot->GetCustomPaintKitIndex(),
+			pGib->GetModel() ? modelinfo->GetModelName(pGib->GetModel()) : "",
+			pGib->GetCustomMaterialCount(),bGibReady,pGib->ShouldDraw());
+	}
 }
 
 //--------------------------------------------------------------------------------------------------------

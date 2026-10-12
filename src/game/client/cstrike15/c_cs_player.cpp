@@ -52,6 +52,7 @@
 #include "collisionutils.h"
 #include "engineinterface.h"
 #include "econ_gcmessages.h"
+#include "econ_wearable.h"
 #include "cstrike15_item_system.h"
 #include "hltvcamera.h"
 
@@ -684,12 +685,27 @@ void C_CSRagdoll::DestroyGlowObject()
 
 void C_CSRagdoll::AttachWearableGibsFromPlayer( C_CSPlayer *pParentPlayer )
 {
-	/* Removed for partner depot */
+	DestroyAttachedWearableGibs();
+	CEconWearable *pWearable = pParentPlayer ? dynamic_cast<CEconWearable *>( pParentPlayer->GetWearable() ) : NULL;
+	if ( !pWearable ) return;
+	m_hWearableGib = C_EconWearableGib::Create( pWearable, this );
+	if ( m_hWearableGib )
+	{
+		int nGloves = FindBodygroupByName( "gloves" );
+		if ( nGloves != -1 ) SetBodygroup( nGloves, 1 );
+	}
 }
 
 void C_CSRagdoll::DestroyAttachedWearableGibs( void )
 {
-	/* Removed for partner depot */
+	if ( C_BaseAnimating *pGib = m_hWearableGib.Get() ) pGib->Release();
+	m_hWearableGib = NULL;
+}
+
+void C_CSRagdoll::UpdateOnRemove()
+{
+	DestroyAttachedWearableGibs();
+	BaseClass::UpdateOnRemove();
 }
 
 void C_CSRagdoll::GetRagdollInitBoneArrays( matrix3x4a_t *pDeltaBones0, matrix3x4a_t *pDeltaBones1, matrix3x4a_t *pCurrentBones, float boneDt )
@@ -5395,8 +5411,25 @@ void C_CSPlayer::UpdateNearbyPlayerProximity( void )
 extern ConVar sv_dz_hostage_rescue_reward;
 
 //-----------------------------------------------------------------------------
+void C_CSPlayer::UpdateWearableBodygroups()
+{
+	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( GetWearable() );
+	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
+	const bool bEquipped = pItem && pItem->IsValid() && !IsControllingBot() && !IsPlayerGhost();
+	int nGloves = FindBodygroupByName( "gloves" );
+	if ( nGloves != -1 && GetBodygroup(nGloves) != int(bEquipped) )
+		SetBodygroup( nGloves, bEquipped ? 1 : 0 );
+	if ( bEquipped )
+	{
+		CStudioHdr *pHdr = GetModelPtr();
+		const PlayerViewmodelArmConfig *pConfig = pHdr ? GetPlayerViewmodelArmConfigForPlayerModel(pHdr->pszName()) : NULL;
+		if ( pConfig ) pWearable->SetSkin( atoi(pConfig->szSkintoneIndex) );
+	}
+}
+
 void C_CSPlayer::ClientThink()
 {
+	UpdateWearableBodygroups();
 
 	UpdateNearbyItemHighlights();
 
@@ -6198,6 +6231,7 @@ void C_CSPlayer::PreDataUpdate( DataUpdateType_t updateType )
 void C_CSPlayer::OnDataChanged( DataUpdateType_t type )
 {
 	BaseClass::OnDataChanged( type );
+	UpdateWearableBodygroups();
 
 	if ( type == DATA_UPDATE_CREATED )
 	{

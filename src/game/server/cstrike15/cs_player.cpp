@@ -13985,8 +13985,10 @@ CON_COMMAND_F( csgo2019_inventory_weapon_status, "Print the active weapon's offl
 	CCSPlayer *player=ToCSPlayer(UTIL_GetCommandClient());
 	CBaseCombatWeapon *weapon=player ? player->GetActiveWeapon() : NULL;
 	const CEconItemView *item=weapon ? weapon->GetEconItemView() : NULL;
-	if ( item ) Msg("[offline weapon] id=%llu def=%d paint=%d account=%u soc=%d\n",item->GetItemID(),
-		item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),item->GetSOCData()!=NULL);
+	if ( item ) Msg("[offline weapon] id=%llu def=%d paint=%d account=%u soc=%d t=%d ct=%d\n",item->GetItemID(),
+		item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),item->GetSOCData()!=NULL,
+		item->GetEquippedPositionForClass(TEAM_TERRORIST),item->GetEquippedPositionForClass(TEAM_CT));
+	if ( player ) Msg("[offline player] music=%u\n",player->GetMusicID());
 	CEconEntity *wearable = player ? dynamic_cast<CEconEntity *>( player->GetWearable() ) : NULL;
 	const CEconItemView *glove = wearable ? wearable->GetEconItemView() : NULL;
 	if ( glove ) Msg("[offline wearable] entity=%d id=%llu def=%d paint=%d team=%d\n",wearable->entindex(),
@@ -14074,6 +14076,15 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 			CSOEconItemAttribute *attr=item.add_attribute();
 			attr->set_def_index(musicAttr->GetDefinitionIndex()); attr->set_value_bytes(&music,sizeof(music));
 		}
+		// This command updates one team, while ApplyLocalEconItem replaces
+		// the whole SO. Retain the item's equipment on the other teams.
+		if ( const CEconItem *previous=pInventory->GetSOCDataForItem(unItemID) )
+		{
+			CSOEconItem saved; previous->SerializeToProtoBufItem(saved);
+			for ( int i=0; i<saved.equipped_state_size(); ++i )
+				if ( saved.equipped_state(i).new_class() != uint32(nTeam) )
+					*item.add_equipped_state() = saved.equipped_state(i);
+		}
 		CSOEconItemEquipped *equipped=item.add_equipped_state();
 		equipped->set_new_class(nTeam); equipped->set_new_slot(nSlot);
 		if ( pInventory->ApplyLocalEconItem(item) )
@@ -14110,6 +14121,7 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	}
 
 	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
+	if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
 	if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
 		pPlayer->GiveDefaultWearables();
 

@@ -214,7 +214,7 @@ def merge_inventory(catalog, path, apply):
             # A terminated process object can remain in tasklist with zero threads
             # while a debugger holds its handle. It cannot write the save anymore.
             query = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -in "
-                     "@('csgo.exe','csgo_win64.exe','srcds.exe','srcds_win64.exe') "
+                     "@('csgo.exe','csgo_win64.exe','srcds.exe','srcds_win64.exe','srcds_x64.exe') "
                      "-and $_.ThreadCount -gt 0 } | Select-Object ProcessId | ConvertTo-Json -Compress")
             output = subprocess.check_output(['powershell.exe', '-NoProfile', '-Command', query],
                                              text=True, creationflags=subprocess.CREATE_NO_WINDOW)

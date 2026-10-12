@@ -75,9 +75,14 @@ void CEconWearable::OnDataChanged( DataUpdateType_t updateType )
 	CEconItemView *pItem = GetAttributeContainer()->GetItem();
 	if ( pItem && pItem->IsValid() )
 	{
-		pItem->UpdateGeneratedMaterial();
-		pItem->DuplicateCustomMaterialsToOther( this );
+		// The viewmodel and world glove have different material indices.
+		// Keep the networked view for the arms and a separate world view.
+		m_WorldItem = *pItem;
+		m_WorldItem.ClearCustomMaterials();
+		ClearCustomMaterials();
 	}
+	SetNextClientThink( CLIENT_THINK_ALWAYS );
+	ClientThink();
 	UpdateVisibility();
 }
 
@@ -88,6 +93,71 @@ bool CEconWearable::ShouldDraw()
 		return false;
 	return BaseClass::ShouldDraw();
 }
+
+void CEconWearable::ClientThink()
+{
+	if ( m_WorldItem.IsValid() && GetModelPtr() )
+	{
+		if ( !m_WorldItem.GetCustomMaterialCount() )
+		{
+			MDLHandle_t hModel = mdlcache->FindMDL(modelinfo->GetModelName(GetModel()));
+			m_WorldItem.UpdateGeneratedMaterial( false, hModel );
+			mdlcache->Release( hModel );
+		}
+		m_WorldItem.DuplicateCustomMaterialsToOther( this );
+	}
+}
+
+C_EconWearableGib *C_EconWearableGib::Create( CEconWearable *pWearable, C_BaseAnimating *pRagdoll )
+{
+	const model_t *pModel = pWearable ? pWearable->GetModel() : NULL;
+	const CEconItemView *pItem = pWearable ? pWearable->GetWorldItemView() : NULL;
+	if ( !pModel || !pRagdoll || !pItem || !pItem->IsValid() ) return NULL;
+	C_EconWearableGib *pGib = new C_EconWearableGib;
+	pGib->GetAttributeContainer()->SetItem( pItem );
+	if ( !pGib->InitializeAsClientEntity( modelinfo->GetModelName(pModel), false ) )
+	{
+		pGib->Release();
+		return NULL;
+	}
+	pGib->FollowEntity( pRagdoll );
+	pGib->SetLocalOrigin( vec3_origin );
+	pGib->SetLocalAngles( vec3_angle );
+	pGib->SetSkin( pWearable->GetSkin() );
+	pGib->AddEffects( EF_BONEMERGE_FASTCULL );
+	pWearable->DuplicateCustomMaterialsToOther( pGib );
+	pGib->SetNextClientThink( CLIENT_THINK_ALWAYS );
+	return pGib;
+}
+
+bool C_EconWearableGib::ShouldDraw()
+{
+	C_BaseEntity *pParent = GetMoveParent();
+	return pParent && pParent->ShouldDraw() && BaseClass::ShouldDraw();
+}
+
+void C_EconWearableGib::ClientThink()
+{
+	C_BaseEntity *pParent = GetMoveParent();
+	if ( !pParent )
+	{
+		Release();
+		return;
+	}
+	SetRenderMode( pParent->GetRenderMode() );
+	SetRenderAlpha( pParent->GetRenderAlpha() );
+	CEconItemView *pItem = GetAttributeContainer()->GetItem();
+	if ( pItem->IsValid() && GetModelPtr() )
+	{
+		if ( !pItem->GetCustomMaterialCount() )
+		{
+			MDLHandle_t hModel = mdlcache->FindMDL(modelinfo->GetModelName(GetModel()));
+			pItem->UpdateGeneratedMaterial( false, hModel );
+			mdlcache->Release( hModel );
+		}
+		pItem->DuplicateCustomMaterialsToOther( this );
+	}
+}
 #else
 LINK_ENTITY_TO_CLASS( wearable_item, CEconWearable );
 
@@ -97,7 +167,9 @@ void CEconWearable::Precache()
 	CEconItemView *pItem = GetAttributeContainer()->GetItem();
 	if ( pItem && pItem->IsValid() )
 	{
-		const char *szModel = pItem->GetPlayerDisplayModel( GetTeamNumber() );
+		const char *szModel = pItem->GetWorldDisplayModel();
+		if ( szModel && *szModel ) PrecacheModel( szModel );
+		szModel = pItem->GetPlayerDisplayModel( GetTeamNumber() );
 		if ( szModel && *szModel ) PrecacheModel( szModel );
 	}
 }
@@ -107,7 +179,7 @@ void CEconWearable::Spawn()
 	InitializeAttributes();
 	Precache();
 	CEconItemView *pItem = GetAttributeContainer()->GetItem();
-	const char *szModel = pItem->IsValid() ? pItem->GetPlayerDisplayModel( GetTeamNumber() ) : NULL;
+	const char *szModel = pItem->IsValid() ? pItem->GetWorldDisplayModel() : NULL;
 	if ( szModel && *szModel ) SetModel( szModel );
 	SetSolid( SOLID_NONE );
 	SetMoveType( MOVETYPE_NONE );

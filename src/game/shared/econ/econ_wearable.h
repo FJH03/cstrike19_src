@@ -21,11 +21,29 @@ public:
 #ifdef CLIENT_DLL
 	virtual void OnDataChanged( DataUpdateType_t updateType ) OVERRIDE;
 	virtual bool ShouldDraw() OVERRIDE;
+	virtual void ClientThink() OVERRIDE;
+	const CEconItemView *GetWorldItemView() const { return &m_WorldItem; }
 #else
 	virtual void Spawn() OVERRIDE;
 	virtual void Precache() OVERRIDE;
 	virtual void GiveTo( CBaseEntity *pOther ) OVERRIDE;
 #endif
+#ifdef CLIENT_DLL
+private:
+	CEconItemView m_WorldItem;
+#endif
 };
+
+#ifdef CLIENT_DLL
+// Independent item/material snapshot, bone-merged to the dead player.
+class C_EconWearableGib : public CBaseAttributableItem
+{
+public:
+	DECLARE_CLASS( C_EconWearableGib, CBaseAttributableItem );
+	static C_EconWearableGib *Create( CEconWearable *pWearable, C_BaseAnimating *pRagdoll );
+	virtual bool ShouldDraw() OVERRIDE;
+	virtual void ClientThink() OVERRIDE;
+};
+#endif
 
 #endif
