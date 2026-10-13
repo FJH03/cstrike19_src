@@ -2,7 +2,14 @@
 
 > 本文只写「什么问题 → 怎么解决、动了哪个模块」。函数名 / 地址 / 伪代码这类证据不在这里堆（要翻的话看 git 历史里的旧版本文档和源码注释）。
 > 硬性要求、构建部署红线在 `AGENTS.md`。
-> 64 位移植见 `X64_PORT.md`（现在部署到 `E:\csgo_2019` 的就是 x64 版本），关于64位引擎内容请在这个文档去看。
+> 当前部署为 x64，安装目录 `E:\csgo_2019`；64 位构建与引擎移植见 `X64_PORT.md`。
+
+## 专服库存同步修复（2026-10-13，已部署）
+
+- 修复专服只收到部分装备、首次出生未同步和断线后库存残留：接收完整装备，首次同步后补发装备，退出时释放库存；实体持有独立属性快照。
+- 对照官方 build 730 server.dll 恢复武器 Spawn 发布动态属性和自定义名称；客户端通过网络属性生成材质，解决库存菜单有皮肤、独立专服出生仍是原版的问题。
+- x64 Release client/server 编译并部署，构建输出/game/正式安装哈希一致：client 64F6F7F1…EF1E3156，server F0E15682…D697EAB0。独立 srcds_x64（sv_lan=0）实测 T/CT 出生、购买 AK/M4A1-S、刀/手套、死亡后新回合重生及重连；网络属性和截图一致，本地开图回归通过，正式库存三文件哈希未变。
+- 遗留：源码审查发现 StatTrak 连续真人击杀计数及持久化仍需独立处理，本轮未实测。
 
 ## Goldy 离线库存接入（2026-10-11，已部署）
 
@@ -14,7 +21,7 @@
 - 库存图标原来仅按物品 ID 缓存，测试/正式存档同 ID 不同皮肤会串图；离线缓存已加入账号和外观指纹，M4A4 咆哮轮盘/卡片重新生成后颜色正确。音乐盒属性已加入本地装备同步。
 - 对照官方 server.dll 修正默认发枪：先从团队固定基础装备表识别槽位，再取玩家装备，恢复 P2000→USP 映射及军备竞赛/爆破模式的同定义限制。局内实体确认 USP（100718 / def 61 / paint 705）及 M9 刀皮肤生效。
 - x64 Release 客户端和服务端编译、同步、部署完成，三处 SHA256 一致：client `1C1BB60A…B360A14D`，server `FAD04CAE…21248359`；桥接安装脚本只读本地 ZIP，DLL 按用户要求放 `bin/x64`，适配层将 `bin/cfg` 命令原子交接给后端 `csgo/cfg`；已验证实际加载路径和装备存档回写。首条命令后 12 秒内装备请求需延迟提交。
-- 遗留：当前游戏内属性同步限本地 listen host，基础皮肤/磨损/种子/StatTrak 已接；专服远程玩家、贴纸/命名等扩展属性及完整 UI 交互回归待补。控制台 `csgo2019_inventory_grant` / `equip` / `status` 可诊断和操作离线物品。
+- 遗留：贴纸/命名的离线存储、应用与完整交互链路待补；专服皮肤同步已补齐，见 2026-10-13 节点。控制台 `csgo2019_inventory_grant` / `equip` / `status` 可诊断和操作离线物品。
 - 参考：`https://github.com/jhmhjhjhj-del/CSGO-2019-port-from-x86-to-x64`。
 
 ## 库存装备审计修复（2026-10-12，已部署）
@@ -54,15 +61,15 @@
 - 已恢复库存过滤/六种排序、标签/工具兼容查询、基础及 StatTrak 物品描述、ItemData 定义编号查询、喷漆菜单与输入、GameTypes、SteamOverlay、好友列表、部分 MyPersona、Lobby，以及 MatchStats 43 个接口和观战切页。
 - 大厅按官方规则恢复选择状态保存、地图有效性检查和特殊模式转换；官匹入口按用户要求同样启动本地游戏。日志已确认飞翔的侦察兵（casual / ID 3）和军备竞赛（gungameprogressive / ID 10）正确开图，训练地图也已通过。
 - 补音乐盒元数据、试听及音量接口。第四批 x64 Release 客户端已编译部署，部署时三处 DLL SHA256 一致；此前 JS 冒烟 30/30，本批 34/35，唯一失败项混合了描述校验和音量字符串比较。音量实际按官方浮点方式恢复，检查已拆分并改数值比较，尚未复测。
-- 最后一次构建只更新音乐烟测和大厅诊断输出，已编译、未部署；当前游戏仍为第四批功能版本（SHA256 `5E3C9337…E5F8350`）。大厅自动烟测启动参数被引擎截断，完整自动回归待重跑。
+- 音乐烟测和大厅诊断改动已随后续客户端构建部署。大厅自动烟测启动参数被引擎截断，完整自动回归待重跑。
 - Microsoft Store CDB 抓到自编译 DLL 的库存图标崩溃：可选 `item_sub_position` 缺失却传入字符串比较。已修复，全库存图标和训练地图复测未再触发。
-- 尚未全补齐：库存专用描述段、其余组件空桩，以及 GC/交易/签名后端、新闻/直播数据与播放器。截图仍受 Windows 捕获超时阻塞，视觉和完整交互回归未完成。
+- 尚未全补齐：库存专用描述段、其余组件空桩，以及 GC/交易/签名后端、新闻/直播数据与播放器；Panorama 完整交互回归未完成。
 
 ### 投票换图断开（2026-10-11，按用户要求暂缓）
 
 - SourceMod 已启用；两次换图在加载阶段断开，提示“向服务器发送命令过多”。未修改引擎限额、插件或配置。
 - 已确认引擎默认每秒超过 40 条字符串命令会踢人。现场还有 60 多条未识别的 `sm_*` 配置命令；换图保留连接时，未知服务器命令可能被转发回服务器，是当前主要嫌疑，尚未抓全触发命令，不能定为最终根因。
-- REA 对照官方 `engine.dll`：限额算法和未知命令转发分支与源码一致，不能归因于恢复时漏了官方判断。后续先查 SourceMod ConVar 为何未识别；另有重生时逐槽装备同步的潜在突发量需排除。
+- REA 对照官方 `engine.dll`：限额算法和未知命令转发分支与源码一致。库存同步已限速，重生 / 重连通过；SourceMod ConVar 未识别和投票换图断开仍待复测。
 
 ## 离线专服直连（2026-10-11，已修复并部署）
 
@@ -72,12 +79,12 @@
 - x64 Release 引擎已编译并同步三处，SHA256 `108164CC…A61D4119`。实测 `sv_lan=0` 无账号 / 无预约下，127 直连进图、两个相同离线 SteamID 同时进图并保持一分钟、网卡 IP 重连、本地 listen server 开图全部通过；测试进程已退出。
 - 尚未实测跨机器公网接入；按 AccountID 保存的数据仍由相同离线 SteamID 的玩家共享。多开需设置 `VPROJECT=<游戏目录>\csgo` 并加 `-allowmultiple`。
 
-## 现状（2026-10-01）
+## 阶段记录（2026-10-01）
 
 - **能玩**：启动 → 主菜单 → 离线 Play 选模式/地图 → 进图；主菜单、库存页、购买菜单、记分板、好友栏都正常，JS 异常 0。
 - **武器**：有模型、有后坐力、消音器可切换、killfeed 图标正确、买到的枪与装备一致。
 - **接管人机**：武器 / 防暴服 / 护甲 / 钱随库存转移（问题 22）。
-- **没有 GC 客户端**（官方后端已随 CSGO 下线）：等级 / 经验 / 段位 / 库存拥有状态、官匹匹配、市场都用不了；库存 / 商城里显示的是本地数据。
+- **官方后端功能**：等级 / 经验 / 段位、真实官匹和市场不可用。离线库存的真实物品视图、装备和存档已于 2026-10-11 接通，见上方节点。
 - **已知遗留**：
   - base loadout 里 `GenerateRandomItem` 的 criteria 匹配不到物品 → 发枪实际走"按 item 定义建实体"的兜底路径。
   - 少量美术资源缺失（reticle 贴图、部分 radar / 材质）。
@@ -88,7 +95,7 @@
 | # | 现象 | 根因（哪个模块） | 处理（动了哪） |
 |---|---|---|---|
 | 1 | 主菜单起不来：`Unable to load layout mainmenu.xml` | `mainmenu.xml` 用到的 `CSGOChat` 面板在 VPC 里被注释掉，且它依赖的 3 个 UI 组件源码缺失 | 放回 `csgo_chat.cpp`，按官方接口补 FriendsList / GameTypes / Lobby 组件并注册 |
-| 2 | 进图后满屏 `XxxAPI is not defined`（MatchStats / PartyList / MyPersona / Inventory …） | 29 个 Panorama 组件整块缺失 | 从官方 DLL 提取 API 面生成组件（`tools/gen_uicomponent.py`），补齐事件；现在 JS 异常 0 |
+| 2 | 进图后满屏 `XxxAPI is not defined`（MatchStats / PartyList / MyPersona / Inventory …） | 29 个 Panorama 组件整块缺失 | 按官方 DLL 的 API 定义恢复组件和事件注册 |
 | 3 | 主菜单右侧好友栏整块空白 | `mainmenu.js` 初始化时依赖的脚本还没执行（布局里脚本顺序问题），初始化直接中断，好友列表没被创建 | 最早用"只重跑抛异常的脚本"绕过，后按官方时序根治、重跑已删（见 23） |
 | 4 | 好友栏回来了，但"本人卡片"（头像 / 名字 / 军衔）没了 | ① 上面那个"重跑"跑多了 → 侧栏被创建两次；② `PartyListAPI` 的阈值为 0（桩），队伍逻辑走了"隐藏本人卡片"分支 | ① "重跑"已删（见 23）；② 阈值按官方值 2、人数/成员列表改从会话读（`uicomponent_partylist.cpp`） |
 | 5 | 选人后崩溃 / 进图没武器 | 武器的 econ item view 被掏空（`CBaseCombatWeapon` 相关空桩），武器数据取不到 | 补武器属性容器与联网表（`basecombatweapon_shared.*`）；服务端按 item 定义建武器实体兜底（`cs_player.cpp`） |
@@ -113,7 +120,7 @@
 
 ## 踩过的坑
 
-- 别用"旧备份"还原 bin（会把当天修复全退回去）——直接从仓库 `game\` 全量重部署 + 哈希校验。
+- 部署用 `tools\deploy_x64.ps1`：自编产物取自 `game\`，预编译运行库（含两件离线 DLL）取自 `extra-pak` ZIP，并校验哈希。
 - 全库还有 130+ 处 `Removed for partner depot` 删减点：清单和修复状态见 `REMOVED_FEATURES.md`；某个功能莫名无效时先怀疑这里。
 - `%TEMP%\csgo2019_work\` 会被系统清理，脚本丢了重建即可。
 - 编译必须带齐 AGENTS.md 的参数（v140 等）：工程默认是 v140_xp，漏参数会走错工具集并全量重编。
@@ -135,7 +142,7 @@
 | `src\game\shared\cstrike15\cstrike15_item_inventory.cpp` | `Helper_NotifyMyPersonaInventoryUpdated`（还原官方通知） |
 | `src\game\client\hud_basechat.cpp` | 聊天消息转发 `CS15ForwardStatusMsg` → `CCSGO_HudVoiceStatus::PushNotice` |
 | `src\game\client\cstrike15\panorama\hud\csgo_hudchat.cpp` | 游戏内聊天面板（输入 / 发送 `SendChatMessage`） |
-| `tools\gen_uicomponent.py`、`tools\gen_uievent_shim.py` | 组件与事件生成 |
+| `tools\gen_uievent_shim.py` | 缺失 UI 事件注册整理 |
 
 ## SourceMod 插件平台（2026-10-07）
 

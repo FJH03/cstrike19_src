@@ -573,6 +573,13 @@ CEconItemView& CEconItemView::operator=( const CEconItemView& src )
 {
 	if ( this == &src )
 		return *this;
+	// Each view owns its offline snapshot, including copies attached to weapons.
+	CEconItem *pNonSOEconItem = NULL;
+	if ( src.m_pNonSOEconItem )
+	{
+		pNonSOEconItem = new CEconItem;
+		*pNonSOEconItem = *src.m_pNonSOEconItem;
+	}
 	Cleanup();
 
 	m_iItemDefinitionIndex = src.m_iItemDefinitionIndex;
@@ -582,7 +589,7 @@ CEconItemView& CEconItemView::operator=( const CEconItemView& src )
 	m_iInventoryPosition = src.m_iInventoryPosition;
 	m_bInitialized = src.m_bInitialized;
 	m_iAccountID = src.m_iAccountID;
-	m_pNonSOEconItem = src.m_pNonSOEconItem;
+	m_pNonSOEconItem = pNonSOEconItem;
 #if defined( CLIENT_DLL )
 	m_bIsTradeItem = src.m_bIsTradeItem;
 	m_iEntityQuantity = src.m_iEntityQuantity;
@@ -1124,6 +1131,11 @@ CEconItem *CEconItemView::GetSOCData( void ) const
 {
 	if ( m_pNonSOEconItem )
 		return m_pNonSOEconItem;
+#if defined( CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+	// Offline network entities use the server's appearance instead of the local cache.
+	if ( m_NetworkedDynamicAttributesForDemos.GetNumAttributes() > 0 )
+		return NULL;
+#endif
 
 #ifdef CLIENT_DLL
 	// We need to find the inventory that contains this item. If we're not connected 

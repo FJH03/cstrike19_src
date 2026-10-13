@@ -4,8 +4,8 @@
 实现 `src\common\video\ivideoplayer.h` 那套 `IVideoPlayer` 接口，用 FFmpeg 解
 游戏自己的 `.webm`（VP8/VP9），经 `BPresentYUV420Texture()` 交给 panorama。
 
-之前的 `tools\video_stub` 每个工厂都返回 NULL，所以主菜单背景 / 开场动画全黑
-（`mainmenu.js` 会把 `{resources}/videos/<blacksite|nuke|...>.webm` 塞给 `<Movie>`）。
+主菜单背景 / 开场动画由 Panorama 的 `<Movie>` 播放，视频路径为
+`{resources}/videos/<blacksite|nuke|...>.webm`。
 
 ## 组成
 
@@ -18,8 +18,7 @@
 FFmpeg 版本来源：`https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/`
 `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`（sha256
 `210fc2bb1e9caf93500c97072ef9769bfcd39a8469a92f62c55206b112317496`，LGPL 变体，
-依赖只有系统 DLL）。**不要再用 4.2.11 那条路**——当时配套的 DLL 源是 32 位的。
-选 8.1 之前验证过 VP8/VP9（native + libvpx）和 matroska/webm demuxer 都在。
+依赖只有系统 DLL）。该构建支持 VP8/VP9（native + libvpx）与 matroska/webm demuxer。
 
 运行时 DLL（`avcodec-62` / `avformat-62` / `avutil-60` / `swscale-9` / `swresample-6`）
 不进仓库树，放在 `extra-pak\CSGO-2019-Libs-x64-add.zip`，部署时由

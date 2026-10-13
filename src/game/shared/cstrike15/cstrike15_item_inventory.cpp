@@ -57,6 +57,7 @@ using namespace GCSDK;
 #if defined( CLIENT_DLL ) && defined( _WIN64 )
 #include "offline_inventory_client.inc"
 #elif defined( CLIENT_DLL )
+bool OfflineInventoryReadyForLoadout() { return true; }
 bool OfflineInventoryEquip( uint64, int, int ) { return false; }
 #endif
 

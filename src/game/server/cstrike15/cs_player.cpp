@@ -726,6 +726,7 @@ ConCommand cc_CreatePredictionError( "CreatePredictionError", cc_CreatePredictio
 // -------------------------------------------------------------------------------- //
 CCSPlayer::CCSPlayer()
 {
+	V_memset(m_bOfflineLoadoutReceived,0,sizeof(m_bOfflineLoadoutReceived));
 	m_flLastKnownAccumulatedWeaponEncumbrance = 1.0f;
 	m_flLastTimeComputedAccumulatedWeaponEncumbrance = 0.0f;
 
@@ -13980,6 +13981,51 @@ static ConCommand buyrandom( "buyrandom", BuyRandom, "Buy random primary and sec
 //
 // NOTE: a shipped build must validate this against the GC - a client command can be forged.
 //-----------------------------------------------------------------------------
+void CCSPlayer::OnOfflineLoadoutSlotReceived( int nTeam, int nSlot )
+{
+	// Only repair weapons issued before the first report for this slot. Later
+	// menu changes apply on the next purchase/spawn, and never repaint pickups.
+	if ( m_bOfflineLoadoutReceived[nTeam][nSlot] ) return;
+	m_bOfflineLoadoutReceived[nTeam][nSlot] = true;
+	if ( nTeam != GetTeamNumber() || !IsAlive() || IsBot() || IsControllingBot()
+		|| nSlot < LOADOUT_POSITION_MELEE || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON
+		|| ( CSGameRules() && CSGameRules()->IsPlayingTraining() ) ) return;
+	const CEconItemView *equipped = Inventory()->GetItemInLoadout(nTeam,nSlot);
+	if ( !equipped || !equipped->IsValid() || !equipped->GetStaticData() ) return;
+	for ( int i=0; i<MAX_WEAPONS; ++i )
+	{
+		CWeaponCSBase *weapon = dynamic_cast<CWeaponCSBase *>(GetWeapon(i));
+		const CEconItemView *old = weapon ? weapon->GetEconItemView() : NULL;
+		if ( !old || !old->GetStaticData() || old->GetItemID() || weapon->HadPreviousOwner()
+			|| weapon->GetOriginalOwner() != NULL
+			|| old->GetStaticData()->GetLoadoutSlot(nTeam) != nSlot ) continue;
+		if ( !equipped->GetItemID() && old->GetItemIndex() == equipped->GetItemIndex() ) continue;
+		// Progressive/demolition cannot replace their current level's weapon type.
+		if ( CSGameRules() && CSGameRules()->IsPlayingGunGame() && !CSGameRules()->IsPlayingGunGameDeathmatch()
+			&& nSlot != LOADOUT_POSITION_MELEE && old->GetItemIndex() != equipped->GetItemIndex() ) continue;
+		const bool active = GetActiveWeapon() == weapon;
+		const int clip1=weapon->Clip1(), clip2=weapon->Clip2();
+		const int reserve1=weapon->GetReserveAmmoCount(AMMO_POSITION_PRIMARY);
+		const int reserve2=weapon->GetReserveAmmoCount(AMMO_POSITION_SECONDARY);
+		Weapon_Detach(weapon);
+		CBaseCombatWeapon *replacement = dynamic_cast<CBaseCombatWeapon *>(
+			GiveNamedItem(equipped->GetStaticData()->GetDefinitionName(),weapon->GetSubType(),equipped));
+		if ( !replacement || replacement->IsMarkedForDeletion() || replacement->GetOwner() != this )
+		{
+			if ( replacement ) UTIL_Remove(replacement);
+			Weapon_Equip(weapon);
+			if ( active ) Weapon_Switch(weapon);
+			continue;
+		}
+		replacement->m_iClip1=MIN(clip1,replacement->GetMaxClip1());
+		replacement->m_iClip2=MIN(clip2,replacement->GetMaxClip2());
+		replacement->SetReserveAmmoCount(AMMO_POSITION_PRIMARY,reserve1,true);
+		replacement->SetReserveAmmoCount(AMMO_POSITION_SECONDARY,reserve2,true);
+		UTIL_Remove(weapon);
+		if ( active ) Weapon_Switch(replacement);
+	}
+}
+
 CON_COMMAND_F( csgo2019_inventory_weapon_status, "Print the active weapon's offline econ state.", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
 {
 	CCSPlayer *player=ToCSPlayer(UTIL_GetCommandClient());
@@ -14039,16 +14085,16 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	if ( !pPlayer->GetSteamID(&inventoryOwner) ) return;
 	InventoryManager()->SteamRequestInventory(pInventory,inventoryOwner);
 
-	// The local client supplies paint/wear/seed for owned offline items. Keep this
-	// route confined to the listen host; remote players cannot create inventory data.
-	if ( ( args.ArgC() == 10 || args.ArgC() == 11 ) && !engine->IsDedicatedServer() && pPlayer->entindex() == 1
+	// The connected player supplies their offline loadout; validate it against
+	// the local schema before storing it in that player's inventory.
+	if ( ( args.ArgC() == 10 || args.ArgC() == 11 )
 		&& !CombinedItemIdIsDefIndexAndPaint(unItemID) && unItemID )
 	{
 		int def=atoi(args[4]), paint=atoi(args[5]);
 		float wear=atof(args[6]), seed=atof(args[7]);
 		uint32 music=args.ArgC() == 11 ? uint32(strtoul(args[10],NULL,10)) : 0;
 		const CCStrike15ItemDefinition *definition=dynamic_cast<const CCStrike15ItemDefinition *>(GetItemSchema()->GetItemDefinition(def));
-		if ( !definition || !definition->CanBeUsedByTeam(nTeam)
+		if ( def<=0 || def>65535 || paint>65535 || !definition || !definition->CanBeUsedByTeam(nTeam)
 			|| definition->GetLoadoutSlot(nTeam)!=nSlot || !IsFinite(wear) || !IsFinite(seed)
 			|| wear<0 || wear>1 || seed<0 || seed>1000 || paint<0
 			|| (paint && !GetItemSchema()->GetPaintKitDefinition(paint))
@@ -14089,6 +14135,7 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		equipped->set_new_class(nTeam); equipped->set_new_slot(nSlot);
 		if ( pInventory->ApplyLocalEconItem(item) )
 		{
+			pPlayer->OnOfflineLoadoutSlotReceived(nTeam,nSlot);
 			if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
 			if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
 				pPlayer->GiveDefaultWearables();
@@ -14106,6 +14153,12 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		if ( pItem->GetItemDefinition() )
 			nDefIndex = pItem->GetItemDefinition()->GetDefinitionIndex();
 	}
+	if ( nDefIndex )
+	{
+		const CCStrike15ItemDefinition *definition = dynamic_cast<const CCStrike15ItemDefinition *>(GetItemSchema()->GetItemDefinition(nDefIndex));
+		if ( !definition || !definition->CanBeUsedByTeam(nTeam) || definition->GetLoadoutSlot(nTeam)!=nSlot ) return;
+	}
+	else if ( unItemID ) return; // Never clear a slot for an unknown owned item.
 	if ( CombinedItemIdIsDefIndexAndPaint(unItemID) || !unItemID )
 	{
 		for ( int i=0; i<pInventory->GetItemCount(); ++i )
@@ -14121,6 +14174,7 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	}
 
 	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
+	pPlayer->OnOfflineLoadoutSlotReceived(nTeam,nSlot);
 	if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
 	if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
 		pPlayer->GiveDefaultWearables();
@@ -18270,6 +18324,17 @@ CCSBot* CCSPlayer::FindNearestControllableBot( bool bMustBeValidObserverTarget )
 #endif // CONTROLABLE BOTS ENABLED
 
 
+// Offline inventories are registered too; release them before the player is gone.
+void CCSPlayer::UpdateOnRemove( void )
+{
+	BaseClass::UpdateOnRemove();
+
+#if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
+	m_Inventory.RemoveListener( this );
+#endif
+	m_Inventory.Shutdown();
+}
+
 #if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
 
 void CCSPlayer::UpdateInventory( bool bInit )
@@ -18300,18 +18365,6 @@ void CCSPlayer::UpdateInventory( bool bInit )
 #endif
 }
 
-//-----------------------------------------------------------------------------
-// Purpose: Request this player's inventories from the steam backend
-//-----------------------------------------------------------------------------
-void CCSPlayer::UpdateOnRemove( void )
-{
-	BaseClass::UpdateOnRemove();
-
-#if !defined(NO_STEAM)
-	m_Inventory.RemoveListener( this );
-	m_Inventory.Shutdown();
-#endif
-}
 
 //-----------------------------------------------------------------------------
 // Purpose: Steam has just notified us that the player changed his inventory

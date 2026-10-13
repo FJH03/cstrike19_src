@@ -168,10 +168,18 @@ namespace
 		{
 			if ( team>=0 && team<LOADOUT_COUNT && slot>=0 && slot<LOADOUT_POSITION_COUNT ) m_Pending[team][slot]=true;
 		}
+		virtual void LevelInitPostEntity() OVERRIDE
+		{
+			// Start before team selection, even if the server's spawn request was lost.
+			for ( int team=0; team<LOADOUT_COUNT; ++team )
+				for ( int slot=0; slot<LOADOUT_POSITION_COUNT; ++slot ) Mark(team,slot);
+			m_flNextSend=0;
+		}
 		virtual void LevelShutdownPostEntity() OVERRIDE { V_memset(m_Pending,0,sizeof(m_Pending)); }
 		virtual void Update( float ) OVERRIDE
 		{
-			if ( !engine->IsInGame() || engine->IsPlayingDemo() || Plat_FloatTime()<m_flNextSend ) return;
+			if ( !engine->IsInGame() || engine->IsPlayingDemo() || !OfflineInventoryReadyForLoadout()
+				|| Plat_FloatTime()<m_flNextSend ) return;
 			CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 			// One command every 100ms keeps both the net buffer and per-frame command limit safe.
 			// Owned items go first so a newly spawned player gets their skins immediately.
@@ -218,9 +226,25 @@ namespace
 }
 
 // The server asks for this on (re)spawn - see CCSPlayer::Spawn().
-CON_COMMAND( csgo2019_loadout_report, "Report the locally stored loadout to the server (Route-A sync)." )
+CON_COMMAND_F( csgo2019_loadout_report, "Report the locally stored loadout to the server (Route-A sync).", FCVAR_SERVER_CAN_EXECUTE )
 {
 	Helper_SendWholeLoadoutToServer();
+}
+
+CON_COMMAND( csgo2019_inventory_weapon_status_client, "Print the active weapon's received econ attributes and materials." )
+{
+	C_CSPlayer *player = C_CSPlayer::GetLocalCSPlayer();
+	C_BaseCombatWeapon *weapon = player ? player->GetActiveWeapon() : NULL;
+	const CEconItemView *item = weapon ? weapon->GetEconItemView() : NULL;
+	if ( !item ) return;
+	float wear=0, seed=0; uint32 kills=0;
+	static CSchemaAttributeDefHandle wearAttr("set item texture wear"), seedAttr("set item texture seed"), killAttr("kill eater");
+	FindAttribute_UnsafeBitwiseCast<attrib_value_t>(item,wearAttr,&wear);
+	FindAttribute_UnsafeBitwiseCast<attrib_value_t>(item,seedAttr,&seed);
+	const bool stattrak=item->FindAttribute(killAttr,&kills);
+	Msg("[offline weapon client] entity=%d id=%llu def=%d paint=%d account=%u soc=%d wear=%.6f seed=%.0f stattrak=%d kills=%u materials=%d clip=%d reserve=%d\n",
+		weapon->entindex(),item->GetItemID(),item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),
+		item->GetSOCData()!=NULL,wear,seed,stattrak,kills,weapon->GetCustomMaterialCount(),weapon->Clip1(),weapon->GetReserveAmmoCount(AMMO_POSITION_PRIMARY));
 }
 
 // team + slot -> the item id currently equipped in that loadout slot ("" when empty)

@@ -300,7 +300,12 @@ public:
 	// Get the static data contained in this item's definition
 	const GameItemDefinition_t	*GetStaticData( void ) const;
 
-	void					SetNonSOEconItem( CEconItem* pItem ) { m_pNonSOEconItem = pItem; }
+	void					SetNonSOEconItem( CEconItem* pItem )
+	{
+		if ( m_pNonSOEconItem == pItem ) return;
+		delete m_pNonSOEconItem;
+		m_pNonSOEconItem = pItem;
+	}
 
 	void					MarkDescriptionDirty( void );
 

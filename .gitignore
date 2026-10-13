@@ -3,6 +3,9 @@
 # ---------------------------------------------------------------------------
 
 # logs and scratch dumps
+.env
+.env.*
+!.env.example
 *.log
 *.err
 tools/build_env.local.cmd

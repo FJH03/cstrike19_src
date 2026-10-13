@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:		Player for HL1.
 //
@@ -303,9 +303,7 @@ public:
 	virtual void		Precache();
 	virtual void		Spawn();
 	virtual void		InitialSpawn( void );
-#if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )
 	virtual void		UpdateOnRemove( void );
-#endif
 	virtual void		PostSpawnPointSelection( void );
 	
 	virtual bool	CanBeSpotted( void ) OVERRIDE;
@@ -1849,6 +1847,7 @@ public:
 
 	void		UpdateInventory( bool bInit );
 	void		VerifySOCache();
+	void		OnOfflineLoadoutSlotReceived( int nTeam, int nSlot );
 
 	// Inventory access
 	CCSPlayerInventory	*Inventory( void ) { return &m_Inventory; }
@@ -1866,6 +1865,7 @@ public:
 
 private:
 	CCSPlayerInventory	m_Inventory;
+	bool m_bOfflineLoadoutReceived[LOADOUT_COUNT][LOADOUT_POSITION_COUNT];
 	// Items that have been equipped on this player instance (the inventory loadout may have changed)
 	itemid_t				m_EquippedLoadoutItemIDs[LOADOUT_POSITION_COUNT];
 

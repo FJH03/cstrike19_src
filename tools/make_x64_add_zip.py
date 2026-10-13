@@ -3,7 +3,7 @@
 The x64 port needs a handful of inputs that are neither in git (src/lib is
 ignored) nor in the 2026-09-01 base libs zip.  This script packs them up:
 
-  * self-built runtime DLLs under game/bin/x64 (v8 / video stub)
+  * V8 runtime DLLs under game/bin/x64
   * src/lib inputs built outside the normal x64 build (pcre, jpeglib, bzip2,
     video64 import libs, pango/fontconfig import libs, AES stub, gcsdk shims,
     steam_api import libs)

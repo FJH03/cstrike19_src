@@ -1,7 +1,7 @@
 # CS:GO 2019 (build 730) x64 移植 — 进度 / 操作手册
 
 > 只记 64 位移植：路线、构建参数、模块状态、坑、TODO。游戏性修复记录在 `PROGRESS.md`；硬性要求（构建/部署红线、保护目录）在 `AGENTS.md`。
-> 最新现状见 §15。
+> 当前运行状态见 `PROGRESS.md`；构建步骤见 §2，从零恢复见 §16。
 
 ## 1. 总路线
 
@@ -11,13 +11,18 @@
 
 ## 2. 构建步骤（可复现）
 
+在仓库根目录的 cmd 中执行；构建命令按需选单模块或整个 solution。
+
 ```bat
-cd src
+pushd src
 devtools\bin\vpc.exe /csgo +csgo_partner /win64 /nop4add /mksln csgo_partner_win64.sln
+popd
 powershell -NoProfile -File tools\fix_x64_projects.ps1
 
-tools\build_x64.cmd src\engine\engine_win64.vcxproj      :: 单个模块
-tools\build_x64.cmd all                                  :: 整个 solution
+rem 单个模块
+tools\build_x64.cmd src\engine\engine_win64.vcxproj
+rem 整个 solution
+tools\build_x64.cmd all
 ```
 
 ### 2.1 路径配置（换机器只改这里）
@@ -25,10 +30,10 @@ tools\build_x64.cmd all                                  :: 整个 solution
 机器相关路径**统一登记在 `tools\PATHS.md`**（构建工具链、部署目录、输入件/参考数据），
 默认值 = 当前开发机布局。换机器不用改脚本：
 
-- cmd 脚本：设环境变量，或写 `tools\build_env.local.cmd`（gitignore，最后加载、优先级最高）；
+- cmd 脚本：优先在调用前设置环境变量。也可写 `tools\build_env.local.cmd`（gitignore，最后加载）；其中覆盖 VS/SDK 根路径时，还需同步覆盖 `VCVARS_*`、`MSBUILD_EXE`、`WINDOWSSDK_BIN` 等相关派生变量，因为默认值已在加载前计算。
 - PowerShell：用参数（`-Dst` / `-Zip`）或系统环境变量。
 
-示例：`set VS2015_DIR=D:\Programs\Microsoft Visual Studio 14.0 && tools\build_x64.cmd all`
+示例：`set "VS2015_DIR=D:\Programs\Microsoft Visual Studio 14.0" && tools\build_x64.cmd all`
 
 部署/校验入口：`tools\deploy_x64.ps1 -Dst <安装目录> [-Zip <add.zip>]`（默认 `E:\csgo_2019`）；
 `tools\verify_build_x64.ps1 [-Dst <安装目录>]` 检查产物是否齐。
@@ -51,7 +56,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 全部输入（构建产出 / 仓库内自制 / 外部预编译）和重建方式见 **`tools\x64_inputs.md`**；校验用 `tools\check_x64_inputs.ps1`（25 项）。
 
-- `src\lib\` 受保护（AGENTS.md）。`public\x64\*.lib` 是工程产出，被 Clean 删掉后重编即回。
+- `src\lib\` 受保护（AGENTS.md），不做清理。`public\x64\` 同时含工程产物和外部预编译输入；仅前者可重编，后者按清单从本地包恢复。
 - `gcsdk.lib` 无源码可编 → 用预编译 `gcsdk_gc.lib` 顶替，另补 `tools\gcsdk_shims\` 三个惰性符号（见 §6）。
 
 ## 5. 生成工程的后处理 — `tools\fix_x64_projects.ps1`
@@ -93,7 +98,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 - **Goldy 的开源 x64 移植**：`github.com/jhmhjhjhj-del/CSGO-2019-port-from-x86-to-x64`（MIT + 附加条款：保留作者署名、禁止逆向其闭源 `offline_*` DLL）。
   借鉴：`build_phonon64`（Steam Audio 2.0-beta.17 + phonon shim）、`build_video_x64`/`build_video_stub64`（FFmpeg 或 stub）、`build_vaudio_x64`（自写 vaudio_miles，FFmpeg 替代 Miles）、`build_pcre64`、`build_pango_vcpkg64`、`CreateSolution_NoSteam.bat`。
 - **Kisak-Strike**：`github.com/SwagSoftware/Kisak-Strike`（100% 开源 CSGO，x64 release 里带预编译 DLL），本项目用它找缺的 x64 运行时 DLL。
-- 本仓库工具：`tools\build_x64.cmd`、`tools\fix_x64_projects.ps1`、`tools\gcsdk_shims\`、`tools\video_stub\`、`tools\build_gcsdk_shims_x64.cmd`、`tools\build_video_stub_x64.cmd`。
+- 本仓库工具：`tools\build_x64.cmd`、`tools\fix_x64_projects.ps1`、`tools\gcsdk_shims\`、`tools\video_player\`、`tools\build_gcsdk_shims_x64.cmd`、`tools\build_video_player_x64.cmd`。
 
 ## 9. TODO
 
@@ -126,10 +131,10 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 ### 10.4 复现保障
 
-- x64 输入清单 / 校验：`tools\x64_inputs.md`、`tools\check_x64_inputs.ps1`（22 项）。
+- x64 输入清单 / 校验：`tools\x64_inputs.md`、`tools\check_x64_inputs.ps1`。
 - 外部件备份 = `extra-pak\CSGO-2019-Libs-x64-add.zip`（已进 git；v8 重编 DLL/导入库、pango/fontconfig 导入库、AES stub、Goldy `offline_steam_x64.dll` / `offline_inventory_x64.dll`、MSYS2 pango/cairo 栈等，说明见 `extra-pak\README.md`）。
 - 与 2026-09-01 基线 `CSGO-2019-Libs.zip` 对比：`src\lib` 新增 73 个文件 = 49 个 `public\x64` 构建产物 + 24 个输入件。
-- 2026-10-06 起：`game\` 树只放构建产物；33 个预编译运行时 DLL 的唯一副本在 zip 里，部署时解包（§14.5）。
+- `game\` 树只放构建产物；预编译运行时 DLL 保存在 zip 中，部署时解包（§15.4）。
 
 ## 11. vphysics 平替：VPhysics-Jolt（2026-10-05 晚）
 
@@ -141,8 +146,9 @@ tools\build_x64.cmd all                                  :: 整个 solution
   - `src\lib\public\x64\joltphysics_{sse2,sse42,avx2}.lib`
 - 生成 + 编译（可复现）：
   ```bat
-  cd src
+  pushd src
   devtools\bin\vpc.exe /csgo +csgo_jolt /win64 /nop4add /mksln csgo_jolt_win64.sln
+  popd
   tools\build_vjolt_x64.cmd all
   ```
 - **工具集**：vjolt 这 7 个工程用 VS2022 **v143** 编（Jolt 要 C++17/20，v140 编不了）；
@@ -158,8 +164,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
   5. `cbase.h`：补 `<optional>` / `<string_view>`。
   6. `vjolt_interface.cpp`：`AssertMsg_Internal`（新版 tier0 才有）→ `Warning`，Debug 下 `DBG_BREAK()`。
   7. `public\tier1\utlsymbol.h`：`HasElement` 改用 `IsValid()`，规避新编译器 C2666（`!=` 二义）。
-- 还没做的：实机跑（vjolt 的 CSGO 分支是照较新接口写的，我们 2019 的头能编过，
-  运行时行为 / 载具 / 存档要进游戏验证）。
+- 基础进图已通过；载具、存档等专项物理行为仍需验证。
 
 ## 12. x64 实机跑起来的过程（2026-10-05 晚）
 
@@ -171,10 +176,18 @@ tools\build_x64.cmd all                                  :: 整个 solution
 | `game\bin\x64\*.dll` | `E:\csgo_2019\bin\x64\`（`launcher_main` 硬编码 `<base>\bin\x64\launcher.dll`） |
 | `game\csgo\bin\x64\*.dll` | `E:\csgo_2019\csgo\bin\x64\`（GAMEBIN 在 Win64 下的 `x64\` 回退） |
 
-部署脚本 `tools\deploy_x64.ps1`：同步树内构建产物（含 v8*/video.dll/vaudio_miles.dll）→ 从 `extra-pak` zip
-解包 38 个第三方运行库到 `<dst>\bin\x64\` → SHA256 校验全部部署文件（现行规则见 §15.4）。
-`run csgo.bat` = `start csgo_win64.exe -console -insecure -worldwide`。
-`run csgo_ds.bat` = `start srcds_x64.exe -console -game csgo -usercon -insecure +map de_dust2`。
+部署脚本 `tools\deploy_x64.ps1` 同步树内构建产物（含 v8*/video.dll/vaudio_miles.dll），
+从 `extra-pak` zip 解包第三方运行库到 `<dst>\bin\x64\`，最后逐文件校验 SHA256（规则见 §15.4）。
+
+在安装目录的 cmd 中按需启动客户端或专服：
+
+```bat
+cd /d E:\csgo_2019
+rem 客户端
+start "" csgo_win64.exe -console -insecure -worldwide
+rem 专服
+start "" srcds_x64.exe -console -game csgo -usercon -insecure +sv_lan 0 +map de_dust2
+```
 
 ### 12.2 引擎需要的运行时 DLL 与来源
 
@@ -186,7 +199,7 @@ tools\build_x64.cmd all                                  :: 整个 solution
 | `phonon.dll`（Steam Audio 2.x，engine 直接导入 12 个 `ipl*`） | 官方 `steamaudio_api_2.0-beta.17.zip` 的 `bin\Windows\x64\phonon.dll`（Goldy 同款；他额外加 shim，我们先用 stub 顶，见 12.3） |
 | `steamnetworkingsockets.dll`（engine 导入 9 个 SDR 符号） | 先用 stub（`tools\sns_stub`）；Goldy 的做法是 GameNetworkingSockets + vcpkg 自编 |
 
-### 12.3 现在用的 stub（都要替换成真实现）
+### 12.3 运行时空桩
 
 - `tools\phonon_stub\` → `game\bin\x64\phonon.dll`
 - `tools\sns_stub\` → `game\bin\x64\steamnetworkingsockets.dll`
@@ -194,12 +207,10 @@ tools\build_x64.cmd all                                  :: 整个 solution
 
 ### 12.3b Steam：用 Goldy 的离线 Steam 三件套
 
-引擎（`sys_dll2.cpp`）启动时强制要求连上本地 Steam 客户端，否则 `Error()`。
-Goldy 的做法：`steam_api_stub/steam_api_forwarder.cpp`（开源）编译出 `steam_api64.dll`，
-转发到闭源但**已发布**的 `prebuilt/offline_steam_x64.dll`（伪造本地用户，SteamID 13371337）
-和 `prebuilt/offline_inventory_x64.dll`。三个 DLL 直接放进 `bin\x64` 即可，运行时会在
-`<game>\userdata\13371337\730\local\` 下建配置，不需要 Steam 在跑。
-（许可：MIT + 附加条款，保留署名、禁止逆向闭源 DLL；我们只使用其预编译产物。）
+`steam_api64.dll` 是开源转发库，离线 Steam / GC 后端为 `offline_steam_x64.dll`，
+库存命令桥为 `offline_inventory_x64.dll`；后两件是闭源预编译运行库。
+三件 DLL 由 `tools\deploy_x64.ps1` 从 `extra-pak` ZIP 部署到 `bin\x64`，不存放在 `game\`。
+本地配置位于 `<game>\userdata\13371337\730\local\`，运行不需要 Steam 客户端。
 
 ### 12.3c V8 必须内嵌启动数据
 
@@ -233,13 +244,13 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
 
 ## 13. 2026-10-05 深夜 · 实机跑通到主菜单
 
-### 13.1 现在到哪一步
+### 13.1 2026-10-05 阶段状态
 
-全量编译通过（`tools\build_x64.cmd all`，101 个工程，只剩 hammer 工具类 17 个 MFC 错误）+ 一键部署 + 游戏能进主菜单，
+运行所需模块编译通过；101 个工程中仍有 hammer 工具类的 17 个 MFC 错误。一键部署后游戏能进主菜单，
 装载 engine / materialsystem / vjolt / panorama / pango / cairo / v8 / 离线 Steam / SNS，VGUI 控制台正常。
 当夜 Panorama 面板全黑、进图空指针崩 —— 次日修掉，见 §14.1。
 
-### 13.2 今天修掉的 x64 问题（都已进代码）
+### 13.2 该阶段修复的 x64 问题
 
 | # | 问题 | 修法 |
 |---|---|---|
@@ -259,17 +270,20 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
 
 - hammer 工具类还剩 17 个 MFC/64 位错误（`static_cast` 到 `void (CWnd::*)(UINT_PTR)`、`DoModal` 协变返回等），低优先级。
 - `tools\deploy_x64.ps1` 只同步 `bin\x64` / `csgo\bin\x64` / 根 exe，`game\bin\` 里的工具不参与部署。
-- phonon / SNS 仍是空 stub：phonon（HRTF/空间化）要用真实现得自己按 2017 版 `phonon.h` 写适配层；联机要 GameNetworkingSockets 自编。
+- phonon / SNS 仍是 stub：phonon（HRTF/空间化）需要按 2017 版 `phonon.h` 接适配层；SNS/SDR 功能尚未实现。普通 IP 专服直连走 UDP，不依赖 SNS。
   （MP3 / 音乐盒 2026-10-06 已由自编 `vaudio_miles` 解决，见 §15.3。）
 
 ### 13.4 调试工具链
+
+- **逆向工具**：REA `E:\rea-runtime\rea.cmd`；ida-pro-mcp `E:\ida-pro-mcp`；IDA `E:\ida`。配置与 Python 入口见 `tools\PATHS.md` §5。
 
 - **WER 全内存 dump**：`C:\MyDump\csgo_win64.exe.<pid>.dmp`（目录由注册表 LocalDumps 决定，见 `tools\PATHS.md`）
 - **调试器**：微软商店版 WinDbg 的命令行别名 `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe`
   ```bat
   cdbX64.exe -z <dump> -y "%REPO_ROOT%\game\bin\x64;%REPO_ROOT%\game\csgo\bin\x64" ^
       -c ".ecxr; r; kb; q"
-  cdbX64.exe -o -y <sym> -c "g; .ecxr; r; u @rip L10; kb; q" <exe> -insecure -novid -console   :: 直接跑并抓首次 AV
+  rem 直接跑并抓首次 AV
+  cdbX64.exe -o -y <sym> -c "g; .ecxr; r; u @rip L10; kb; q" <exe> -insecure -novid -console
   ```
   （别乱用 `.reload /f`，系统符号会拉很久）
 - **弹窗内容**：UI Automation 读（本项目多次用，例如"Engine Error"文本、insecure 弹窗）；
@@ -381,19 +395,16 @@ src\vphysics_jolt\                  VPhysics-Jolt + Jolt（见 §11）
   引擎 free 静态地址，堆校验直接 `0xC0000374`（dump 栈：`engine!S_Shutdown` → vaudio_miles → `RtlFreeHeap`）。
   改成 `new CVAudio` 后，退出事件日志 / dump 均干净（修复前 2/2 崩，修复后连续 2 次退出正常）。
 
-### 15.4 打包/部署：zip 只放"不方便自己编的"东西
+### 15.4 打包 / 部署
 
-- `video.dll` / `vaudio_miles.dll` 是自编产物（本机几秒就能编），**不进 zip**：留在 `game\bin\x64\`，
-  `deploy_x64.ps1` 直接从树里拷（和 `v8*.dll` 一起走 `$BuildOwned`）。
-- `extra-pak\CSGO-2019-Libs-x64-add.zip` 只多收第三方运行库：5 个 FFmpeg DLL
-  （avcodec-62 / avformat-62 / avutil-60 / swscale-9 / swresample-6）+ 原有 33 个预编译 → **zip 13MB → 67MB**。
-- 最近一次：`copied 46` / `unpacked 38` / `hash OK (84)`。
-- `tools\make_x64_add_zip.py`：FFmpeg DLL 首次入包要设
-  `X64_FFMPEG_DLL_DIR=<解包目录>\bin`（之后从现有 zip 保留）。
+- `video.dll` / `vaudio_miles.dll` 不进 zip，和 `v8*.dll` 一起由 `deploy_x64.ps1` 从 `game\bin\x64\` 部署；zip 保留 V8 三件套供恢复。
+- `extra-pak\CSGO-2019-Libs-x64-add.zip` 保存预编译输入及运行库，包括 MSYS2 栈、FFmpeg、`steam_api64.dll`、`offline_steam_x64.dll` 和 `offline_inventory_x64.dll`。预编译运行库不放 `game\`，部署从 zip 解到安装目录 `bin\x64`。
+- `tools\make_x64_add_zip.py` 默认保留现有 zip 的预编译条目。FFmpeg 首次入包设置 `X64_FFMPEG_DLL_DIR=<本地解包目录>\bin`；离线两件 DLL 首次入包或更新用 `--offline-runtime-dir <本地目录>`。
+- 部署结束校验全部部署文件的 SHA256；输出数量以当前脚本和包内容为准。
 
 ## 16. 从零重建 runbook（2026-10-07 实测，路径全部可配置）
 
-`src\lib` / `src\thirdparty` 被清空后，按下面的顺序走（路径配置见 §2.1）：
+新检出或输入缺失时按下列顺序恢复，不清理 `src\lib` / `src\thirdparty`。命令从仓库根目录的 cmd 执行，路径配置见 §2.1。
 
 1. 恢复输入件
    - `CSGO-2019-Libs.zip`（路径见 `tools\PATHS.md` 的 `BASE_LIBS_ZIP`）解到 `src\` → 得到 `src\lib` + `src\thirdparty`；
@@ -401,10 +412,16 @@ src\vphysics_jolt\                  VPhysics-Jolt + Jolt（见 §11）
    - 跑 `tools\fix_x64_projects.ps1`（缺 `gcsdk.lib` 时自动从 `gcsdk_gc.lib` 恢复）；
    - 校验 `tools\check_x64_inputs.ps1` —— 此时缺 `video.dll` 等自编产物属正常。
 2. 预建输出目录：`game\`、`game\bin\x64`、`game\csgo\bin\x64`（postbuild 的 `copy` 不会建目录）。
-3. 重跑 VPC 生成工程（thirdparty 清过之后 `quickhull_win64.vcxproj` 这类生成文件会一起消失，
-   不重跑 sln 会报 MSB3202）：
-   `cd src && devtools\bin\vpc.exe /csgo +csgo_partner /win64 /nop4add /mksln csgo_partner_win64.sln`
-   然后 `tools\fix_x64_projects.ps1`。
+3. 生成 partner 和 Jolt 两套工程，再修正库路径：
+
+   ```bat
+   pushd src
+   devtools\bin\vpc.exe /csgo +csgo_partner /win64 /nop4add /mksln csgo_partner_win64.sln
+   devtools\bin\vpc.exe /csgo +csgo_jolt /win64 /nop4add /mksln csgo_jolt_win64.sln
+   popd
+   powershell -NoProfile -File tools\fix_x64_projects.ps1
+   ```
+
 4. 编 zlib：`tools\build_zlib_x64.cmd`。
 5. 第一遍全量：`tools\build_x64.cmd all` —— **允许失败**：`launcher_main` 后处理要等
    `newdat.exe` 编出来（失败会自删 exe），缺 `libz.lib` 会连坐 panorama / server。

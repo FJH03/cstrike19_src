@@ -705,6 +705,12 @@ void CBaseCombatWeapon::Spawn( void )
 		// hooks attributes off the item definition (weapon scripts/models/ammo).
 		m_AttributeManager.InitializeAttributes( this );
 		m_AttributeManager.SetProviderType( PROVIDER_WEAPON );
+#ifndef CLIENT_DLL
+		// Official build 730 CWeaponCSBase::Spawn publishes both before base Spawn.
+		// Our restored container is bound here; publish before consuming weapon data.
+		m_AttributeManager.GetItem()->InitNetworkedDynamicAttributesForDemos();
+		m_AttributeManager.GetItem()->UpdateNetworkedCustomName();
+#endif
 
 		// During spawn on the client we haven't received any network fields yet.
 		// In that case, we don't know what weapon we are yet, and we have no data

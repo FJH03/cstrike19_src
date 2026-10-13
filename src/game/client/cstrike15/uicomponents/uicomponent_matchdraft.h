@@ -3,7 +3,7 @@
 // Panorama UI component CUiComponent_MatchDraft -- generated from _official_api_730/api_spec.json.
 // JS global object: MatchDraftAPI
 //
-// NOTE: all bodies are placeholders ([TODO RE]); see tools/gen_uicomponent.py
+// Remaining stubs are marked [TODO RE]; implement them against official build 730.
 // and _official_api_730/SPEC_MatchDraft.md for the source data.
 //
 //=============================================================================//

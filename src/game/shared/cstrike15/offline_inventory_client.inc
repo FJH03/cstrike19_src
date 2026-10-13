@@ -287,6 +287,11 @@ COfflineInventory g_OfflineInventory;
 extern void NotifyMyPersonaInventoryUpdatedToUI();
 void COfflineInventory::NotifyOfflineInventoryUI() { NotifyMyPersonaInventoryUpdatedToUI(); }
 
+bool OfflineInventoryReadyForLoadout()
+{
+	return !GetModuleHandleA("offline_steam_x64.dll") || g_OfflineInventory.Ready();
+}
+
 bool OfflineInventoryEquip( uint64 itemID, int team, int slot )
 {
 	if ( team<0 || team>=LOADOUT_COUNT || slot<0 || slot>=LOADOUT_POSITION_COUNT ) return false;

@@ -14,14 +14,14 @@
 | 武器后坐力 | `weapon_csbase.cpp` `Recoil` | 按官方逻辑表驱动还原 |
 | 消音器开关 | `weapon_csbase.h` `HasDetachableSilencer` | 改为读武器数据 |
 | killfeed 武器图标 | `cs_gamerules.cpp` 死亡事件 | 按 item 定义名而非实体类 |
-| 物品本地显示 | `econ_item_view.cpp` | `GetItemName` / `SetGrayedOutReason` / `MarkDescriptionDirty` 还原；`EnsureDescriptionIsBuilt` 依赖的 `CEconItemDescription` 整类缺失，保留空实现（不影响显示） |
+| 物品本地显示 | `econ_item_view.cpp` / `econ_item_description.h` | 名称、描述缓存及基础 / StatTrak 描述已恢复；库存专用描述段待补 |
 | 喷漆签名校验 | `playerdecals_signature.h` `BValidateClientPlayerDecalSignature` | 验证被跳过（直接放行），功能不受影响 |
 | 观战按键 | `clientmode_shared.cpp` `HandleSpectatorKeyInput` | 按官方 DLL 还原（数字键选人、左右键切目标、TAB 记分板、空格切模式、F2/F4） |
 | 观察者统计面板 | `csgo_hudspecplayer.cpp` `UpdatePlayerStats` | 还原 K/A/D、KDR、ADR、HSP、3k/4k/5k 标签 |
 | 武器拥有者显示 | `csgo_hudweaponselection.cpp` `GetOwnerXuid` | 还原（显示武器归属他人） |
-
 | 按装备发枪 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` | 找到玩家实际装备的物品 |
-| 刀按装备发放 / 显示 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` / `GiveNamedItem` / `csgo2019_loadout_set` | melee 槽匹配任意刀；换刀走 `DestroyWeapon` 释放槽位；faux def+paint itemID（否则 `Weapon_CanUse` 拒绝捡取） |
+| 刀按装备发放 / 显示 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` / `GiveNamedItem` / `csgo2019_loadout_set` | melee 槽匹配装备刀，按真实物品视图发放；首次同步补发出生时遗漏的装备 |
+
 ## 🚫 不计划 — 依赖 GC / 官方后端（已下线）
 
 | 功能 | 位置 | 备注 |
@@ -58,13 +58,13 @@
 ## ✅ 2026-10-05 追加恢复（对照官方 client_panorama / server 反编译）
 
 - **`cs_player.cpp` `FindMatchingWeaponsForTeamLoadout`**：按官方 `server.dll sub_10435BB0` 重写（slot 0~2 查默认配装表、2~25 查背包、`strcmp` 比对定义名、`GetUsedByTeam()!=0` 队伍限定、命中即返回）。官方三个 helper 已确认：`sub_1054CBF0`=GetStaticData、`sub_10525570`=队伍归属(0/2/3)、`sub_1060F5D0`=V_stricmp。
-- **ItemData 组件（`uicomponent_itemdata.cpp`）**：11/12 个 API 按官方补齐 —— GetItemInventoryImage（数字 id→view→图标名）、GetItemName、GetItemType、GetItemRarity、GetItemRarityColor、GetItemTeam、GetSlot、GetSlotSubPosition、GetItemSelectSound（`mouse_pressed_sound`）、GetItemMoveSound（`drop_sound`）、OpenStoreToItem（转发 store 组件）。`GetItemDescription` 未补：官方实现依赖 `CEconItemDescription`（dump 缺失），保持占位并注明。
+- **ItemData 组件（`uicomponent_itemdata.cpp`）**：物品图片、名称、类型、稀有度、队伍、槽位、音效和商店转发已恢复。`GetItemDescription` 已接描述缓存，支持基础 / StatTrak 描述；专用描述段待补。
 - **`csgo_item_image_panel.cpp`**：按官方 `sub_10475810` 补 `item_sub_position == "inv_graphic_art"` 分支（graffiti 用途取图，`k_EEconItemInventoryImagePurpose_Graffiti`）；删除官方没有的两条诊断 Msg。
-- **已核验无需改动**：`uicomponent_inventory.cpp` 的 12 个 JS handler（GetItemName/GetItemBaseName/GetItemType/GetWear/GetItemDefinitionIndex/GetSetNameByIndex/GetSlotSubPosition/BuildItemTagsObject/GetItemSet/GetItemInventoryImage 等，官方 bin 里名字/注册形态/实现套路全部一致）；`econ_item_view.cpp` 的 `SetGrayedOutReason`/`GetSOCData`/`GetItemName`（描述缓存类缺失处已注明等效读法）；`uicomponent_inventory.h` 的 `m_nTeamFilter`。
+- **已核验**：`uicomponent_inventory.cpp` 的基础物品查询接口、`econ_item_view.cpp` 的名称 / 描述查询，以及 `uicomponent_inventory.h` 的队伍过滤字段；后续恢复状态见 `PROGRESS.md`。
 
-## ⏳ 待办 — 库存过滤器能力维度（2026-10-05 逆向确认）
+## ✅ 库存过滤器能力维度
 
-官方 `CInventoryFilters`（`sub_10527160` 构造 / `sub_105274D0` 判定，1800B）支持六维过滤，我们当前只实现了 team + 命名槽，**capability / flag 位 / has_attribute 等维度全部未实现**（商城筛选因此不生效）：
+已对照官方 `client_panorama.dll` 的 `CInventoryFilters`（`sub_10527160` 构造 / `sub_105274D0` 判定）恢复六维字段、解析和判定：
 
 | 维度 | 官方存储 | token |
 |---|---|---|
@@ -75,5 +75,4 @@
 | has_attribute | `+6`（属性迭代器 `CAttributeIterator_HasAttribute`） | `has_attribute:<名>` |
 | 字符串表 | `+14`/`+15`（判定另读 `+18`） | all、any_equipment、not_equipment、only_weapons、item_definition:<名>、item_feature:<名> |
 
-判定的收尾分支还有涂鸦特判（`ingamegraffiti` / `item_sub_position2 == "spray0"`）与 recipe/ingredient 位。逆向全文在 `%TEMP%\csgo2019_work\re\filter5.log`（临时文件，随系统清理）。
-计划：读完 `sub_105274D0` 尾部 → 按官方重写 `CInventoryFilters`（六维字段 + 解析 + 判定）→ 编译验证。
+判定还包含涂鸦特判（`ingamegraffiti` / `item_sub_position2 == "spray0"`）与 recipe/ingredient 位。

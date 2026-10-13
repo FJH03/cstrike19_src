@@ -2003,6 +2003,13 @@ bool CPlayerInventory::FilloutItemFromEconItem( CEconItemView *pScriptItem, CEco
 		return false;
 
 	pScriptItem->SetItemID( pEconItem->GetItemID() );
+#if defined( GAME_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+	// Resolve this player's item directly, even when other offline players use
+	// the same Steam account and item IDs. Entity copies own separate snapshots.
+	CEconItem *pSnapshot = new CEconItem;
+	*pSnapshot = *pEconItem;
+	pScriptItem->SetNonSOEconItem( pSnapshot );
+#endif
 
 	pScriptItem->SetInventoryPosition( pEconItem->GetInventoryToken() );
 	OnItemChangedPosition( pScriptItem, iOldPos );
