@@ -19,6 +19,7 @@
 | 观战按键 | `clientmode_shared.cpp` `HandleSpectatorKeyInput` | 按官方 DLL 还原（数字键选人、左右键切目标、TAB 记分板、空格切模式、F2/F4） |
 | 观察者统计面板 | `csgo_hudspecplayer.cpp` `UpdatePlayerStats` | 还原 K/A/D、KDR、ADR、HSP、3k/4k/5k 标签 |
 | 武器拥有者显示 | `csgo_hudweaponselection.cpp` `GetOwnerXuid` | 还原（显示武器归属他人） |
+| 已有武器不能再买（购买菜单） | `cs_player_shared.cpp` `CSWeapon_OwnsThisType` | 在自身 64 个武器槽里按 item 定义查找；命中 → `AcquireResult::AlreadyOwned` → 服务端 `#Cannot_Carry_Anymore` |
 | 按装备发枪 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` | 找到玩家实际装备的物品 |
 | 刀按装备发放 / 显示 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` / `GiveNamedItem` / `csgo2019_loadout_set` | melee 槽匹配装备刀，按真实物品视图发放；首次同步补发出生时遗漏的装备 |
 
@@ -46,7 +47,7 @@
 | 客户端逻辑杂项 | `c_cs_player.cpp`：`ClientThink`；`clientmode_csnormal.cpp`：`Update`（L1462） | 需看上下文 |
 | C4 罗盘箭头 | `proxyplayer.cpp`：`CC4CompassArrowProxy` | |
 | 导播 UI | `clientmode_shared.cpp`：`UpdateCameraManUIState`、`GraphPageChanged` | 单机基本用不到 |
-| 竞技 / 工具杂项 | `cs_player.cpp`：`HandleOutOfAmmoKnifeKills`、`GetActiveCSWeapon`；`cs_player_shared.cpp`：`CSWeapon_OwnsThisType`；`cs_gamerules.cpp`：`AllowTaunts` | |
+| 竞技 / 工具杂项 | `cs_player.cpp`：`HandleOutOfAmmoKnifeKills`、`GetActiveCSWeapon`；`cs_gamerules.cpp`：`AllowTaunts` | |
 | Bot 武器偏好 | `bot_profile.cpp`：`GetWeaponPreferenceType` | |
 | 底层面板刷新 | `counterstrikeviewport.cpp`：`UpdateAllPanels`；`cstrike15basepanel.cpp`：`RunFrame` | |
 | 聊天状态查询 | `cdll_client_int.cpp`：`IsChatRaised`、`OnCommandDuringPlayback` | 聊天本体已修，这两个是外围查询 |

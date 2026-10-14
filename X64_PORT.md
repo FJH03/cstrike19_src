@@ -91,7 +91,8 @@ tools\build_x64.cmd all
 5. **VS2015 的 cl.exe 一次编译多个源文件会崩**（`error D8000` + 内部编译器错误）。→ 脚本一律逐文件编译。
 6. **Goldy 的 gcsdk 源码不可用**：他发布的 `.cpp` 与 `.h` 版本不一致（`k_EJobPauseReasonCount`、`CJob::StartJobFromNetworkMsg` 等找不到）。→ 放弃，改用 `gcsdk_gc.lib` + 3 个 shim 符号。
 7. **Goldy 的 v8.def 不是 5.8.283**：导出表里 `CreateHandle` 是 `(Isolate*, unsigned __int64)`；我们头文件要 `(Isolate*, Object*)`，且 `TryCatch`/`Utf8Value` 等根本不在其导出表。→ 不能用，需要真正的 5.8.283 x64 构建。
-8. **cleanall 副作用**：MSBuild `/t:Clean` 会把 `src\lib\public\*.lib` 里由工程产出的库删掉（mathlib/tier2/... 以及 `gcsdk.lib` 这种“手放进去”的），预编译库（ivp/hk/mss32/Steam 等）不受影响；对照过 `CSGO-2019-Libs.zip`（291 个文件）没有缺失。
+8. **cleanall 副作用**：MSBuild `/t:Clean` 会把 `src\lib\public\*.lib` 里由工程产出的库删掉（mathlib/tier2/... 以及 `gcsdk.lib` 这种“手放进去的”），预编译库（ivp/hk/mss32/Steam 等）不受影响；对照过 `CSGO-2019-Libs.zip`（291 个文件）没有缺失。
+9. **`src\lib\public\x64\*.lib` 是工程产出，别用外部包覆盖**：若这批库来自外部包（Intel ICC 编译），链接 client/server 会报 `__libm_sse2_sincos_` / `__libm_sse2_sincosf_` / `__libm_sse2_sincosf4_` 未解析，全盘无 provider。client/server 用 `<Library Include>` 引用它们、不是 ProjectReference，所以单独编这两个工程不会刷新依赖库。→ 重编对应库工程（或 `build_x64.cmd all`）即恢复为 MSVC 版本，符号消失。（2026-10-14）
 
 ## 8. 外部参考与许可
 
