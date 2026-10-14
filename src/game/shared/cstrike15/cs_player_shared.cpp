@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -3593,7 +3593,25 @@ AcquireResult::Type CCSPlayer::CanAcquire( const CEconItemView *pItem, AcquireMe
 //-----------------------------------------------------------------------------
 CWeaponCSBase* CCSPlayer::CSWeapon_OwnsThisType( const CEconItemView *pItem ) const
 {
-	/** Removed for partner depot **/
+	if ( !pItem || !pItem->IsValid() )
+		return NULL;
+
+	const CEconItemDefinition *pWeaponDef = pItem->GetItemDefinition();
+	if ( !pWeaponDef )
+		return NULL;
+
+	// Same item definition == the same weapon (skins / StatTrak share one definition).
+	for ( int i = 0; i < MAX_WEAPONS; ++i )
+	{
+		CBaseCombatWeapon *pWeapon = GetWeapon( i );
+		if ( !pWeapon )
+			continue;
+
+		CWeaponCSBase *pCSWeapon = assert_cast< CWeaponCSBase * >( pWeapon );
+		if ( pCSWeapon->GetItemDefinition() == pWeaponDef )
+			return pCSWeapon;
+	}
+
 	return NULL;
 }
 
