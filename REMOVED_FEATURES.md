@@ -19,7 +19,7 @@
 | 观战按键 | `clientmode_shared.cpp` `HandleSpectatorKeyInput` | 按官方 DLL 还原（数字键选人、左右键切目标、TAB 记分板、空格切模式、F2/F4） |
 | 观察者统计面板 | `csgo_hudspecplayer.cpp` `UpdatePlayerStats` | 还原 K/A/D、KDR、ADR、HSP、3k/4k/5k 标签 |
 | 武器拥有者显示 | `csgo_hudweaponselection.cpp` `GetOwnerXuid` | 还原（显示武器归属他人） |
-| 已有武器不能再买（购买菜单） | `cs_player_shared.cpp` `CSWeapon_OwnsThisType` | 在自身 64 个武器槽里按 item 定义查找；命中 → `AcquireResult::AlreadyOwned` → 服务端 `#Cannot_Carry_Anymore` |
+| 已有武器不能再买（购买菜单） | `cs_player_shared.cpp` `CSWeapon_OwnsThisType` | x64 client/server 已增量编译部署，按 item 定义检查已有枪械，命中返回 `AcquireResult::AlreadyOwned`，服务端提示 `#Cannot_Carry_Anymore` |
 | 按装备发枪 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` | 找到玩家实际装备的物品 |
 | 刀按装备发放 / 显示 | `cs_player.cpp` `FindMatchingWeaponsForTeamLoadout` / `GiveNamedItem` / `csgo2019_loadout_set` | melee 槽匹配装备刀，按真实物品视图发放；首次同步补发出生时遗漏的装备 |
 
