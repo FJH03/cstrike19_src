@@ -4,6 +4,14 @@
 > 硬性要求、构建部署红线在 `AGENTS.md`。
 > 当前部署为 x64，安装目录 `E:\csgo_2019`；64 位构建与引擎移植见 `X64_PORT.md`。
 
+## custom / download 搜索路径（2026-10-15，已部署）
+
+- 对照用户本地 CS 起源配置，接入复合路径 ID、`custom/*` 目录/VPK 挂载和独立 `download` 写入；custom 按名称升序、先匹配优先，下载目录最后搜索，配置等默认写入仍留在主游戏目录。
+- 修正原来所有 VPK 抢在散装文件前的读取顺序；FastDL/BZ2/netchan 统一下载写路径，旧 `cache` / `downloads` 缓存保留原位置。
+- x64 Release engine / filesystem_stdio / materialsystem / launcher / dedicated / vgui2 / client_panorama 已增量编译部署，三处 SHA256 一致。集成测试 250 项通过，含重复初始化及挂载卸载；客户端本地开图和直连独立专服 de_dust2 通过，玩家/BOT 正常，测试进程已退出。
+- 安装目录 `gameinfo.txt` 原件存于 `extra-pak/gameinfo/gameinfo.pre-custom-download.2026-10-15.txt`，部署版同目录 `gameinfo.txt`；用法见 `extra-pak/README.md`，未改 VPK / code.pbin。
+- 遗留：真实服务器下载传输未实测；预编译 vpklib 的 VPK v1 内嵌正文读取存在偏移问题，本轮验证 VPK v2，未改该库。
+
 ## 专服库存同步修复（2026-10-13，已部署）
 
 - 修复专服只收到部分装备、首次出生未同步和断线后库存残留：接收完整装备，首次同步后补发装备，退出时释放库存；实体持有独立属性快照。

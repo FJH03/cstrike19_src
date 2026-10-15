@@ -1277,80 +1277,121 @@ void CBaseFileSystem::PrintOpenedFiles( void )
 	m_fwLevel = saveLevel;
 }
 
-void CBaseFileSystem::AddVPKFile( char const *pBasename, SearchPathAdd_t addType )
-{
-	// Ensure that the passed in file name has a .vpk extension. Otherwise the check
-	// for already having the .vpk file will always fail and the same file may get
-	// added dozens of times, wasting hundreds of MB of memory.
-	const char *pExtension = strrchr( pBasename, '.' );
-	Assert( pExtension && V_strcmp( pExtension, ".vpk" ) == 0 );
-	if ( !pExtension || V_strcmp( pExtension, ".vpk" ) )
-	{
-		Warning( "Extensionless VPK file '%s' specified. Ignoring.\n", pBasename );
-		return;
-	}
-
 #ifdef SUPPORT_VPK
-	char nameBuf[MAX_PATH];
-	Q_MakeAbsolutePath( nameBuf, sizeof( nameBuf ), pBasename );
+// CPackedStore canonicalizes foo_dir.vpk to foo.vpk. Use the same identity for
+// registration, lookup and removal, including encoded foo.vpk/member paths.
+static void NormalizeVPKName( const char *pName, char *pOut, int nOutSize )
+{
+	Q_MakeAbsolutePath( pOut, nOutSize, pName );
+	V_FixSlashes( pOut );
+	V_StripTrailingSlash( pOut );
 #ifdef _WIN32
-	Q_strlower( nameBuf );
+	Q_strlower( pOut );
 #endif
-	Q_FixSlashes( nameBuf );
-	// see if we already have this vpk file
-	for( int i = 0; i < m_VPKFiles.Count(); i++ )
+	int nLength = V_strlen( pOut );
+	if ( nLength >= 8 && !V_stricmp( pOut + nLength - 8, "_dir.vpk" ) )
+		V_strncpy( pOut + nLength - 8, ".vpk", nOutSize - nLength + 8 );
+}
+
+CPackedStore *CBaseFileSystem::FindVPKByName( const char *pName )
+{
+	char nameBuf[MAX_PATH];
+	NormalizeVPKName( pName, nameBuf, sizeof( nameBuf ) );
+	FOR_EACH_VEC( m_VPKFiles, i )
 	{
-		if ( ! V_strcmp( m_VPKFiles[i]->FullPathName(), nameBuf ) )
-		{
-			return;											// already have this one
-		}
+		if ( !V_strcmp( m_VPKFiles[i]->FullPathName(), nameBuf ) )
+			return m_VPKFiles[i];
 	}
-	char pszFName[MAX_PATH];
-	CPackedStore *pNew = new CPackedStore( nameBuf, pszFName, this ); 
+	return NULL;
+}
+
+CPackedStore *CBaseFileSystem::MountVPKFile( const char *pName, SearchPathAdd_t addType )
+{
+	char nameBuf[MAX_PATH];
+	NormalizeVPKName( pName, nameBuf, sizeof( nameBuf ) );
+	const char *pExtension = V_GetFileExtension( nameBuf );
+	if ( !pExtension || V_stricmp( pExtension, "vpk" ) )
+		return NULL;
+	CPackedStore *pExisting = FindVPKByName( nameBuf );
+	if ( pExisting )
+		return pExisting;
+	char actualName[MAX_PATH];
+	CPackedStore *pNew = new CPackedStore( nameBuf, actualName, this );
 	pNew->RegisterFileTracker( (IThreadedFileMD5Processor *)&m_FileTracker2 );
 	if ( pNew->IsEmpty() )
 	{
 		delete pNew;
+		return NULL;
 	}
+	if ( addType == PATH_ADD_TO_HEAD )
+		m_VPKFiles.AddToHead( pNew );
 	else
+		m_VPKFiles.AddToTail( pNew );
+	char relativeName[MAX_PATH], basePath[MAX_PATH];
+	V_strncpy( basePath, pNew->FullPathName(), sizeof( basePath ) );
+	V_StripFilename( basePath );
+	V_StripLastDir( basePath, sizeof( basePath ) );
+	V_MakeRelativePath( pNew->FullPathName(), basePath, relativeName, sizeof( relativeName ) );
+	pNew->m_PackFileID = m_FileTracker2.NotePackFileOpened( actualName, relativeName, "GAME", 0 );
+	m_VPKDirectories.Purge();
+	return pNew;
+}
+
+void CBaseFileSystem::AddVPKSearchPath( const char *pName, const char *pPathID, SearchPathAdd_t addType )
+{
+	AsyncFinishAll();
+	CPackedStore *pVPK = MountVPKFile( pName, addType );
+	if ( pVPK )
+		AddSearchPathInternal( pVPK->FullPathName(), pPathID, addType, false );
+}
+
+CPackedStore *CBaseFileSystem::FindVPKForAbsoluteFile( const char *pName, const char **ppRelativeName )
+{
+	char normalizedName[MAX_FILEPATH];
+	V_strncpy( normalizedName, pName, sizeof( normalizedName ) );
+	V_FixSlashes( normalizedName );
+	FOR_EACH_VEC( m_VPKFiles, i )
 	{
-		if ( PATH_ADD_TO_TAIL == addType )
+		const char *pPackName = m_VPKFiles[i]->FullPathName();
+		int nLength = V_strlen( pPackName );
+#ifdef _WIN32
+		bool bMatch = !V_strnicmp( normalizedName, pPackName, nLength );
+#else
+		bool bMatch = !V_strncmp( normalizedName, pPackName, nLength );
+#endif
+		if ( bMatch && ( pName[nLength] == '/' || pName[nLength] == '\\' ) && pName[nLength + 1] )
 		{
-			m_VPKFiles.AddToTail( pNew );
+			*ppRelativeName = pName + nLength + 1;
+			return m_VPKFiles[i];
 		}
-		else
-		{
-			m_VPKFiles.AddToHead( pNew );
-		}
-		char szRelativePathName[512];
-		Assert ( V_IsAbsolutePath( pNew->FullPathName() ) );
-		char szBasePath[MAX_PATH];
-		V_strncpy( szBasePath, pNew->FullPathName(), sizeof(szBasePath) );
-		V_StripFilename( szBasePath );
-		V_StripLastDir( szBasePath, sizeof(szBasePath) );
-		V_MakeRelativePath( pNew->FullPathName(), szBasePath, szRelativePathName, sizeof( szRelativePathName ) );
-		pNew->m_PackFileID = m_FileTracker2.NotePackFileOpened( pszFName, szRelativePathName, "GAME", 0 );		
 	}
+	return NULL;
+}
+#endif
+
+void CBaseFileSystem::AddVPKFile( char const *pBasename, SearchPathAdd_t addType )
+{
+#ifdef SUPPORT_VPK
+	// The historical API has no path ID. Keep it as an explicit GAME mount.
+	AddVPKSearchPath( pBasename, "GAME", addType );
 #endif
 }
 
 void CBaseFileSystem::RemoveVPKFile( char const *pBasename )
 {
 #ifdef SUPPORT_VPK
-	char nameBuf[MAX_PATH];
-	Q_MakeAbsolutePath( nameBuf, sizeof( nameBuf ), pBasename );
-	Q_strlower( nameBuf );
-	Q_FixSlashes( nameBuf );
-	// see if we already have this vpk file
-	for( int i = 0; i < m_VPKFiles.Count(); i++ )
+	AsyncFinishAll();
+	CPackedStore *pVPK = FindVPKByName( pBasename );
+	if ( !pVPK )
+		return;
+	for ( int i = m_SearchPaths.Count() - 1; i >= 0; --i )
 	{
-		if ( ! V_strcmp( m_VPKFiles[i]->FullPathName(), nameBuf ) )
-		{
-			delete m_VPKFiles[i];
-			m_VPKFiles.Remove( i );
-			break;											// already have this one
-		}
+		if ( m_SearchPaths[i].IsVPKPath() && FindVPKByName( m_SearchPaths[i].GetPathString() ) == pVPK )
+			m_SearchPaths.Remove( i );
 	}
+	m_VPKFiles.FindAndRemove( pVPK );
+	delete pVPK;
+	m_VPKDirectories.Purge();
 #endif
 }
 
@@ -2623,6 +2664,10 @@ void CBaseFileSystem::PrintSearchPaths( void )
 		{
 			pszType = "(map)";
 		}
+		else if ( pSearchPath->IsVPKPath() )
+		{
+			pszType = "(vpk)";
+		}
 		else if ( pSearchPath->GetPackFile()  )
 		{
 			pszType = "(pack) ";
@@ -2848,10 +2893,59 @@ bool CBaseFileSystem::IsFileInWritableLocation( const char *pPath ) const
 //-----------------------------------------------------------------------------
 // Create the search path.
 //-----------------------------------------------------------------------------
+// Mount a directory's numbered packs immediately before its loose files.
+// Write/download roots are deliberately plain disk roots.
+void CBaseFileSystem::AddDirectorySearchPath( const char *pPath, const char *pPathID, SearchPathAdd_t addType )
+{
+	bool bDiskOnly = pPathID && ( !V_stricmp( pPathID, "DOWNLOAD" ) ||
+		!V_stricmp( pPathID, "DEFAULT_WRITE_PATH" ) || V_stristr( pPathID, "_WRITE" ) );
+#ifdef SUPPORT_VPK
+	CUtlStringList packs;
+	if ( !bDiskOnly )
+	{
+		for ( int i = 1; i < 99; ++i )
+		{
+			char name[MAX_PATH];
+			V_snprintf( name, sizeof( name ), "%s/pak%02d_dir.vpk", pPath, i );
+			FILE *pFile = fopen( name, "rb" );
+			if ( !pFile )
+				break;
+			fclose( pFile );
+			packs.CopyAndAddToTail( name );
+		}
+	}
+	if ( addType != PATH_ADD_TO_HEAD )
+	{
+		FOR_EACH_VEC( packs, i )
+			AddVPKSearchPath( packs[i], pPathID, addType );
+	}
+#endif
+	AddSearchPathInternal( pPath, pPathID, addType, !bDiskOnly );
+#ifdef SUPPORT_VPK
+	if ( addType == PATH_ADD_TO_HEAD )
+	{
+		for ( int i = packs.Count() - 1; i >= 0; --i )
+			AddVPKSearchPath( packs[i], pPathID, addType );
+	}
+#endif
+}
+
 void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, SearchPathAdd_t addType )
 {
 	char tempSymlinkBuffer[MAX_PATH];
 	pPath = V_FormatFilenameForSymlinking( tempSymlinkBuffer, pPath );
+
+#ifdef SUPPORT_VPK
+	char explicitPack[MAX_PATH];
+	V_strncpy( explicitPack, pPath, sizeof( explicitPack ) );
+	V_StripTrailingSlash( explicitPack );
+	const char *pExtension = V_GetFileExtension( explicitPack );
+	if ( pExtension && !V_stricmp( pExtension, "vpk" ) )
+	{
+		AddVPKSearchPath( explicitPack, pathID, addType );
+		return;
+	}
+#endif
 
 #if !defined( _X360 )
 	// The PC has no concept of update/dlc discovery, it explicitly adds them now
@@ -2881,7 +2975,10 @@ void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, Sear
 		pPath = tempSymlinkBuffer;
 	}
 
-	if ( V_stristr( pPath, pGameName ) &&
+	char gameRoot[MAX_PATH];
+	V_strncpy( gameRoot, pPath, sizeof( gameRoot ) );
+	V_StripTrailingSlash( gameRoot );
+	if ( !V_stricmp( V_UnqualifiedFileName( gameRoot ), pGameName ) &&
 		( !Q_stricmp( pathID, "GAME" ) || !Q_stricmp( pathID, "MOD" ) || !Q_stricmp( pathID, "PLATFORM" ) ) )
 	{
 		char szPathHead[MAX_PATH];
@@ -2895,7 +2992,7 @@ void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, Sear
 		if ( FS_stat( szUpdatePath, &buf ) != -1 )
 		{
 			// found
-			AddSearchPathInternal( szUpdatePath, pathID, addType, true );
+			AddDirectorySearchPath( szUpdatePath, pathID, addType );
 		}
 
 		// followed by update
@@ -2903,7 +3000,7 @@ void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, Sear
 		if ( FS_stat( szUpdatePath, &buf ) != -1 )
 		{
 			// found
-			AddSearchPathInternal( szUpdatePath, pathID, addType, true );
+			AddDirectorySearchPath( szUpdatePath, pathID, addType );
 		}
 
 		// followed by dlc
@@ -2935,28 +3032,9 @@ void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, Sear
 			for ( ;nHighestDLC >= 1; nHighestDLC-- )
 			{
 				V_ComposeFileName( szPathHead, CFmtStr( "%s_dlc%d", pGameName, nHighestDLC ), szUpdatePath, sizeof( szUpdatePath ) );
-				AddSearchPathInternal( szUpdatePath, pathID, addType, true );
+				AddDirectorySearchPath( szUpdatePath, pathID, addType );
 
-#ifdef SUPPORT_VPK
-				// scan for vpk's
-				for( int i = 1 ; i < 99; i++ )
-				{
-					char newVPK[MAX_PATH];
-					sprintf( newVPK, "%s/pak%02d_dir.vpk", szUpdatePath, i );
-					// we will fopen to bypass pathing, etc
-					FILE *pstdiofile = fopen( newVPK, "rb" );
-					if ( pstdiofile )
-					{
-						fclose( pstdiofile );
-						sprintf( newVPK, "%s/pak%02d.vpk", szUpdatePath, i );
-						AddVPKFile( newVPK );
-					}
-					else
-					{
-						break;
-					}
-				}
-#endif
+
 			}
 		}
 	}
@@ -2964,28 +3042,9 @@ void CBaseFileSystem::AddSearchPath( const char *pPath, const char *pathID, Sear
 
 	int currCount = m_SearchPaths.Count();
 
-	AddSearchPathInternal( pPath, pathID, addType, true );
+	AddDirectorySearchPath( pPath, pathID, addType );
 
-#ifdef SUPPORT_VPK
-	// scan for vpk's
-	for( int i = 1 ; i < 99; i++ )
-	{
-		char newVPK[MAX_PATH];
-		sprintf( newVPK, "%s/pak%02d_dir.vpk", pPath, i );
-		// we will fopen to bypass pathing, etc
-		FILE *pstdiofile = fopen( newVPK, "rb" );
-		if ( pstdiofile )
-		{
-			fclose( pstdiofile );
-			sprintf( newVPK, "%s/pak%02d.vpk", pPath, i );
-			AddVPKFile( newVPK );
-		}
-		else
-		{
-			break;
-		}
-	}
-#endif
+
 
 	if ( IsGameConsole() && 
 		( m_DVDMode == DVDMODE_DEV ) &&
@@ -3311,8 +3370,7 @@ bool CBaseFileSystem::RemoveSearchPath( const char *pPath, const char *pathID )
 				char const *szAfterRemovedPathVPK = StringAfterPrefix( szExistingVPKBase, newVPK );
 				if ( szAfterRemovedPathVPK && ( *szAfterRemovedPathVPK == 0 || *szAfterRemovedPathVPK == '_' ) )
 				{
-					m_VPKFiles.RemoveMultipleFromHead( 1 );
-					delete pVPK;
+					RemoveVPKFile( pVPK->FullPathName() );
 				}
 				else
 					break;
@@ -3336,8 +3394,16 @@ bool CBaseFileSystem::RemoveSearchPath( const char *pPath, const char *pathID )
 
 	if ( pPath )
 	{
-		// +2 for '\0' and potential slash added at end.
-		Q_strncpy( newPath, pPath, sizeof( newPath ) );
+#ifdef SUPPORT_VPK
+		char explicitPack[MAX_PATH];
+		V_strncpy( explicitPack, pPath, sizeof( explicitPack ) );
+		V_StripTrailingSlash( explicitPack );
+		const char *pExtension = V_GetFileExtension( explicitPack );
+		if ( pExtension && !V_stricmp( pExtension, "vpk" ) )
+			NormalizeVPKName( explicitPack, newPath, sizeof( newPath ) );
+		else
+#endif
+		Q_MakeAbsolutePath( newPath, sizeof( newPath ), pPath );
 #ifdef _WIN32 // don't do this on linux!
 		Q_strlower( newPath );
 #endif
@@ -3362,7 +3428,23 @@ bool CBaseFileSystem::RemoveSearchPath( const char *pPath, const char *pathID )
 	int c = m_SearchPaths.Count();
 	for( i = c - 1; i >= 0; i-- )
 	{
-		if ( newPath && m_SearchPaths[i].GetPath() != lookup )
+		bool bMatchesPath = m_SearchPaths[i].GetPath() == lookup;
+#ifdef SUPPORT_VPK
+		if ( !bMatchesPath && m_SearchPaths[i].IsVPKPath() )
+		{
+			char packPath[MAX_FILEPATH];
+			V_strncpy( packPath, m_SearchPaths[i].GetPathString(), sizeof( packPath ) );
+			V_StripTrailingSlash( packPath );
+			const char *pBase = V_UnqualifiedFileName( packPath );
+			// Only automatically mounted pakNN archives belong to the directory.
+			bool bImplicit = V_strlen( pBase ) == 9 && !V_strnicmp( pBase, "pak", 3 ) &&
+				pBase[3] >= '0' && pBase[3] <= '9' && pBase[4] >= '0' && pBase[4] <= '9';
+			V_StripFilename( packPath );
+			AddSeperatorAndFixPath( packPath );
+			bMatchesPath = bImplicit && !V_strcmp( packPath, newPath );
+		}
+#endif
+		if ( !bMatchesPath )
 			continue;
 
 		if ( FilterByPathID( &m_SearchPaths[i], id ) )
@@ -3388,7 +3470,7 @@ void CBaseFileSystem::RemoveSearchPaths( const char *pathID )
 	{
 		if (!Q_stricmp(m_SearchPaths.Element(i).GetPathIDString(), pathID))
 		{
-			m_SearchPaths.FastRemove(i);
+			m_SearchPaths.Remove(i);
 		}
 	}
 }
@@ -3409,7 +3491,7 @@ CBaseFileSystem::CSearchPath *CBaseFileSystem::FindWritePath( const char *pFilen
 	{
 		// pak files are not allowed to be written to...
 		CSearchPath *pSearchPath = &m_SearchPaths[i];
-		if ( pSearchPath->GetPackFile() )
+		if ( pSearchPath->IsPackPath() )
 		{
 			continue;
 		}
@@ -3458,6 +3540,12 @@ CBaseFileSystem::CSearchPath *CBaseFileSystem::FindWritePath( const char *pFilen
 const char *CBaseFileSystem::GetWritePath( const char *pFilename, const char *pathID )
 {
 	CSearchPath *pSearchPath = NULL;
+	if ( pathID && ( !V_stricmp( pathID, "GAME" ) || !V_stricmp( pathID, "MOD" ) ) )
+	{
+		pSearchPath = FindWritePath( pFilename, !V_stricmp( pathID, "GAME" ) ? "GAME_WRITE" : "MOD_WRITE" );
+		if ( pSearchPath )
+			return pSearchPath->GetPathString();
+	}
 	if ( pathID && pathID[ 0 ] != '\0' )
 	{
 		pSearchPath = FindWritePath( pFilename, pathID );
@@ -4160,6 +4248,30 @@ FileHandle_t CBaseFileSystem::FindFile(
 	
 	CFileOpenInfo openInfo( this, pFileName, path, pOptions, flags, ppszResolvedFilename, bTrackCRCs );
 	bool bIsAbsolutePath = V_IsAbsolutePath( pFileName );
+
+#ifdef SUPPORT_VPK
+	const char *pVPKRelativeName = pFileName;
+	CPackedStore *pVPK = bIsAbsolutePath ? FindVPKForAbsoluteFile( pFileName, &pVPKRelativeName ) :
+		( path->IsVPKPath() ? FindVPKByName( path->GetPathString() ) : NULL );
+	if ( pVPK && !( flags & FSOPEN_NEVERINPACK ) )
+	{
+		CPackedStoreFileHandle handle = pVPK->OpenFile( pVPKRelativeName );
+		if ( handle )
+		{
+			openInfo.m_pFileHandle = new CFileHandle( this );
+			openInfo.m_pFileHandle->m_VPKHandle = handle;
+			openInfo.m_pFileHandle->m_type = FT_NORMAL;
+			openInfo.m_pFileHandle->m_nLength = handle.m_nFileSize;
+			openInfo.SetAbsolutePath( "%s/%s", pVPK->FullPathName(), pVPKRelativeName );
+			openInfo.SetResolvedFilename( openInfo.m_AbsolutePath );
+			openInfo.m_pVPKFile = pVPK;
+			openInfo.HandleFileCRCTracking( pVPKRelativeName, false );
+			return (FileHandle_t)openInfo.m_pFileHandle;
+		}
+	}
+	if ( pVPK || ( !bIsAbsolutePath && path->IsVPKPath() ) )
+		return (FileHandle_t)0;
+#endif
 	if ( bIsAbsolutePath )
 	{
 #ifdef SUPPORT_VPK
@@ -4178,28 +4290,6 @@ FileHandle_t CBaseFileSystem::FindFile(
 	}
 	else
 	{
-		// check vpk file
-#ifdef SUPPORT_VPK
-		for( int i = 0 ; i < m_VPKFiles.Count(); i++ )
-		{
-			CPackedStoreFileHandle fHandle = m_VPKFiles[i]->OpenFile( pFileName );
-			if ( fHandle )
-			{
-				openInfo.m_pFileHandle = new CFileHandle(this);
-				openInfo.m_pFileHandle->m_VPKHandle = fHandle;
-				openInfo.m_pFileHandle->m_type = FT_NORMAL;
-				openInfo.m_pFileHandle->m_nLength = fHandle.m_nFileSize;
-				openInfo.SetResolvedFilename( openInfo.m_AbsolutePath );
-		
-				// Remember what was returned by the Steam filesystem and track the CRC.
-				openInfo.m_bLoadedFromSteamCache = false;
-				openInfo.m_bSteamCacheOnly = false;
-				openInfo.m_pVPKFile = m_VPKFiles[i];
-				openInfo.HandleFileCRCTracking( openInfo.m_pFileName, false );
-				return ( FileHandle_t ) openInfo.m_pFileHandle;
-			}
-		}
-#endif
 		// Caller provided a relative path
 		if ( path->GetPackFile() )
 		{
@@ -4754,49 +4844,27 @@ long CBaseFileSystem::FastFileTime( const CSearchPath *path, const char *pFileNa
 	}
 	else
 	{
-		// Is it an absolute path?
-		char tempFileName[ MAX_FILEPATH ]; 
-		
-		if ( Q_IsAbsolutePath( pFileName ) )
-		{
-			Q_strncpy( tempFileName, pFileName, sizeof( tempFileName ) );
+		char tempFileName[MAX_FILEPATH];
+		bool bAbsolute = Q_IsAbsolutePath( pFileName );
 #ifdef SUPPORT_VPK
-			if ( m_VPKFiles.Count() )
-			{
-#ifdef _DEBUG
-				FileSystemWarning( FILESYSTEM_WARNING, "***VPK: FastFileTime Attempting to use full path with VPK file!\n\tFile: %s\n", pFileName );
-#endif
-			}
-#endif
+		const char *pRelativeName = pFileName;
+		CPackedStore *pVPK = bAbsolute ? FindVPKForAbsoluteFile( pFileName, &pRelativeName ) :
+			( path->IsVPKPath() ? FindVPKByName( path->GetPathString() ) : NULL );
+		if ( pVPK )
+		{
+			CPackedStoreFileHandle handle = pVPK->OpenFile( pRelativeName );
+			if ( !handle )
+				return 0;
+			pVPK->GetPackFileName( handle, tempFileName, sizeof( tempFileName ) );
 		}
+		else if ( !bAbsolute && path->IsVPKPath() )
+			return 0;
 		else
-		{
-			bool bFileInVpk = false;
-#ifdef SUPPORT_VPK
-			if ( m_VPKFiles.Count() )
-			{
-				Q_strncpy( tempFileName, pFileName, sizeof( tempFileName ) );
-				Q_FixSlashes( tempFileName );
-				// check vpk file
-				for ( int i = 0; i < m_VPKFiles.Count(); i++ )
-				{
-					CPackedStoreFileHandle fHandle = m_VPKFiles[i]->OpenFile( tempFileName );
-					if ( fHandle )
-					{
-						// File found in VPK - return file time of the VPK
-						m_VPKFiles[i]->GetPackFileName( fHandle, tempFileName, sizeof( tempFileName ) );
-						bFileInVpk = true;
-						break;
-					}
-				}
-			}
 #endif
-
-			if ( !bFileInVpk )
-			{
-				Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", path->GetPathString(), pFileName );
-			}
-		}
+		if ( bAbsolute )
+			Q_strncpy( tempFileName, pFileName, sizeof( tempFileName ) );
+		else
+			Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", path->GetPathString(), pFileName );
 		Q_FixSlashes( tempFileName );
 
 		bool bFixed = false;
@@ -4852,27 +4920,16 @@ int CBaseFileSystem::FastFindFile( const CSearchPath *path, const char *pFileNam
 	bool bRelativePath = !Q_IsAbsolutePath( pFileName );
 
 #ifdef SUPPORT_VPK
-	// NOTE: Pack files need relative paths
-	if ( !bRelativePath && m_VPKFiles.Count() )
+	const char *pRelativeName = pFileName;
+	CPackedStore *pVPK = !bRelativePath ? FindVPKForAbsoluteFile( pFileName, &pRelativeName ) :
+		( path->IsVPKPath() ? FindVPKByName( path->GetPathString() ) : NULL );
+	if ( pVPK )
 	{
-#ifdef _DEBUG
-		FileSystemWarning( FILESYSTEM_WARNING, "***VPK: FastFindFile Attempting to use full path with VPK file!\n\tFile: %s\n", pFileName );
-#endif
+		CPackedStoreFileHandle handle = pVPK->OpenFile( pRelativeName );
+		return handle ? handle.m_nFileSize : -1;
 	}
-	if ( bRelativePath )
-	{
-		Q_strncpy( tempFileName, pFileName, sizeof( tempFileName ) );
-		Q_FixSlashes( tempFileName );
-		// check vpk file
-		for( int i = 0 ; i < m_VPKFiles.Count(); i++ )
-		{
-			CPackedStoreFileHandle fHandle = m_VPKFiles[i]->OpenFile( tempFileName );
-			if ( fHandle )
-			{
-				return fHandle.m_nFileSize;
-			}
-		}
-	}
+	if ( bRelativePath && path->IsVPKPath() )
+		return -1;
 #endif
 
 	if ( !bRelativePath )
@@ -6036,9 +6093,27 @@ bool CBaseFileSystem::IsDirectory( const char *pFileName, const char *pathID )
 		return false;
 	}
 
-	CSearchPathsIterator iter( this, &pFileName, pathID, FILTER_CULLPACK );
+	CSearchPathsIterator iter( this, &pFileName, pathID );
 	for ( CSearchPath *pSearchPath = iter.GetFirst(); pSearchPath != NULL; pSearchPath = iter.GetNext() )
 	{
+#ifdef SUPPORT_VPK
+		if ( pSearchPath->IsVPKPath() )
+		{
+			CPackedStore *pVPK = FindVPKByName( pSearchPath->GetPathString() );
+			if ( pVPK )
+			{
+				char wildcard[MAX_FILEPATH];
+				V_ComposeFileName( pFileName, "*", wildcard, sizeof( wildcard ) );
+				CUtlStringList directories, files;
+				pVPK->GetFileAndDirLists( wildcard, directories, files, true );
+				if ( directories.Count() || files.Count() )
+					return true;
+			}
+			continue;
+		}
+#endif
+		if ( pSearchPath->GetPackFile() )
+			continue;
 		char tempFileName[ MAX_FILEPATH ];
 		Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", pSearchPath->GetPathString(), pFileName );
 		Q_FixSlashes( tempFileName );
@@ -6057,36 +6132,7 @@ bool CBaseFileSystem::IsDirectory( const char *pFileName, const char *pathID )
 		}
 	}
 
-#ifdef SUPPORT_VPK
-	//
-	// Let's see if the directory exists in the VPK file structure
-	//
-	if ( 0 == m_VPKDirectories.Count() )
-	{
-		// Populate the directory list
-		CUtlStringList dirNames;
-		CUtlStringList fileNames;
-
-		for( int i = 0 ; i < m_VPKFiles.Count(); i++ )
-		{
-			m_VPKFiles[i]->GetFileAndDirLists( dirNames, fileNames, true );
-		}
-
-		FOR_EACH_VEC( dirNames, j )
-		{
-			m_VPKDirectories.Insert( dirNames[j], 0 );
-		}
-	}
-
-	// If the dir isn't part of the VPK structure then game over
-	char szPathWithCorrectSlashes[MAX_PATH];
-	V_strncpy( szPathWithCorrectSlashes, pFileName, sizeof( szPathWithCorrectSlashes ) );
-	V_FixSlashes( szPathWithCorrectSlashes, '/' );
-
-	return ( -1 != m_VPKDirectories.Find( szPathWithCorrectSlashes ) );
-#else
-	return ( false );
-#endif
+	return false;
 }
 
 
@@ -6200,82 +6246,51 @@ void CBaseFileSystem::FindFileAbsoluteListHelper( CUtlVector< CUtlString > &outA
 //-----------------------------------------------------------------------------
 void CBaseFileSystem::FindFileAbsoluteList( CUtlVector< CUtlString > &outAbsolutePathNames, const char *pWildCard, const char *pPathID )
 {
-	// TODO: figure out what PS3 does without VPKs
 #ifndef _PS3
-	VPROF_BUDGET( "CBaseFileSystem::FindFileAbsoluteList", VPROF_BUDGETGROUP_OTHER_FILESYSTEM );
-
+	char tempPathID[MAX_PATH];
+	ParsePathID( pWildCard, pPathID, tempPathID );
 	outAbsolutePathNames.Purge();
-
 	FindData_t findData;
-	if ( pPathID )
-	{
-		findData.m_FilterPathID = g_PathIDTable.AddString( pPathID );
-	}
-	int maxlen = strlen( pWildCard ) + 1;
-	findData.wildCardString.AddMultipleToTail( maxlen );
-	Q_strncpy( findData.wildCardString.Base(), pWildCard, maxlen );
-	Q_FixSlashes( findData.wildCardString.Base() );
 	findData.findHandle = INVALID_HANDLE_VALUE;
-
 	if ( Q_IsAbsolutePath( pWildCard ) )
 	{
 		FindFileAbsoluteListHelper( outAbsolutePathNames, findData, pWildCard );
+		return;
 	}
-	else
+	CSearchPathsIterator iter( this, &pWildCard, pPathID );
+	for ( CSearchPath *pPath = iter.GetFirst(); pPath; pPath = iter.GetNext() )
 	{
-		int c = m_SearchPaths.Count();
-		for (	findData.currentSearchPathID = 0; 
-			findData.currentSearchPathID < c; 
-			findData.currentSearchPathID++ )
+#ifdef SUPPORT_VPK
+		if ( pPath->IsVPKPath() )
 		{
-			CSearchPath *pSearchPath = &m_SearchPaths[findData.currentSearchPathID];
-
-			if ( pSearchPath->GetPackFile() ) // We're going to search pack files second
+			CPackedStore *pVPK = FindVPKByName( pPath->GetPathString() );
+			if ( !pVPK )
 				continue;
-
-			if ( FilterByPathID( pSearchPath, findData.m_FilterPathID ) )
-				continue;
-
-			// already visited this path
-			if ( findData.m_VisitedSearchPaths.MarkVisit( *pSearchPath ) )
-				continue;
-
-			char tempFileName[ MAX_FILEPATH ];
-			Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", pSearchPath->GetPathString(), findData.wildCardString.Base() );
-			Q_FixSlashes( tempFileName );
-
-			FindFileAbsoluteListHelper( outAbsolutePathNames, findData, tempFileName );
+			CUtlStringList directories, files;
+			pVPK->GetFileAndDirLists( pWildCard, directories, files, true );
+			FOR_EACH_VEC( directories, i )
+			{
+				char result[MAX_FILEPATH];
+				V_ComposeFileName( pVPK->FullPathName(), directories[i], result, sizeof( result ) );
+				outAbsolutePathNames.AddToTail( result );
+			}
+			FOR_EACH_VEC( files, i )
+			{
+				char result[MAX_FILEPATH];
+				V_ComposeFileName( pVPK->FullPathName(), files[i], result, sizeof( result ) );
+				outAbsolutePathNames.AddToTail( result );
+			}
+			continue;
 		}
-	}
-
-	//TODO:  zips!
-
-#if defined( SUPPORT_VPK )
-	//
-	// Now that we have searched the filesystem let's look in the VPK files
-	//
-	FOR_EACH_VEC( m_VPKFiles, i )
-	{
-		CUtlStringList dirMatchesFromVPK, fileMatchesFromVPK;
-		m_VPKFiles[i]->GetFileAndDirLists( pWildCard, dirMatchesFromVPK, fileMatchesFromVPK, true );
-
-		FOR_EACH_VEC( dirMatchesFromVPK, j )
-		{
-			char result[MAX_PATH];
-			V_ComposeFileName( m_VPKFiles[i]->FullPathName(), dirMatchesFromVPK[j], result, sizeof(result) );
-			outAbsolutePathNames.AddToTail( result );
-		}
-
-		FOR_EACH_VEC( fileMatchesFromVPK, j )
-		{
-			char result[MAX_PATH];
-			V_ComposeFileName( m_VPKFiles[i]->FullPathName(), fileMatchesFromVPK[j], result, sizeof(result) );
-			outAbsolutePathNames.AddToTail( result );
-		}
-	}
 #endif
+		if ( pPath->GetPackFile() ) // ZIP enumeration is not implemented here.
+			continue;
+		char absoluteName[MAX_FILEPATH];
+		V_ComposeFileName( pPath->GetPathString(), pWildCard, absoluteName, sizeof( absoluteName ) );
+		FindFileAbsoluteListHelper( outAbsolutePathNames, findData, absoluteName );
+	}
 #else
-Error( "Not implemented!\n" );
+	Error( "Not implemented!\n" );
 #endif
 }
 
@@ -6295,136 +6310,43 @@ const char *CBaseFileSystem::FindFirstEx( const char *pWildCard, const char *pPa
 
 const char *CBaseFileSystem::FindFirstHelper( const char *pWildCard, const char *pPathID, FileFindHandle_t *pHandle, int *pFoundStoreID )
 {
-	VPROF_BUDGET( "CBaseFileSystem::FindFirst", VPROF_BUDGETGROUP_OTHER_FILESYSTEM );
- 	Assert( pWildCard );
- 	Assert( pHandle );
-
-	FileFindHandle_t hTmpHandle = m_FindData.AddToTail();
-	FindData_t *pFindData = &m_FindData[hTmpHandle];
-	Assert( pFindData );
-	if ( pPathID )
-	{
-		pFindData->m_FilterPathID = g_PathIDTable.AddString( pPathID );
-	}
-	int maxlen = strlen( pWildCard ) + 1;
-	pFindData->wildCardString.AddMultipleToTail( maxlen );
-	Q_strncpy( pFindData->wildCardString.Base(), pWildCard, maxlen );
-	Q_FixSlashes( pFindData->wildCardString.Base() );
+	Assert( pWildCard && pHandle );
+	char tempPathID[MAX_PATH];
+	ParsePathID( pWildCard, pPathID, tempPathID );
+	FileFindHandle_t handle = m_FindData.AddToTail();
+	FindData_t *pFindData = &m_FindData[handle];
+	pFindData->m_FilterPathID = pPathID ? g_PathIDTable.AddString( pPathID ) : CUtlSymbol();
+	int nLength = V_strlen( pWildCard ) + 1;
+	pFindData->wildCardString.AddMultipleToTail( nLength );
+	V_strncpy( pFindData->wildCardString.Base(), pWildCard, nLength );
+	V_FixSlashes( pFindData->wildCardString.Base() );
 	pFindData->findHandle = INVALID_HANDLE_VALUE;
-
+	pFindData->m_CurrentStoreID = -1;
+	bool bFound;
 	if ( Q_IsAbsolutePath( pWildCard ) )
 	{
-		bool bFixed = false;
-		char fixedFATXFilename[MAX_PATH];
-		if ( IsX360() )
-		{
-			bFixed = FixupFATXFilename( pWildCard, fixedFATXFilename, sizeof( fixedFATXFilename ) );
-		}
-
-		pFindData->findHandle = FS_FindFirstFile( bFixed ? fixedFATXFilename : pWildCard, &pFindData->findData );
+		char fixedName[MAX_PATH];
+		bool bFixed = IsX360() && FixupFATXFilename( pWildCard, fixedName, sizeof( fixedName ) );
+		pFindData->findHandle = FS_FindFirstFile( bFixed ? fixedName : pWildCard, &pFindData->findData );
 		pFindData->currentSearchPathID = -1;
+		bFound = pFindData->findHandle != INVALID_HANDLE_VALUE;
 	}
 	else
 	{
-		int c = m_SearchPaths.Count();
-		for (	pFindData->currentSearchPathID = 0; 
-				pFindData->currentSearchPathID < c; 
-				pFindData->currentSearchPathID++ )
-		{
-			CSearchPath *pSearchPath = &m_SearchPaths[pFindData->currentSearchPathID];
-
-			// FIXME:  Should findfirst/next work with pak files?
-			if ( pSearchPath->GetPackFile() )
-				continue;
-
-			if ( FilterByPathID( pSearchPath, pFindData->m_FilterPathID ) )
-				continue;
-			
-			// already visited this path
-			if ( pFindData->m_VisitedSearchPaths.MarkVisit( *pSearchPath ) )
-				continue;
-
-			char tempFileName[ MAX_FILEPATH ];
-			Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", pSearchPath->GetPathString(), pFindData->wildCardString.Base() );
-			Q_FixSlashes( tempFileName );
-
-			bool bFixed = false;
-			char fixedFATXFilename[MAX_PATH];
-			if ( IsX360() )
-			{
-				bFixed = FixupFATXFilename( tempFileName, fixedFATXFilename, sizeof( fixedFATXFilename ) );
-			}
-
-			pFindData->findHandle = FS_FindFirstFile( bFixed ? fixedFATXFilename : tempFileName, &pFindData->findData );
-			pFindData->m_CurrentStoreID = pSearchPath->m_storeId;
-
-			if ( pFindData->findHandle != INVALID_HANDLE_VALUE )
-				break;
-		}
+		pFindData->currentSearchPathID = 0;
+		bFound = FindNextFileHelper( pFindData, pFoundStoreID );
 	}
-
-#ifdef SUPPORT_VPK
-	//
-	// Now that we have searched the filesystem let's look in the VPK files
-	//
-	for( int i = 0 ; i < m_VPKFiles.Count(); i++ )
+	if ( !bFound )
 	{
-		m_VPKFiles[i]->GetFileAndDirLists( pWildCard, pFindData->m_dirMatchesFromVPK, pFindData->m_fileMatchesFromVPK, true );
+		FindClose( handle );
+		*pHandle = -1;
+		return NULL;
 	}
-#endif
-
-	// We have a result from the filesystem 
-	if( pFindData->findHandle != INVALID_HANDLE_VALUE )
-	{
-		// Remember that we visited this file already.
-		pFindData->m_VisitedFiles.Insert( pFindData->findData.cFileName, 0 );
-
-		if ( pFoundStoreID )
-			*pFoundStoreID = pFindData->m_CurrentStoreID;
-
-		*pHandle = hTmpHandle;
-		return pFindData->findData.cFileName;
-	}
-#ifdef SUPPORT_VPK
-	// We have a file result from the VPK file but not the filesystem
-	else if ( pFindData->m_fileMatchesFromVPK.Count() > 0 )
-	{
-		// Remember that we visited this file already.
-		pFindData->m_VisitedFiles.Insert( V_UnqualifiedFileName( pFindData->m_fileMatchesFromVPK[0] ), 0 );
-		*pHandle = hTmpHandle;
-
-		V_strncpy( pFindData->findData.cFileName, V_UnqualifiedFileName( pFindData->m_fileMatchesFromVPK[0] ), sizeof( pFindData->findData.cFileName ) );
-
-		pFindData->findData.dwFileAttributes = 0;
-
-		delete pFindData->m_fileMatchesFromVPK.Head();
-		pFindData->m_fileMatchesFromVPK.RemoveMultipleFromHead( 1 );
-
-		return pFindData->findData.cFileName;	
-	}
-	// We have a dir result from the VPK file but not the filesystem
-	else if ( pFindData->m_dirMatchesFromVPK.Count() > 0 )
-	{
-		// Remember that we visited this file already.
-		pFindData->m_VisitedFiles.Insert( V_UnqualifiedFileName( pFindData->m_dirMatchesFromVPK[0] ), 0 );
-		*pHandle = hTmpHandle;
-
-		V_strncpy( pFindData->findData.cFileName, V_UnqualifiedFileName( pFindData->m_dirMatchesFromVPK[0] ), sizeof( pFindData->findData.cFileName ) );
-
-		pFindData->findData.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
-
-		delete pFindData->m_dirMatchesFromVPK.Head();
-		pFindData->m_dirMatchesFromVPK.RemoveMultipleFromHead( 1 );
-
-		return pFindData->findData.cFileName;	
-	}
-#endif
-	// Handle failure here
-	pFindData = 0;
-	m_FindData.Remove(hTmpHandle);
-	*pHandle = -1;
-
-	return NULL;
+	pFindData->m_VisitedFiles.Insert( pFindData->findData.cFileName, 0 );
+	if ( pFoundStoreID )
+		*pFoundStoreID = pFindData->m_CurrentStoreID;
+	*pHandle = handle;
+	return pFindData->findData.cFileName;
 }
 
 const char *CBaseFileSystem::FindFirst( const char *pWildCard, FileFindHandle_t *pHandle )
@@ -6436,93 +6358,72 @@ const char *CBaseFileSystem::FindFirst( const char *pWildCard, FileFindHandle_t 
 // Get the next file, trucking through the path. . don't check for duplicates.
 bool CBaseFileSystem::FindNextFileHelper( FindData_t *pFindData, int *pFoundStoreID )
 {
-	// PAK files???
-
-	// Try the same search path that we were already searching on.
-	if( FS_FindNextFile( pFindData->findHandle, &pFindData->findData ) )
-	{
-		if ( pFoundStoreID )
-			*pFoundStoreID = pFindData->m_CurrentStoreID;
-
-		return true;
-	}
-
-	// This happens when we searched a full path
-	if ( pFindData->currentSearchPathID < 0 )
-		return false;
-
-	pFindData->currentSearchPathID++;
-
 	if ( pFindData->findHandle != INVALID_HANDLE_VALUE )
 	{
-		FS_FindClose( pFindData->findHandle );
-	}
-	pFindData->findHandle = INVALID_HANDLE_VALUE;
-
-	int c = m_SearchPaths.Count();
-	for( ; pFindData->currentSearchPathID < c; ++pFindData->currentSearchPathID ) 
-	{
-		CSearchPath *pSearchPath = &m_SearchPaths[pFindData->currentSearchPathID];
-
-		// FIXME: Should this work with PAK files?
-		if ( pSearchPath->GetPackFile() )
-			continue;
-
-		if ( FilterByPathID( pSearchPath, pFindData->m_FilterPathID ) )
-			continue;
-		
-		// already visited this path
-		if ( pFindData->m_VisitedSearchPaths.MarkVisit( *pSearchPath ) )
-			continue;
-
-		char tempFileName[ MAX_FILEPATH ];
-		Q_snprintf( tempFileName, sizeof( tempFileName ), "%s%s", pSearchPath->GetPathString(), pFindData->wildCardString.Base() );
-		Q_FixSlashes( tempFileName );
-
-		bool bFixed = false;
-		char fixedFATXFilename[MAX_PATH];
-		if ( IsX360() )
+		if ( FS_FindNextFile( pFindData->findHandle, &pFindData->findData ) )
 		{
-			bFixed = FixupFATXFilename( tempFileName, fixedFATXFilename, sizeof( fixedFATXFilename ) );
+			if ( pFoundStoreID )
+				*pFoundStoreID = pFindData->m_CurrentStoreID;
+			return true;
 		}
-
-		pFindData->findHandle = FS_FindFirstFile( bFixed ? fixedFATXFilename : tempFileName, &pFindData->findData );
-		pFindData->m_CurrentStoreID = pSearchPath->m_storeId;
+		FS_FindClose( pFindData->findHandle );
+		pFindData->findHandle = INVALID_HANDLE_VALUE;
+	}
+	if ( pFindData->currentSearchPathID < 0 )
+		return false;
+	for ( ;; )
+	{
+#ifdef SUPPORT_VPK
+		CUtlStringList *pMatches = NULL;
+		if ( pFindData->m_fileMatchesFromVPK.Count() )
+		{
+			pMatches = &pFindData->m_fileMatchesFromVPK;
+			pFindData->findData.dwFileAttributes = 0;
+		}
+		else if ( pFindData->m_dirMatchesFromVPK.Count() )
+		{
+			pMatches = &pFindData->m_dirMatchesFromVPK;
+			pFindData->findData.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
+		}
+		if ( pMatches )
+		{
+			V_strncpy( pFindData->findData.cFileName, V_UnqualifiedFileName( (*pMatches)[0] ), sizeof( pFindData->findData.cFileName ) );
+			delete[] (*pMatches)[0];
+			pMatches->RemoveMultipleFromHead( 1 );
+			if ( pFoundStoreID )
+				*pFoundStoreID = pFindData->m_CurrentStoreID;
+			return true;
+		}
+#endif
+		if ( pFindData->currentSearchPathID >= m_SearchPaths.Count() )
+			return false;
+		CSearchPath *pPath = &m_SearchPaths[pFindData->currentSearchPathID++];
+		if ( FilterByPathID( pPath, pFindData->m_FilterPathID ) || pPath->GetPackFile() )
+			continue;
+		if ( pFindData->m_VisitedSearchPaths.MarkVisit( *pPath ) )
+			continue;
+		pFindData->m_CurrentStoreID = pPath->m_storeId;
+#ifdef SUPPORT_VPK
+		if ( pPath->IsVPKPath() )
+		{
+			CPackedStore *pVPK = FindVPKByName( pPath->GetPathString() );
+			if ( pVPK )
+				pVPK->GetFileAndDirLists( pFindData->wildCardString.Base(), pFindData->m_dirMatchesFromVPK, pFindData->m_fileMatchesFromVPK, true );
+			continue;
+		}
+#endif
+		char absoluteName[MAX_FILEPATH], fixedName[MAX_PATH];
+		V_ComposeFileName( pPath->GetPathString(), pFindData->wildCardString.Base(), absoluteName, sizeof( absoluteName ) );
+		bool bFixed = IsX360() && FixupFATXFilename( absoluteName, fixedName, sizeof( fixedName ) );
+		pFindData->findHandle = FS_FindFirstFile( bFixed ? fixedName : absoluteName, &pFindData->findData );
 		if ( pFindData->findHandle != INVALID_HANDLE_VALUE )
 		{
 			if ( pFoundStoreID )
 				*pFoundStoreID = pFindData->m_CurrentStoreID;
-
 			return true;
 		}
 	}
-
-#ifdef SUPPORT_VPK
-	// Return the next one from the list of VPK matches if there is one
-	if ( pFindData->m_fileMatchesFromVPK.Count() > 0 )
-	{
-		V_strncpy( pFindData->findData.cFileName, V_UnqualifiedFileName( pFindData->m_fileMatchesFromVPK[0] ), sizeof( pFindData->findData.cFileName ) );
-		pFindData->findData.dwFileAttributes = 0;
-		delete pFindData->m_fileMatchesFromVPK.Head();
-		pFindData->m_fileMatchesFromVPK.RemoveMultipleFromHead( 1 );
-
-		return true;
-	}
-
-	// Return the next one from the list of VPK matches if there is one
-	if ( pFindData->m_dirMatchesFromVPK.Count() > 0 )
-	{
-		V_strncpy( pFindData->findData.cFileName, V_UnqualifiedFileName( pFindData->m_dirMatchesFromVPK[0] ), sizeof( pFindData->findData.cFileName ) );
-		pFindData->findData.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
-		delete pFindData->m_dirMatchesFromVPK.Head();
-		pFindData->m_dirMatchesFromVPK.RemoveMultipleFromHead( 1 );
-
-		return true;
-	}
-#endif
-
-	return false;
-}	
+}
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -6604,19 +6505,27 @@ void CBaseFileSystem::GetLocalCopy( const char *pFileName )
 //-----------------------------------------------------------------------------
 CPackedStoreFileHandle CBaseFileSystem::FindFileInVPKs( const char *pFileName )
 {
-	CPackedStoreFileHandle retVal;
-
-	// Try to find the path in the mounted VPK files
-	for( int i = 0 ; i < m_VPKFiles.Count(); i++ )
+	CPackedStoreFileHandle notFound;
+	if ( V_IsAbsolutePath( pFileName ) )
 	{
-		retVal = m_VPKFiles[i]->OpenFile( pFileName );
-		if ( retVal )
-		{
-			break;
-		}
+		const char *pRelativeName = pFileName;
+		CPackedStore *pVPK = FindVPKForAbsoluteFile( pFileName, &pRelativeName );
+		return pVPK ? pVPK->OpenFile( pRelativeName ) : notFound;
 	}
-
-	return retVal;
+	CSearchPathsIterator iter( this, &pFileName, "GAME" );
+	for ( CSearchPath *pPath = iter.GetFirst(); pPath; pPath = iter.GetNext() )
+	{
+		if ( pPath->IsVPKPath() )
+		{
+			CPackedStore *pVPK = FindVPKByName( pPath->GetPathString() );
+			CPackedStoreFileHandle handle = pVPK ? pVPK->OpenFile( pFileName ) : notFound;
+			if ( handle )
+				return handle;
+		}
+		else if ( !pPath->GetPackFile() && FastFindFile( pPath, pFileName ) >= 0 )
+			return notFound;
+	}
+	return notFound;
 }
 #endif
 
@@ -6648,11 +6557,22 @@ const char *CBaseFileSystem::RelativePathToFullPath( const char *pFileName, cons
 	// Fill in the default in case it's not found...
 	Q_strncpy( pFullPath, pFileName, fullPathBufferSize );
 
-	if ( IsPC() && pathFilter == FILTER_NONE )
+	const bool bLegacySkipZip = IsPC() && pathFilter == FILTER_NONE;
+	if ( V_IsAbsolutePath( pFileName ) )
 	{
-		// X360TBD: PC legacy behavior never returned pack paths
-		// do legacy behavior to ensure naive callers don't break
-		pathFilter = FILTER_CULLPACK;
+#ifdef SUPPORT_VPK
+		const char *pRelativeName = pFileName;
+		CPackedStore *pVPK = FindVPKForAbsoluteFile( pFileName, &pRelativeName );
+		if ( pVPK )
+		{
+			if ( pathFilter == FILTER_CULLPACK || !pVPK->OpenFile( pRelativeName ) )
+				return NULL;
+			if ( pPathType )
+				*pPathType |= PATH_IS_PACKFILE;
+			return pFullPath;
+		}
+#endif
+		return FS_stat( pFileName, &buf ) != -1 ? pFullPath : NULL;
 	}
 
 	CSearchPathsIterator iter( this, &pFileName, pPathID, pathFilter );
@@ -6661,7 +6581,23 @@ const char *CBaseFileSystem::RelativePathToFullPath( const char *pFileName, cons
 		int		dummy;
 		int64 dummy64;
 
+#ifdef SUPPORT_VPK
+		if ( pSearchPath->IsVPKPath() )
+		{
+			CPackedStore *pVPK = FindVPKByName( pSearchPath->GetPathString() );
+			if ( pVPK && pVPK->OpenFile( pFileName ) )
+			{
+				V_ComposeFileName( pVPK->FullPathName(), pFileName, pFullPath, fullPathBufferSize );
+				if ( pPathType )
+					*pPathType |= PATH_IS_PACKFILE;
+				return pFullPath;
+			}
+			continue;
+		}
+#endif
 		CPackFile *pPack = pSearchPath->GetPackFile();
+		if ( pPack && bLegacySkipZip )
+			continue;
 		if ( pPack )
 		{
 			if ( pPack->FindFile( pFileName, dummy, dummy64, dummy ) )
@@ -6720,18 +6656,7 @@ const char *CBaseFileSystem::RelativePathToFullPath( const char *pFileName, cons
 		}
 	}
 
-#ifdef SUPPORT_VPK
-	// Try to find the path in the mounted VPK files
-	if ( FindFileInVPKs( pFileName ) )
-	{
-		char pModPath[MAX_PATH];
 
-		GetSearchPath( "MOD", false, pModPath, sizeof( pModPath ) );
-		V_snprintf( pFullPath, fullPathBufferSize, "%s%s", pModPath, pFileName );
-
-		return pFullPath;
-	}
-#endif
 
 	// not found
 	return NULL;
@@ -7139,6 +7064,18 @@ char const *CBaseFileSystem::COpenedFile::GetName( void )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+bool CBaseFileSystem::CSearchPath::IsVPKPath() const
+{
+#ifdef SUPPORT_VPK
+	const char *pPath = GetPathString();
+	int nLength = V_strlen( pPath );
+	return nLength >= 5 && !V_strnicmp( pPath + nLength - 5, ".vpk", 4 ) &&
+		( pPath[nLength - 1] == '/' || pPath[nLength - 1] == '\\' );
+#else
+	return false;
+#endif
+}
+
 CBaseFileSystem::CSearchPath::CSearchPath( void )
 {
 	m_Path = g_PathIDTable.AddString( "" );
@@ -7196,7 +7133,7 @@ CBaseFileSystem::CSearchPath *CBaseFileSystem::CSearchPathsIterator::GetNext()
 		{
 			pSearchPath = &m_SearchPaths[m_iCurrent];
 
-			if ( m_PathTypeFilter == FILTER_CULLPACK && pSearchPath->GetPackFile() )
+			if ( m_PathTypeFilter == FILTER_CULLPACK && pSearchPath->IsPackPath() )
 				continue;
 
 			if ( ( m_PathTypeFilter == FILTER_CULLLOCALIZED || m_PathTypeFilter == FILTER_CULLLOCALIZED_ANY ) && pSearchPath->m_bIsLocalizedPath )
@@ -7248,7 +7185,7 @@ CBaseFileSystem::CSearchPath *CBaseFileSystem::CSearchPathsIterator::GetNext()
 
 					// only an exclusion match is allowed to inhibit the filtering on non-zip paths, i.e. loose files
 					// ignoring loose files is critical to preventing pointless slow presence i/o, i.e. 99% files are expected to be in a zip
-					if ( !pSearchPath->GetPackFile() && m_PathTypeFilter == FILTER_CULLNONPACK && !bIgnorePath )
+					if ( !pSearchPath->IsPackPath() && m_PathTypeFilter == FILTER_CULLNONPACK && !bIgnorePath )
 					{
 						continue;
 					}
@@ -7267,10 +7204,10 @@ CBaseFileSystem::CSearchPath *CBaseFileSystem::CSearchPathsIterator::GetNext()
 		{
 			pSearchPath = &m_SearchPaths[m_iCurrent];
 
-			if ( m_PathTypeFilter == FILTER_CULLPACK && pSearchPath->GetPackFile() )
+			if ( m_PathTypeFilter == FILTER_CULLPACK && pSearchPath->IsPackPath() )
 				continue;
 
-			if ( ( m_PathTypeFilter == FILTER_CULLNONPACK || m_PathTypeFilter == FILTER_CULLLOCALIZED ) && !pSearchPath->GetPackFile() )
+			if ( ( m_PathTypeFilter == FILTER_CULLNONPACK || m_PathTypeFilter == FILTER_CULLLOCALIZED ) && !pSearchPath->IsPackPath() )
 				continue;
 
 			if ( ( m_PathTypeFilter == FILTER_CULLLOCALIZED || m_PathTypeFilter == FILTER_CULLLOCALIZED_ANY ) && pSearchPath->m_bIsLocalizedPath )

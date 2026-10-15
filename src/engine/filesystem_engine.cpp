@@ -380,7 +380,13 @@ void FileSystem_UpdateAddonSearchPaths( IFileSystem *pFileSystem )
 	// Get the path to the mod dir
 	char modPath[MAX_PATH];
 
-	pFileSystem->GetSearchPath( "MOD", false, modPath, sizeof( modPath ) );
+	// MOD can contain several custom directories. Addons live under the actual mod root.
+	pFileSystem->GetSearchPath( "MOD_WRITE", false, modPath, sizeof( modPath ) );
+	if ( !modPath[0] )
+		pFileSystem->GetSearchPath( "MOD", false, modPath, sizeof( modPath ) );
+	char *pNextPath = strchr( modPath, ';' );
+	if ( pNextPath )
+		*pNextPath = 0;
 
 	//
 	// Remove any existing addons from the search path

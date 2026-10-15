@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -14,6 +14,20 @@
 
 #ifndef DOWNLOAD_H
 #define DOWNLOAD_H
+
+#include "tier1/strtools.h"
+
+inline const char *GetDownloadWritePathID( const char *filename )
+{
+	// Keep the legacy customization and partial-download caches in the mod directory.
+	if ( ( !Q_strnicmp( filename, "downloads", 9 ) && ( filename[9] == '/' || filename[9] == '\\' ) ) ||
+		 ( !Q_strnicmp( filename, "cache", 5 ) && ( filename[5] == '/' || filename[5] == '\\' ) ) )
+	{
+		return "DEFAULT_WRITE_PATH";
+	}
+
+	return "DOWNLOAD";
+}
 
 //--------------------------------------------------------------------------------------------------------------
 // Function Prototypes

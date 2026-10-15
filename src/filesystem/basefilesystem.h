@@ -775,6 +775,8 @@ public:
 
 		void SetPackFile(CPackFile *pPackFile) { m_pPackFile = pPackFile; }
 		CPackFile *GetPackFile() const { return m_pPackFile; }
+		bool IsVPKPath() const;
+		bool IsPackPath() const { return GetPackFile() != NULL || IsVPKPath(); }
 
 		int					m_storeId;
 
@@ -1103,6 +1105,7 @@ protected:
 	// Computes a full write path
 	void						ComputeFullWritePath( char* pDest, int maxlen, const char *pWritePathID, char const *pRelativePath );
 
+	void AddDirectorySearchPath( const char *pPath, const char *pPathID, SearchPathAdd_t addType );
 	void						AddSearchPathInternal( const char *pPath, const char *pathID, SearchPathAdd_t addType, bool bAddPackFiles, int iForceInsertIndex = 0 );
 
 	// We've been asked to write to a file. Is that file in a location we own?
@@ -1160,6 +1163,10 @@ protected:
 	static CUtlVector< FileNameHandle_t > m_ExcludeFilePaths;
 #ifdef SUPPORT_VPK
 	CUtlVector< CPackedStore *> m_VPKFiles;
+	CPackedStore *FindVPKByName( const char *pName );
+	CPackedStore *MountVPKFile( const char *pName, SearchPathAdd_t addType );
+	void AddVPKSearchPath( const char *pName, const char *pPathID, SearchPathAdd_t addType );
+	CPackedStore *FindVPKForAbsoluteFile( const char *pName, const char **ppRelativeName );
 	CUtlDict<int,int> m_VPKDirectories;
 	CPackedStoreFileHandle FindFileInVPKs( const char *pFileName );
 #endif

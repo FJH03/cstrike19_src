@@ -50,3 +50,10 @@ python tools\make_x64_add_zip.py
 ```
 
 每个文件的来源与重建方式见 `tools/x64_inputs.md`（B/C 类）。
+
+## 游戏搜索路径配置（2026-10-15）
+
+- `gameinfo/gameinfo.txt`：与当前自编引擎/文件系统配套，部署到安装目录 `csgo/gameinfo.txt`。
+- `gameinfo/gameinfo.pre-custom-download.2026-10-15.txt`：修改前的安装目录原件，按用户要求保留。
+- Mod 放 `csgo/custom/<名称>/materials、models、sound…` 或 `csgo/custom/<名称>.vpk`；启动时按名称升序挂载，先匹配的优先。服务器资源写入 `csgo/download`，搜索优先级最低。
+- 已覆盖 VPK v2；预编译 vpklib 的旧 VPK v1 内嵌正文读取存在偏移问题，未改该库。挂载回归入口：`tools/test_filesystem_mounts.ps1`。

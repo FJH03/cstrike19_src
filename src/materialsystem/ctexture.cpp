@@ -5714,7 +5714,19 @@ CON_COMMAND_F( mat_texture_list_txlod_sync, "'reset' - resets all run-time chang
 			{
 				char chCommand[MAX_PATH];
 				char szTxtFileName[MAX_PATH] = {0};
-				GetModSubdirectory( "tmp_lod_psdinfo.txt", szTxtFileName, sizeof( szTxtFileName ) );
+				char modWritePath[MAX_PATH];
+				g_pFullFileSystem->GetSearchPath( "MOD_WRITE", false, modWritePath, sizeof( modWritePath ) );
+				if ( modWritePath[0] )
+				{
+					char *pNextPath = strchr( modWritePath, ';' );
+					if ( pNextPath )
+						*pNextPath = 0;
+					V_ComposeFileName( modWritePath, "tmp_lod_psdinfo.txt", szTxtFileName, sizeof( szTxtFileName ) );
+				}
+				else
+				{
+					GetModSubdirectory( "tmp_lod_psdinfo.txt", szTxtFileName, sizeof( szTxtFileName ) );
+				}
 				sprintf( chCommand, "/C psdinfo \"%s\" > \"%s\"", szTextureContentPath, szTxtFileName);
 				ShellExecute( NULL, NULL, "cmd.exe", chCommand, NULL, SW_HIDE );
 				Sleep( 200 );

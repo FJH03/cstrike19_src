@@ -194,26 +194,17 @@ void DownloadCache::GetCachedData( RequestContext *rc )
  *  Takes a data stream compressed with bzip2, and writes it out to disk, uncompresses it, and deletes the
  *  compressed version.
  */
-static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilename, char *data, int bytesTotal )
+static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilename, char *data, int bytesTotal, const char *pathID )
 {
 	if ( g_pFileSystem->FileExists( outFilename ) || !data || bytesTotal < 1 )
 	{
 		return false;
 	}
 
-	// Create the subdirs
-	char * tmpDir = CloneString( outFilename );
-	COM_CreatePath( tmpDir );
-	delete[] tmpDir;
-
-	// open the file for writing
-	char fullSrcPath[MAX_PATH];
-	Q_MakeAbsolutePath( fullSrcPath, sizeof( fullSrcPath ), srcFilename, com_gamedir );
-
-	if ( !g_pFileSystem->FileExists( fullSrcPath ) )
+	if ( !g_pFileSystem->FileExists( srcFilename, pathID ) )
 	{
 		// Write out the .bz2 file, for simplest decompression
-		FileHandle_t ifp = g_pFileSystem->Open( fullSrcPath, "wb" );
+		FileHandle_t ifp = g_pFileSystem->Open( srcFilename, "wb", pathID );
 		if ( !ifp )
 		{
 			return false;
@@ -223,16 +214,23 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 		if ( bytesWritten != bytesTotal )
 		{
 			// couldn't write out all of the .bz2 file
-			g_pFileSystem->RemoveFile( srcFilename );
+			g_pFileSystem->RemoveFile( srcFilename, pathID );
 			return false;
 		}
 	}
 
+	char fullSrcPath[MAX_PATH];
+	if ( !g_pFileSystem->RelativePathToFullPath( srcFilename, pathID, fullSrcPath, sizeof( fullSrcPath ) ) )
+	{
+		g_pFileSystem->RemoveFile( srcFilename, pathID );
+		return false;
+	}
+
 	// Prepare the uncompressed filehandle
-	FileHandle_t ofp = g_pFileSystem->Open( outFilename, "wb" );
+	FileHandle_t ofp = g_pFileSystem->Open( outFilename, "wb", pathID );
 	if ( !ofp )
 	{
-		g_pFileSystem->RemoveFile( srcFilename );
+		g_pFileSystem->RemoveFile( srcFilename, pathID );
 		return false;
 	}
 
@@ -240,6 +238,13 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 	const int OutBufSize = 65536;
 	char    buf[ OutBufSize ];
 	BZFILE *bzfp = BZ2_bzopen( fullSrcPath, "rb" );
+	if ( !bzfp )
+	{
+		g_pFileSystem->Close( ofp );
+		g_pFileSystem->RemoveFile( srcFilename, pathID );
+		g_pFileSystem->RemoveFile( outFilename, pathID );
+		return false;
+	}
 	int totalBytes = 0;
 
 	while ( 1 )
@@ -273,7 +278,7 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 		{
 			g_pFileSystem->Close( ofp );
 			BZ2_bzclose( bzfp );
-			g_pFileSystem->RemoveFile( srcFilename );
+			g_pFileSystem->RemoveFile( srcFilename, pathID );
 			return true;
 		}
 	}
@@ -281,8 +286,8 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 	// We failed somewhere, so clean up and exit
 	g_pFileSystem->Close( ofp );
 	BZ2_bzclose( bzfp );
-	g_pFileSystem->RemoveFile( srcFilename );
-	g_pFileSystem->RemoveFile( outFilename );
+	g_pFileSystem->RemoveFile( srcFilename, pathID );
+	g_pFileSystem->RemoveFile( outFilename, pathID );
 	return false;
 }
 
@@ -306,24 +311,27 @@ void DownloadCache::PersistToDisk( const RequestContext *rc )
 
 		if ( !g_pFileSystem->FileExists( gamePath ) )
 		{
-			// Create the subdirs
-			char * tmpDir = CloneString( gamePath );
-			COM_CreatePath( tmpDir );
-			delete[] tmpDir;
+			const char *pathID = GetDownloadWritePathID( gamePath );
+			char parentDir[MAX_PATH];
+			if ( !V_ExtractFilePath( gamePath, parentDir, sizeof( parentDir ) ) )
+				parentDir[0] = '\0';
+			g_pFileSystem->CreateDirHierarchy( parentDir, pathID );
 
 			bool success = false;
 			if ( rc->bIsBZ2 )
 			{
-				success = DecompressBZipToDisk( gamePath, rc->gamePath, reinterpret_cast< char * >(rc->data), rc->nBytesTotal );
+				success = DecompressBZipToDisk( gamePath, rc->gamePath, reinterpret_cast< char * >(rc->data), rc->nBytesTotal, pathID );
 			}
 			else
 			{
-				FileHandle_t fp = g_pFileSystem->Open( gamePath, "wb" );
+				FileHandle_t fp = g_pFileSystem->Open( gamePath, "wb", pathID );
 				if ( fp )
 				{
-					g_pFileSystem->Write( rc->data, rc->nBytesTotal, fp );
+					int bytesWritten = g_pFileSystem->Write( rc->data, rc->nBytesTotal, fp );
 					g_pFileSystem->Close( fp );
-					success = true;
+					success = bytesWritten == (int)rc->nBytesTotal;
+					if ( !success )
+						g_pFileSystem->RemoveFile( gamePath, pathID );
 				}
 			}
 

@@ -174,22 +174,7 @@ void ReadData( RequestContext& rc )
 		{
 			// if InternetReadFile() succeeded, but we read 0 bytes, we're at the end of the file.
 
-			// if the file doesn't exist, write it out
-			char path[_MAX_PATH];
-			Q_snprintf( path, sizeof(path), "%s\\%s", rc.basePath, rc.gamePath );
-			struct stat buf;
-			int rt = stat(path, &buf);
-			if ( rt == -1 )
-			{
-				FILE *fp = fopen( path, "wb" );
-				if ( fp )
-				{
-					fwrite( rc.data, rc.nBytesTotal, 1, fp );
-					fclose( fp );
-				}
-			}
-
-			// Let the main thread know we finished reading data, and wait for it to let us exit.
+			// The main thread persists the buffer using the download search path, then releases it.
 			rc.status = HTTP_DONE;
 			return;
 		}

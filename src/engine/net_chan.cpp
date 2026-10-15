@@ -2628,13 +2628,10 @@ bool CNetChan::CheckReceivingList(int nList)
 			// writing to any locations we don't want, isn't an unsupported 
 			if ( CNetChan::IsValidFileForTransfer( data->filename ) )
 			{
-				// CSGO: FileExists will fail with an invalid write path, but writing files will default to the game dir, which 
-				// lets servers stomp existing files. Use default write path for the below calls (this is the same as the fastdl path done in
-				// download.h/cpp
-				const char *pszPathID = NULL;
+				const char *pszPathID = GetDownloadWritePathID( data->filename );
 
-				// we received a file, write it to disk and notify host
-				if ( !g_pFileSystem->FileExists( data->filename, pszPathID ) )
+				// Check every game search path before writing into the isolated download directory.
+				if ( !g_pFileSystem->FileExists( data->filename ) )
 				{
 
 					// Make sure path exists

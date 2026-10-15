@@ -817,6 +817,21 @@ CON_COMMAND( remote_bug, "Starts a bug report with data from the currently conne
 //-----------------------------------------------------------------------------
 // We've got data from the server, save it
 //-----------------------------------------------------------------------------
+static void GetRemoteFileWritePath( const char *pRelativePath, char *pFullPath, int nFullPathSize )
+{
+	g_pFullFileSystem->GetSearchPath( "MOD_WRITE", false, pFullPath, nFullPathSize );
+	if ( !pFullPath[0] )
+	{
+		GetModSubdirectory( pRelativePath, pFullPath, nFullPathSize );
+		return;
+	}
+	char *pNextPath = strchr( pFullPath, ';' );
+	if ( pNextPath )
+		*pNextPath = 0;
+	V_AppendSlash( pFullPath, nFullPathSize );
+	V_strncat( pFullPath, pRelativePath, nFullPathSize );
+}
+
 void CRConClient::SaveRemoteScreenshot( const void* pBuffer, int nBufLen )
 {
 	char pScreenshotPath[MAX_PATH];
@@ -826,7 +841,7 @@ void CRConClient::SaveRemoteScreenshot( const void* pBuffer, int nBufLen )
 	} while ( g_pFullFileSystem->FileExists( pScreenshotPath, "MOD" ) );
 
 	char pFullPath[MAX_PATH];
-	GetModSubdirectory( pScreenshotPath, pFullPath, sizeof(pFullPath) );
+	GetRemoteFileWritePath( pScreenshotPath, pFullPath, sizeof(pFullPath) );
 	HZIP hZip = OpenZip( (void*)pBuffer, nBufLen, ZIP_MEMORY );
 
 	int nIndex;
@@ -851,7 +866,7 @@ void CRConClient::SaveRemoteConsoleLog( const void* pBuffer, int nBufLen )
 	} while ( g_pFullFileSystem->FileExists( pLogPath, "MOD" ) );
 
 	char pFullPath[MAX_PATH];
-	GetModSubdirectory( pLogPath, pFullPath, sizeof(pFullPath) );
+	GetRemoteFileWritePath( pLogPath, pFullPath, sizeof(pFullPath) );
 	HZIP hZip = OpenZip( (void*)pBuffer, nBufLen, ZIP_MEMORY );
 
 	int nIndex;

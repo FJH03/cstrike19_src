@@ -637,13 +637,52 @@ bool IsLowViolenceBuild( void )
 #endif
 }
 
-static void FileSystem_AddLoadedSearchPath( 
+static bool FileSystem_HasPathID( const char *pPathIDs, const char *pWanted )
+{
+	CUtlStringList ids( pPathIDs, "+" );
+	FOR_EACH_VEC( ids, i )
+	{
+		V_StripLeadingWhitespace( ids[i] );
+		V_StripTrailingWhitespace( ids[i] );
+		if ( !V_stricmp( ids[i], pWanted ) )
+			return true;
+	}
+	return false;
+}
+
+static bool FileSystem_IsVPKPath( const char *pPath )
+{
+	const char *pExt = V_strrchr( pPath, '.' );
+	return pExt && !V_stricmp( pExt, ".vpk" );
+}
+
+static void FileSystem_ResolveSearchLocation( const CFSSearchPathsInit &initInfo, const char *pBaseDir,
+	const char *pLocation, char *pFullPath, int nFullPathSize )
+{
+	const char *pGameInfoToken = "|gameinfo_path|";
+	const char *pSourceToken = "|all_source_engine_paths|";
+	if ( V_stristr( pLocation, pGameInfoToken ) == pLocation )
+	{
+		pLocation += V_strlen( pGameInfoToken );
+		pBaseDir = initInfo.m_pDirectoryName;
+	}
+	else if ( V_stristr( pLocation, pSourceToken ) == pLocation )
+	{
+		pLocation += V_strlen( pSourceToken );
+	}
+	V_MakeAbsolutePath( pFullPath, nFullPathSize, pLocation, pBaseDir );
+	V_FixSlashes( pFullPath );
+	V_RemoveDotSlashes( pFullPath );
+}
+
+static void FileSystem_AddLoadedSearchPathEntry(
 	CFSSearchPathsInit &initInfo, 
 	const char *pPathID, 
-	bool *bFirstGamePath, 
+	bool bAutoGameBin,
 	const char *pBaseDir, 
 	const char *pLocation,
-	bool bLowViolence )
+	bool bLowViolence,
+	bool bGameDefaults )
 {
 	char fullLocationPath[MAX_PATH];
 	Q_MakeAbsolutePath( fullLocationPath, sizeof( fullLocationPath ), pLocation, pBaseDir );
@@ -654,7 +693,7 @@ static void FileSystem_AddLoadedSearchPath(
 		Error( "FileSystem_AddLoadedSearchPath - Can't resolve pathname for '%s'", fullLocationPath );
 
 	// Add language, mod, and gamebin search paths automatically.
-	if ( Q_stricmp( pPathID, "game" ) == 0 )
+	if ( bGameDefaults && Q_stricmp( pPathID, "game" ) == 0 )
 	{
 		bool bDoAllPaths = true;
 #if defined( _X360 ) && defined( LEFT4DEAD )
@@ -688,15 +727,7 @@ static void FileSystem_AddLoadedSearchPath(
 			initInfo.m_pFileSystem->AddSearchPath( szPath, pPathID, PATH_ADD_TO_TAIL );
 		}
 
-		// mark the first "game" dir as the "MOD" dir
-		if ( *bFirstGamePath )
-		{
-			*bFirstGamePath = false;
-			initInfo.m_pFileSystem->AddSearchPath( fullLocationPath, "MOD", PATH_ADD_TO_TAIL );
-			Q_strncpy( initInfo.m_ModPath, fullLocationPath, sizeof( initInfo.m_ModPath ) );
-		}
-	
-		if ( bDoAllPaths )
+		if ( bDoAllPaths && bAutoGameBin )
 		{
 			// add the game bin
 			AddGameBinDir( initInfo.m_pFileSystem, fullLocationPath );
@@ -704,6 +735,89 @@ static void FileSystem_AddLoadedSearchPath(
 	}
 
 	initInfo.m_pFileSystem->AddSearchPath( fullLocationPath, pPathID, PATH_ADD_TO_TAIL );
+}
+
+static int __cdecl FileSystem_SearchPathSort( char * const *pLeft, char * const *pRight )
+{
+	int nCompare = V_stricmp( *pLeft, *pRight );
+	return nCompare ? nCompare : V_strcmp( *pLeft, *pRight );
+}
+
+static bool FileSystem_IsVPKChunk( IFileSystem *pFileSystem, const char *pPath )
+{
+	// Only the index of a split archive is mounted; its numbered data chunks are not archives.
+	char indexPath[MAX_PATH];
+	V_StripExtension( pPath, indexPath, sizeof( indexPath ) );
+	char *pSuffix = V_strrchr( indexPath, '_' );
+	if ( !pSuffix || V_strlen( pSuffix ) != 4 )
+		return false;
+	for ( int i = 1; i <= 3; ++i )
+		if ( pSuffix[i] < '0' || pSuffix[i] > '9' )
+			return false;
+	*pSuffix = 0;
+	V_strncat( indexPath, "_dir.vpk", sizeof( indexPath ) );
+	return pFileSystem->FileExists( indexPath );
+}
+
+static void FileSystem_AddLoadedSearchPath( CFSSearchPathsInit &initInfo, const char *pPathIDs,
+	bool bAutoGameBin, const char *pBaseDir, const char *pLocation, bool bLowViolence )
+{
+	char fullPath[MAX_PATH];
+	V_MakeAbsolutePath( fullPath, sizeof( fullPath ), pLocation, pBaseDir );
+	V_FixSlashes( fullPath );
+	if ( !V_RemoveDotSlashes( fullPath ) )
+		Error( "FileSystem_AddLoadedSearchPath - Can't resolve pathname for '%s'", fullPath );
+
+	CUtlStringList locations;
+	bool bWildcard = strchr( fullPath, '*' ) || strchr( fullPath, '?' );
+	if ( bWildcard )
+	{
+		char parentPath[MAX_PATH];
+		V_strncpy( parentPath, fullPath, sizeof( parentPath ) );
+		V_StripFilename( parentPath );
+		FileFindHandle_t findHandle;
+		const char *pName = initInfo.m_pFileSystem->FindFirst( fullPath, &findHandle );
+		while ( pName )
+		{
+			char entryPath[MAX_PATH];
+			V_ComposeFileName( parentPath, pName, entryPath, sizeof( entryPath ) );
+			if ( pName[0] != '.' && ( initInfo.m_pFileSystem->FindIsDirectory( findHandle ) ||
+				( FileSystem_IsVPKPath( pName ) && !FileSystem_IsVPKChunk( initInfo.m_pFileSystem, entryPath ) ) ) )
+				locations.CopyAndAddToTail( entryPath );
+			pName = initInfo.m_pFileSystem->FindNext( findHandle );
+		}
+		initInfo.m_pFileSystem->FindClose( findHandle );
+		locations.Sort( FileSystem_SearchPathSort );
+	}
+	else
+	{
+		locations.CopyAndAddToTail( fullPath );
+	}
+
+	CUtlStringList ids( pPathIDs, "+" );
+	if ( FileSystem_HasPathID( pPathIDs, "DOWNLOAD" ) && !FileSystem_HasPathID( pPathIDs, "GAME" ) )
+		ids.CopyAndAddToTail( "GAME" );
+	FOR_EACH_VEC( locations, i )
+	{
+		bool bGameDefaults = !bWildcard && !FileSystem_IsVPKPath( locations[i] ) &&
+			!FileSystem_HasPathID( pPathIDs, "DOWNLOAD" );
+		FOR_EACH_VEC( ids, j )
+		{
+			V_StripLeadingWhitespace( ids[j] );
+			V_StripTrailingWhitespace( ids[j] );
+			if ( ids[j][0] )
+				FileSystem_AddLoadedSearchPathEntry( initInfo, ids[j], bAutoGameBin,
+					pBaseDir, locations[i], bLowViolence, bGameDefaults );
+		}
+	}
+}
+
+static void FileSystem_AddDefaultSearchPath( IFileSystem *pFileSystem, const char *pPathID, const char *pPath )
+{
+	char existingPath[MAX_PATH];
+	pFileSystem->GetSearchPath( pPathID, false, existingPath, sizeof( existingPath ) );
+	if ( !existingPath[0] )
+		pFileSystem->AddSearchPath( pPath, pPathID, PATH_ADD_TO_TAIL );
 }
 
 
@@ -740,23 +854,63 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 	if ( !FileSystem_GetBaseDir( baseDir, sizeof( baseDir ) ) )
 		return SetupFileSystemError( false, FS_INVALID_PARAMETERS, "FileSystem_GetBaseDir failed." );
 
+	// Dedicated and engine initialization can load this list on the same filesystem.
+	// Remove the previous download roots so the later append really stays last,
+	// including after addons discovered by the engine on the second load.
+	int nDownloadPathSize = initInfo.m_pFileSystem->GetSearchPath( "DOWNLOAD", false, NULL, 0 );
+	if ( nDownloadPathSize > 1 )
+	{
+		CUtlVector<char> oldDownloadPaths;
+		oldDownloadPaths.AddMultipleToTail( nDownloadPathSize );
+		initInfo.m_pFileSystem->GetSearchPath( "DOWNLOAD", false, oldDownloadPaths.Base(), nDownloadPathSize );
+		CUtlStringList paths( oldDownloadPaths.Base(), ";" );
+		FOR_EACH_VEC( paths, i )
+		{
+			initInfo.m_pFileSystem->RemoveSearchPath( paths[i], "GAME" );
+			initInfo.m_pFileSystem->RemoveSearchPath( paths[i], "DOWNLOAD" );
+		}
+	}
+
 	initInfo.m_ModPath[0] = 0;
 
 	#define GAMEINFOPATH_TOKEN		"|gameinfo_path|"
 	#define BASESOURCEPATHS_TOKEN	"|all_source_engine_paths|"
 
 	bool bLowViolence = IsLowViolenceBuild();
-	bool bFirstGamePath = true;
+	bool bExplicitGameBin = false;
+	int nModPathPriority = 0;
+	// Resolve the real mod root before mounting custom content. A custom directory or VPK
+	// must never become com_gamedir, the binary directory, or the default write directory.
+	for ( KeyValues *pCur = pSearchPaths->GetFirstValue(); pCur; pCur = pCur->GetNextValue() )
+	{
+		const char *pIDs = pCur->GetName();
+		const char *pLocation = pCur->GetString();
+		bExplicitGameBin |= FileSystem_HasPathID( pIDs, "GAMEBIN" );
+		if ( strchr( pLocation, '*' ) || strchr( pLocation, '?' ) ||
+			FileSystem_IsVPKPath( pLocation ) || FileSystem_HasPathID( pIDs, "DOWNLOAD" ) )
+			continue;
+		int nPriority = FileSystem_HasPathID( pIDs, "MOD_WRITE" ) ? 3 :
+			( FileSystem_HasPathID( pIDs, "MOD" ) ? 2 : ( FileSystem_HasPathID( pIDs, "GAME" ) ? 1 : 0 ) );
+		if ( nPriority > nModPathPriority )
+		{
+			nModPathPriority = nPriority;
+			FileSystem_ResolveSearchLocation( initInfo, baseDir, pLocation, initInfo.m_ModPath, sizeof( initInfo.m_ModPath ) );
+		}
+	}
+	if ( !initInfo.m_ModPath[0] )
+		FileSystem_ResolveSearchLocation( initInfo, baseDir, "|gameinfo_path|.", initInfo.m_ModPath, sizeof( initInfo.m_ModPath ) );
 	
 	for ( KeyValues *pCur=pSearchPaths->GetFirstValue(); pCur; pCur=pCur->GetNextValue() )
 	{
 		const char *pPathID = pCur->GetName();
 		const char *pLocation = pCur->GetString();
+		if ( FileSystem_HasPathID( pPathID, "DOWNLOAD" ) )
+			continue; // Downloaded files are mounted last, including after platform and addons.
 		
 		if ( Q_stristr( pLocation, GAMEINFOPATH_TOKEN ) == pLocation )
 		{
 			pLocation += strlen( GAMEINFOPATH_TOKEN );
-			FileSystem_AddLoadedSearchPath( initInfo, pPathID, &bFirstGamePath, initInfo.m_pDirectoryName, pLocation, bLowViolence );
+			FileSystem_AddLoadedSearchPath( initInfo, pPathID, !bExplicitGameBin, initInfo.m_pDirectoryName, pLocation, bLowViolence );
 		}
 		else if ( Q_stristr( pLocation, BASESOURCEPATHS_TOKEN ) == pLocation )
 		{
@@ -775,19 +929,19 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 
 			// Add the Orange-box path (which also will include whatever the depots mapped in as well if we're 
 			// running a Steam-launched app).
-			FileSystem_AddLoadedSearchPath( initInfo, pPathID, &bFirstGamePath, baseDir, pLocation, bLowViolence );
+			FileSystem_AddLoadedSearchPath( initInfo, pPathID, !bExplicitGameBin, baseDir, pLocation, bLowViolence );
 
 			if ( FileSystem_IsHldsUpdateToolDedicatedServer() )
 			{			
 				// If we're using the hldsupdatetool dedicated server, then go up a directory to get the ep1-era files too.
 				char ep1EraPath[MAX_PATH];
 				V_snprintf( ep1EraPath, sizeof( ep1EraPath ), "..%c%s", CORRECT_PATH_SEPARATOR, pLocation );
-				FileSystem_AddLoadedSearchPath( initInfo, pPathID, &bFirstGamePath, baseDir, ep1EraPath, bLowViolence );
+				FileSystem_AddLoadedSearchPath( initInfo, pPathID, !bExplicitGameBin, baseDir, ep1EraPath, bLowViolence );
 			}
 		}
 		else
 		{
-			FileSystem_AddLoadedSearchPath( initInfo, pPathID, &bFirstGamePath, baseDir, pLocation, bLowViolence );
+			FileSystem_AddLoadedSearchPath( initInfo, pPathID, !bExplicitGameBin, baseDir, pLocation, bLowViolence );
 		}
 	}
 
@@ -807,7 +961,10 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 	}
 #endif
 
-	pMainFile->deleteThis();
+	initInfo.m_pFileSystem->AddSearchPath( initInfo.m_ModPath, "MOD", PATH_ADD_TO_TAIL );
+	FileSystem_AddDefaultSearchPath( initInfo.m_pFileSystem, "MOD_WRITE", initInfo.m_ModPath );
+	FileSystem_AddDefaultSearchPath( initInfo.m_pFileSystem, "GAME_WRITE", initInfo.m_ModPath );
+	FileSystem_AddDefaultSearchPath( initInfo.m_pFileSystem, "DEFAULT_WRITE_PATH", initInfo.m_ModPath );
 
 	//
 	// Set up search paths for add-ons
@@ -824,6 +981,24 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 	V_ComposeFileName( baseDir, "platform", pPlatformPath, sizeof(pPlatformPath) );
 	initInfo.m_pFileSystem->AddSearchPath( pPlatformPath, "GAME", PATH_ADD_TO_TAIL );
 	initInfo.m_pFileSystem->AddSearchPath( pPlatformPath, "PLATFORM", PATH_ADD_TO_TAIL );
+
+	bool bHasDownloadPath = false;
+	for ( KeyValues *pCur = pSearchPaths->GetFirstValue(); pCur; pCur = pCur->GetNextValue() )
+	{
+		if ( !FileSystem_HasPathID( pCur->GetName(), "DOWNLOAD" ) )
+			continue;
+		char downloadPath[MAX_PATH];
+		FileSystem_ResolveSearchLocation( initInfo, baseDir, pCur->GetString(), downloadPath, sizeof( downloadPath ) );
+		FileSystem_AddLoadedSearchPath( initInfo, pCur->GetName(), false, baseDir, downloadPath, false );
+		bHasDownloadPath = true;
+	}
+	if ( !bHasDownloadPath )
+	{
+		char downloadPath[MAX_PATH];
+		V_ComposeFileName( initInfo.m_ModPath, "download", downloadPath, sizeof( downloadPath ) );
+		FileSystem_AddLoadedSearchPath( initInfo, "GAME+DOWNLOAD", false, baseDir, downloadPath, false );
+	}
+	pMainFile->deleteThis();
 
 	// these specialized tool paths are not used on 360 and cause a costly constant perf tax, so inhibited
 	if ( IsPC() )
@@ -876,12 +1051,10 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "executable_path", true );
 	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "gamebin", true );
 	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "mod", true );
-
-	// Add the write path last.
-	if ( initInfo.m_ModPath[0] != 0 )
-	{
-		initInfo.m_pFileSystem->AddSearchPath( initInfo.m_ModPath, "DEFAULT_WRITE_PATH", PATH_ADD_TO_TAIL );
-	}
+	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "mod_write", true );
+	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "game_write", true );
+	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "default_write_path", true );
+	initInfo.m_pFileSystem->MarkPathIDByRequestOnly( "download", true );
 
 #ifdef _DEBUG	
 	initInfo.m_pFileSystem->PrintSearchPaths();
