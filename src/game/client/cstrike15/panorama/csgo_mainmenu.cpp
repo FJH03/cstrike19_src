@@ -243,7 +243,7 @@ static bool InventorySmokeIsItemID( const char *pszID, bool bAllowZero )
 		( nLength < 20 || V_strcmp( pszID, "18446744073709551615" ) <= 0 );
 }
 
-CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items." )
+CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items." )
 {
 	const char *pszOperation = args.ArgC() > 1 ? args[ 1 ] : "";
 	const bool bStatus = !V_strcmp( pszOperation, "status" ) && args.ArgC() == 2;
@@ -251,15 +251,16 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | new-items-ui 
 		( args.ArgC() == 3 || args.ArgC() == 4 );
 	const bool bCraft = !V_strcmp( pszOperation, "craft" ) && args.ArgC() == 12;
 	const bool bAck = !V_strcmp( pszOperation, "ack" ) && args.ArgC() == 3;
+	const bool bWear = !V_strcmp( pszOperation, "wear" ) && ( args.ArgC() == 3 || args.ArgC() == 4 );
 	const bool bKeyMenu = ( !V_strcmp( pszOperation, "key-menu" ) || !V_strcmp( pszOperation, "key-open-ui" ) ||
 		!V_strcmp( pszOperation, "key-open-ui-quiet" ) ) && args.ArgC() == 4;
 	const bool bPreviewUI = !V_strcmp( pszOperation, "preview-ui" ) && args.ArgC() == 3;
 	const bool bCloseUI = !V_strcmp( pszOperation, "close-ui" ) && args.ArgC() == 2;
 	const bool bNewItemsUI = !V_strcmp( pszOperation, "new-items-ui" ) && args.ArgC() == 2;
 	const bool bContinueUI = !V_strcmp( pszOperation, "continue-ui" ) && args.ArgC() == 2;
-	if ( !bStatus && !bOpen && !bCraft && !bAck && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
+	if ( !bStatus && !bOpen && !bCraft && !bAck && !bWear && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
 	{
-		Warning( "[inventory smoke] usage: status | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		Warning( "[inventory smoke] usage: status | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
 		return;
 	}
 	CUtlString ids;
@@ -275,6 +276,17 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | new-items-ui 
 		ids += "'";
 		ids += args[ i ];
 		ids += "'";
+	}
+	if ( bWear && args.ArgC() == 4 )
+	{
+		const CEconItemView *pLeft = CEconItemView::FindOrCreateEconItemViewForItemID( Q_atoui64( args[ 2 ] ) );
+		const CEconItemView *pRight = CEconItemView::FindOrCreateEconItemViewForItemID( Q_atoui64( args[ 3 ] ) );
+		if ( pLeft && pRight )
+		{
+			Msg( "[inventory smoke] WEAR COMPARE left=%s right=%s result=%d reverse=%d\n", args[ 2 ], args[ 3 ],
+				CUiComponent_Inventory::SortFunc_Helper( &pLeft, &pRight, ( InventorySort )6 ),
+				CUiComponent_Inventory::SortFunc_Helper( &pRight, &pLeft, ( InventorySort )6 ) );
+		}
 	}
 	CCSGO_MainMenu *pMenu = CCSGO_MainMenu::GetInstance();
 	if ( !pMenu )
@@ -339,7 +351,17 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | new-items-ui 
         }));
     }
     try {
-        if (operation === 'key-menu' || operation === 'key-open-ui' || operation === 'key-open-ui-quiet') {
+        if (operation === 'wear') {
+            ids.forEach(function (id) {
+                var certificate = InventoryAPI.GetItemCertificateInfo(id);
+                $.Msg('[inventory smoke] WEAR ' + JSON.stringify({
+                    id: id, type: typeof certificate, certificate: certificate,
+                    wear: InventoryAPI.GetItemAttributeValue(id, 'set item texture wear'),
+                    seed: InventoryAPI.GetItemAttributeValue(id, 'set item texture seed'),
+                    category: InventoryAPI.GetWear(id)
+                }));
+            });
+        } else if (operation === 'key-menu' || operation === 'key-open-ui' || operation === 'key-open-ui-quiet') {
             var root = panel;
             while (root.GetParent()) root = root.GetParent();
             function waitFor(description, find, next) {

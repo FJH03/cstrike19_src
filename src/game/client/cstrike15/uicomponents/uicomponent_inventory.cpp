@@ -420,9 +420,13 @@ namespace
 			break;
 		case k_InventorySort_Wear:
 			{
+				// Official build-730 client_panorama.dll: 0x10530340, case 6.
+				// Wear uses legacy uint32 storage containing float bits; the
+				// official comparator groups those values into thousandths.
 				static CSchemaAttributeDefHandle hWear( "set item texture wear" );
 				float flLeft = 0.0f, flRight = 0.0f;
-				if ( hWear && pLHS->FindAttribute( hWear, &flLeft ) && pRHS->FindAttribute( hWear, &flRight ) )
+				if ( FindAttribute_UnsafeBitwiseCast< attrib_value_t >( pLHS, hWear, &flLeft ) &&
+					FindAttribute_UnsafeBitwiseCast< attrib_value_t >( pRHS, hWear, &flRight ) )
 					return InventoryCompareDescending( int64( flLeft * 1000.0f ), int64( flRight * 1000.0f ) );
 				return 0;
 			}
@@ -1404,8 +1408,8 @@ void CUiComponent_Inventory::GetWear( const v8::FunctionCallbackInfo< v8::Value 
 	{
 		if ( pItem->GetCustomPaintKitIndex() != 0 )
 		{
-			// The local build has no per-item wear attribute, so fall back to the paint kit's
-			// default wear - the tooltip then still shows a plausible exterior.
+			// Owned items carry their actual wear; reference items without that
+			// attribute fall back to the paint kit's default.
 			const CPaintKit *pPaintKit = pItem->GetCustomPaintKit();
 			const float flWearDefault = pPaintKit ? pPaintKit->flWearDefault : 0.0f;
 			const float flWear = pItem->GetCustomPaintKitWear( flWearDefault );
@@ -1419,8 +1423,64 @@ void CUiComponent_Inventory::GetWear( const v8::FunctionCallbackInfo< v8::Value 
 
 void CUiComponent_Inventory::GetItemCertificateInfo( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build-730 client_panorama.dll: 0x1052C820. The stock inspect
+	// script expects alternating localized label/value lines, ending in '\n'.
+	if ( args.Length() < 1 || !args[ 0 ]->IsString() )
+		return;
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	if ( !pItem )
+		return;
+
+	wchar_t wszInfo[ 4096 ] = {};
+	auto AppendLine = [&]( const wchar_t *pText ) {
+		V_wcsncat( wszInfo, pText ? pText : L"", sizeof( wszInfo ) );
+		V_wcsncat( wszInfo, L"\n", sizeof( wszInfo ) );
+	};
+	auto Localized = []( const char *pToken ) -> const wchar_t * {
+		return g_pVGuiLocalize ? g_pVGuiLocalize->Find( pToken ) : NULL;
+	};
+
+	const CPaintKit *pPaint = pItem->GetCustomPaintKit();
+	const CEconItemDefinition *pDefinition = pItem->GetStaticData();
+	if ( pPaint && pPaint->nID && pDefinition )
+	{
+		const char *pSlot = pDefinition->GetRawDefinition()->GetString( "item_slot" );
+		const bool bWeapon = !V_strcmp( pSlot, "melee" ) || !V_strcmp( pSlot, "secondary" ) ||
+			!V_strcmp( pSlot, "smg" ) || !V_strcmp( pSlot, "rifle" ) || !V_strcmp( pSlot, "heavy" );
+		const bool bClothing = !V_strcmp( pSlot, "clothing" );
+		if ( bWeapon || bClothing )
+		{
+			AppendLine( Localized( "#SFUI_ItemInfo_FinishStyle" ) );
+			const wchar_t *pStyle = bWeapon ? Localized( CFmtStr( "#SFUI_ItemInfo_FinishStyle_%d", pPaint->nStyle ) ) :
+				Localized( pPaint->sDescriptionTag.String() );
+			AppendLine( pStyle ? pStyle : Localized( "#SFUI_ItemInfo_FinishStyle_Unknown" ) );
+
+			wchar_t wszValue[ 128 ];
+			AppendLine( Localized( "#SFUI_ItemInfo_FinishCatalog" ) );
+			V_swprintf_safe( wszValue, L"%d", pItem->GetCustomPaintKitIndex() );
+			AppendLine( wszValue );
+			AppendLine( Localized( "#SFUI_ItemInfo_PatternTemplate" ) );
+			V_swprintf_safe( wszValue, L"%d", pItem->GetCustomPaintKitSeed() );
+			AppendLine( wszValue );
+			AppendLine( Localized( "#SFUI_ItemInfo_WearAmount" ) );
+			const float flWear = pItem->GetCustomPaintKitWear();
+			if ( flWear == 0.0f )
+				AppendLine( Localized( "#SFUI_ItemInfo_WearAmount_None" ) );
+			else if ( flWear == 1.0f )
+				AppendLine( Localized( "#SFUI_ItemInfo_WearAmount_Full" ) );
+			else
+			{
+				// Preserve the official extra precision near zero/one, including
+				// positive subnormals that nine decimal places would print as zero.
+				const float flDistance = MIN( flWear, 1.0f - flWear );
+				const int nPrecision = flDistance < 1.0e-28f ? 47 : flDistance < 1.0e-18f ? 35 :
+					flDistance < 1.0e-12f ? 21 : flDistance < 1.0e-5f ? 15 : 9;
+				V_swprintf_safe( wszValue, L"%0.*f", nPrecision, flWear );
+				AppendLine( wszValue );
+			}
+		}
+	}
+	args.GetReturnValue().Set( v8::String::NewFromTwoByte( args.GetIsolate(), ( const uint16 * )wszInfo ) );
 }
 
 void CUiComponent_Inventory::GetActiveTournamentCoinItemId( const v8::FunctionCallbackInfo< v8::Value > &args )
