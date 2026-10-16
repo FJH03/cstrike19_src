@@ -63,6 +63,7 @@ struct OfflineInventoryCommand
 typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint32, uint32 * );
 
 #include "offline_inventory_rewards.inc"
+#include "offline_inventory_patterns.inc"
 
 class COfflineInventory : public CAutoGameSystemPerFrame
 {
@@ -152,7 +153,11 @@ public:
 			for ( int j=0; j<i; ++j ) if ( ids[j]==ids[i] ) return Reject(1002);
 		}
 		OfflineInventoryReward reward;
-		if ( !OfflineChooseTradeUpReward(ids,count,recipe,reward) ) return Reject(1002);
+		if ( !OfflineChooseTradeUpReward(ids,count,recipe,reward) )
+		{
+			for ( int i=0; i<count; ++i ) Warning("[offline inventory] trade-up input[%d]=%llu\n",i,ids[i]);
+			return Reject(1002);
+		}
 		const uint64 rewardID=AllocateRewardID();
 		if ( !rewardID ) return Reject(1002);
 		CUtlString command(CFmtStr("SG|ut|tradeup|%llu|%llu|w%.9f|st%d",rewardID,reward.faux,reward.wear,int(reward.stattrak)));
@@ -327,11 +332,12 @@ private:
 		Warning("[offline inventory] an inventory transaction is already pending\n");
 		return false; // Do not close or fail the operation already being displayed.
 	}
-	static bool Reject( uint32 request, const char *error="#StoreCheckout_ContainerOpening_TransientError" )
+	static bool Reject( uint32 request, const char *error=NULL )
 	{
+		if ( !error ) error=request==1002 ? "#SFUI_SteamConnectionErrorText" : "#StoreCheckout_ContainerOpening_TransientError";
 		Warning("[offline inventory] transaction %u failed: %s\n",request,error);
 #if defined( PANORAMA_ENABLE )
-		if ( panorama::UIEngine()->BAnyHandlerRegisteredForEvent(PanoramaComponent_Inventory_CrateOpenError::symbol) )
+		if ( request==1007 && panorama::UIEngine()->BAnyHandlerRegisteredForEvent(PanoramaComponent_Inventory_CrateOpenError::symbol) )
 			panorama::DispatchEvent(PanoramaComponent_Inventory_CrateOpenError(),NULL,error);
 		else if ( CCSGO_GlobalPopups *root=CCSGO_GlobalPopups::GetInstance() )
 		{
@@ -341,14 +347,14 @@ private:
 			if ( manager )
 			{
 				CUI_Popup_Generic *popup=new CUI_Popup_Generic(manager,NULL,NULL);
-				popup->SetDisplayOk("",error,NULL);
+				popup->SetDisplayOk(request==1002 ? "#CSGO_Recipe_TradeUp" : "",error,NULL);
 				manager->ShowPopup(popup);
 			}
 		}
 #endif
 		return false;
 	}
-	void FailTransaction( const char *error="#StoreCheckout_ContainerOpening_TransientError" )
+	void FailTransaction( const char *error=NULL )
 	{
 		if ( !m_Transaction.Active() ) return;
 		const uint32 request=m_Transaction.Request();
@@ -470,6 +476,8 @@ private:
 			if ( remove ) { inventory->RemoveLocalEconItem(item.id()); return true; }
 			for ( int i=0; i<item.equipped_state_size(); ++i )
 				if ( item.equipped_state(i).new_class() >= LOADOUT_COUNT || item.equipped_state(i).new_slot() >= LOADOUT_POSITION_COUNT ) return false;
+			OfflineNormalizeWeaponRarity(item);
+			OfflineApplyInventoryPattern(item);
 			return inventory->ApplyLocalEconItem(item);
 		}
 		if ( type == CEconDefaultEquippedDefinitionInstanceClient::k_nTypeID && !remove )
@@ -635,6 +643,13 @@ CON_COMMAND( csgo2019_inventory_craft_check, "Check owned trade-up ingredients w
 	inventory->SetTargetCraftRecipe(CRAFT_FILTER_TRADEUP);
 	int16 recipe=-1; bool ready=inventory->IsCraftReady(ids,recipe);
 	Msg("[offline inventory] craft check items=%d possible=%d max=%d ready=%d recipe=%d\n",ids.Count(),inventory->GetPossibleCraftResultsCount(ids),inventory->GetMaxCraftIngredientsNeeded(ids),ready,recipe);
+	if ( ready )
+	{
+		OfflineInventoryReward reward;
+		const bool valid=OfflineChooseTradeUpReward(ids.Base(),ids.Count(),recipe,reward);
+		Msg("[offline inventory] craft validation valid=%d reward_def=%d reward_paint=%d wear=%.9g stattrak=%d\n",
+			valid,CombinedItemIdGetDefIndex(reward.faux),CombinedItemIdGetPaint(reward.faux),reward.wear,reward.stattrak);
+	}
 	inventory->SetTargetCraftRecipe(previous);
 }
 
@@ -647,9 +662,10 @@ CON_COMMAND( csgo2019_inventory_status, "Print offline inventory and equipped it
 	{
 		CEconItemView *view=inventory->GetItem(i);
 		CEconItem *item=inventory->GetSOCDataForItem(view->GetItemID());
-		Msg("[offline inventory] id=%llu def=%d paint=%d viewpaint=%d soc=%d t=%d ct=%d\n",view->GetItemID(),view->GetItemIndex(),
+		Msg("[offline inventory] id=%llu def=%d paint=%d viewpaint=%d soc=%d t=%d ct=%d quality=%d rarity=%d wear=%.9g\n",view->GetItemID(),view->GetItemIndex(),
 			item ? item->GetCustomPaintKitIndex() : 0,view->GetCustomPaintKitIndex(),view->GetSOCData()!=NULL,
-			view->GetEquippedPositionForClass(2),view->GetEquippedPositionForClass(3));
+			view->GetEquippedPositionForClass(2),view->GetEquippedPositionForClass(3),
+			item ? item->GetQuality() : -1,item ? item->GetRarity() : -1,item ? item->GetCustomPaintKitWear(-1) : -1);
 	}
 }
 

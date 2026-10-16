@@ -27,3 +27,7 @@
 `new-items-ui` 只进入原库存页，由原脚本扫描是否有新物品；新进程的首条诊断可用 `key-open-ui-quiet <钥匙ID> <箱ID>` 跑相同开箱入口而不注册事件观察器。`csgo_inventory_popup_trace 1` 记录原生弹窗创建 / 关闭对象及上下文，默认 `0`。
 
 `wear <物品ID> [比较物品ID]` 只读输出真实磨损、外观等级及检视证书；提供两个 ID 时额外检查原生磨损比较和反向比较，不消耗物品。
+
+`csgo2019_inventory_craft_check <10 个物品 ID>` 同时检查界面配方与提交校验，不提交或消耗；失败日志记录具体分支、材料 ID 及属性。离线枪皮 SO 的稀有度按本地 schema 校正；旧库存磨损只要求有限且在 0–1，奖励磨损仍映射到目标涂装范围。清单生成器继承默认涂装的磨损范围，不回写已有物品。
+
+指定模板：客户端启动时读取 `csgo/cfg/offline_inventory_patterns.txt`，根节点为 `offline_inventory_patterns`，子节点名为物品 ID，字段为 `account`、`definition`、`paint`、`seed`（0–1000）。只有账号、ID、定义和涂装全部匹配才应用；每次库存更新重新应用，修改配置后重启游戏。闭源运行库的库存文件仍不保存模板。

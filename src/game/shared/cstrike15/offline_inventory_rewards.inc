@@ -48,6 +48,27 @@ static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual
 	return true;
 }
 
+static void OfflineNormalizeWeaponRarity( CSOEconItem &item )
+{
+	// Some backend rows use a paint-only rarity, ignoring the weapon's base
+	// rarity. Correct the SO before both UI recipe matching and submission see it.
+	// Rare knives/gloves keep the backend's special rarity and quality.
+	if ( !item.def_index() || item.def_index()>=500 ) return;
+	for ( int i=0; i<item.attribute_size(); ++i )
+	{
+		const CSOEconItemAttribute &attribute=item.attribute(i);
+		if ( attribute.def_index()!=6 || attribute.has_value() || attribute.value_bytes().size()!=sizeof(float) ) continue;
+		float paint;
+		V_memcpy(&paint,attribute.value_bytes().data(),sizeof(paint));
+		if ( !IsFinite(paint) || paint<1 || paint>65535 || paint!=float(int(paint)) ) return;
+		item_list_entry_t input;
+		input.m_nItemDef=item.def_index(); input.m_nPaintKit=int(paint);
+		OfflineRewardEntry entry;
+		if ( OfflineRewardPaintEntry(input,false,entry) ) item.set_rarity(entry.rarity);
+		return;
+	}
+}
+
 static KeyValues *OfflineRewardSchemaList( const char *name )
 {
 	KeyValues *raw=static_cast<const IEconItemSchema *>(GetItemSchema())->GetRawDefinition();
@@ -180,61 +201,89 @@ static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInvento
 	return false;
 }
 
+static bool OfflineTradeUpRejected( const char *reason, int16 recipe, int index=-1, uint64 id=0 )
+{
+	Warning("[offline inventory] trade-up validation failed: %s recipe=%d input=%d id=%llu\n",reason,recipe,index,id);
+	CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+	CEconItem *item=inventory && id ? inventory->GetSOCDataForItem(id) : NULL;
+	if ( item )
+	{
+		static CSchemaAttributeDefHandle killAttr("kill eater"), scoreAttr("kill eater score type");
+		uint32 kills=0,score=0;
+		const bool hasKills=killAttr && item->FindAttribute(killAttr,&kills);
+		const bool hasScore=scoreAttr && item->FindAttribute(scoreAttr,&score);
+		Warning("[offline inventory] rejected material def=%d paint=%d quality=%d rarity=%d wear=%.9g flags=%u in_use=%d set=%d kills=%d:%u score=%d:%u\n",
+			item->GetDefinitionIndex(),item->GetCustomPaintKitIndex(),item->GetQuality(),item->GetRarity(),
+			item->GetCustomPaintKitWear(-1),item->GetFlags(),item->GetInUse(),item->GetItemSetIndex(),hasKills,kills,hasScore,score);
+	}
+	return false;
+}
+
 static bool OfflineChooseTradeUpReward( const uint64 *ids, int count, int16 recipeID, OfflineInventoryReward &out )
 {
 	out=OfflineInventoryReward();
 	CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
-	if ( !inventory || !GetItemSchema() || !ids || count!=10 || recipeID<0 ) return false;
+	if ( !inventory || !GetItemSchema() || !ids || count!=10 || recipeID<0 ) return OfflineTradeUpRejected("request",recipeID);
 	const CEconCraftingRecipeDefinition *recipe=inventory->GetRecipeDefByDefIndex(recipeID);
 	if ( !recipe || recipe->IsDisabled() || recipe->GetFilter()!=CRAFT_FILTER_TRADEUP
-		|| recipe->GetTotalInputItemsRequired()!=10 || recipe->GetTotalOutputItems()!=1 ) return false;
+		|| recipe->GetTotalInputItemsRequired()!=10 || recipe->GetTotalOutputItems()!=1 ) return OfflineTradeUpRejected("recipe",recipeID);
 	CUtlVector<CEconItem *> materials;
 	CUtlVector<OfflineRewardEntry> tickets;
 	int rarity=-1; bool stattrak=false; double wearTotal=0;
 	static CSchemaAttributeDefHandle killAttr("kill eater"), scoreAttr("kill eater score type");
 	for ( int i=0; i<count; ++i )
 	{
-		if ( !ids[i] ) return false;
-		for ( int j=0; j<i; ++j ) if ( ids[i]==ids[j] ) return false;
+		if ( !ids[i] ) return OfflineTradeUpRejected("missing ID",recipeID,i);
+		for ( int j=0; j<i; ++j ) if ( ids[i]==ids[j] ) return OfflineTradeUpRejected("duplicate ID",recipeID,i,ids[i]);
 		CEconItem *item=inventory->GetSOCDataForItem(ids[i]);
 		const CEconItemView *view=inventory->GetInventoryItemByItemID(ids[i]);
 		if ( !item || !view || item->GetInUse() || item->GetQuantity()!=1
-			|| (item->GetFlags() & (kEconItemFlags_CheckFlags_NotUsableInCrafting | kEconItemFlag_NonEconomy)) ) return false;
+			|| (item->GetFlags() & (kEconItemFlags_CheckFlags_NotUsableInCrafting | kEconItemFlag_NonEconomy)) ) return OfflineTradeUpRejected("material state",recipeID,i,ids[i]);
 		const bool itemST=item->GetQuality()==AE_STRANGE;
-		if ( item->GetQuality()!=AE_UNIQUE && !itemST ) return false;
+		if ( item->GetQuality()!=AE_UNIQUE && !itemST ) return OfflineTradeUpRejected("quality",recipeID,i,ids[i]);
 		uint32 kills=0,score=0;
 		const bool hasKills=killAttr && item->FindAttribute(killAttr,&kills);
-		if ( itemST ? (!hasKills || !scoreAttr || !item->FindAttribute(scoreAttr,&score) || score!=0) : hasKills ) return false;
-		if ( i && (rarity!=item->GetRarity() || stattrak!=itemST) ) return false;
+		if ( itemST ? (!hasKills || !scoreAttr || !item->FindAttribute(scoreAttr,&score) || score!=0) : hasKills ) return OfflineTradeUpRejected("StatTrak attributes",recipeID,i,ids[i]);
+		if ( i && (rarity!=item->GetRarity() || stattrak!=itemST) ) return OfflineTradeUpRejected("mixed rarity/quality",recipeID,i,ids[i]);
 		rarity=item->GetRarity(); stattrak=itemST;
-		if ( rarity<1 || rarity>=6 ) return false;
+		if ( rarity<1 || rarity>=6 ) return OfflineTradeUpRejected("rarity",recipeID,i,ids[i]);
 		item_list_entry_t input; input.m_nItemDef=item->GetDefinitionIndex(); input.m_nPaintKit=item->GetCustomPaintKitIndex();
 		OfflineRewardEntry inputEntry;
-		if ( !input.m_nPaintKit || input.m_nItemDef>=500 || !OfflineRewardPaintEntry(input,false,inputEntry) || inputEntry.rarity!=rarity ) return false;
+		const bool validPaint=OfflineRewardPaintEntry(input,false,inputEntry);
+		if ( !input.m_nPaintKit || input.m_nItemDef>=500 || !validPaint || inputEntry.rarity!=rarity )
+		{
+			const CPaintKit *paint=GetItemSchema()->GetPaintKitDefinition(input.m_nPaintKit);
+			Warning("[offline inventory] material schema valid_paint=%d rarity=%d paint_rarity=%d\n",validPaint,validPaint ? inputEntry.rarity : -1,paint ? paint->nRarity : -1);
+			return OfflineTradeUpRejected("paint definition",recipeID,i,ids[i]);
+		}
 		const float wear=item->GetCustomPaintKitWear(-1);
-		if ( !IsFinite(wear) || wear<inputEntry.minWear-0.000001f || wear>inputEntry.maxWear+0.000001f ) return false;
-		wearTotal+=clamp(wear,0.0f,1.0f);
+		// Older offline grants may lie outside the paint's authored range. The
+		// recipe accepts their actual wear; only the output is remapped to its
+		// paint range. Never rewrite an existing item's wear to make it eligible.
+		if ( !IsFinite(wear) || wear<0 || wear>1 ) return OfflineTradeUpRejected("wear range",recipeID,i,ids[i]);
+		wearTotal+=wear;
 		const CEconItemSetDefinition *set=GetItemSchema()->GetItemSetByIndex(item->GetItemSetIndex());
-		if ( !set || !set->m_bIsCollection ) return false;
+		if ( !set || !set->m_bIsCollection ) return OfflineTradeUpRejected("collection",recipeID,i,ids[i]);
 		bool member=false; int added=0;
 		for ( int j=0; j<set->GetItemCount(); ++j )
 		{
 			if ( set->GetItemDef(j)==input.m_nItemDef && set->GetItemPaintKit(j)==input.m_nPaintKit ) member=true;
 			if ( set->GetItemRarity(j)!=rarity+1 ) continue;
 			OfflineRewardEntry entry;
-			if ( !OfflineRewardPaintEntry(set->m_ItemEntries[j],false,entry) || !entry.item.m_nPaintKit || entry.item.m_nItemDef>=500 ) return false;
+			if ( !OfflineRewardPaintEntry(set->m_ItemEntries[j],false,entry) || !entry.item.m_nPaintKit || entry.item.m_nItemDef>=500 ) return OfflineTradeUpRejected("output definition",recipeID,i,ids[i]);
 			tickets.AddToTail(entry); ++added;
 		}
-		if ( !member || !added ) return false;
+		if ( !member || !added ) return OfflineTradeUpRejected("collection output",recipeID,i,ids[i]);
 		materials.AddToTail(item);
 	}
 	// The bridge stamps both grants and rewards as Purchased, so its origin is
 	// unsuitable for the general IsUsableInCrafting() test. Explicit flags,
 	// ownership, quality and the complete schema recipe remain mandatory.
-	if ( !recipe->ItemListMatchesInputs(materials) || !tickets.Count() ) return false;
+	if ( !recipe->ItemListMatchesInputs(materials) || !tickets.Count() ) return OfflineTradeUpRejected("recipe inputs",recipeID);
 	const OfflineRewardEntry &reward=tickets[RandomInt(0,tickets.Count()-1)];
 	out.faux=CombinedItemIdMakeFromDefIndexAndPaint(reward.item.m_nItemDef,reward.item.m_nPaintKit);
 	out.wear=reward.minWear+float(wearTotal/count)*(reward.maxWear-reward.minWear);
 	out.stattrak=stattrak;
-	return IsFinite(out.wear) && out.wear>=reward.minWear && out.wear<=reward.maxWear;
+	return ( IsFinite(out.wear) && out.wear>=reward.minWear && out.wear<=reward.maxWear )
+		|| OfflineTradeUpRejected("output wear",recipeID);
 }
