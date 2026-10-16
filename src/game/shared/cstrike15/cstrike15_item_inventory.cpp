@@ -33,6 +33,8 @@
 #include "econ_item.h"
 #include "offline_inventory.h"
 #if defined( CLIENT_DLL ) && defined( _WIN64 )
+#include "offline_inventory_transaction.h"
+#include <time.h>
 #include "steam/isteamgamecoordinator.h"
 #include "tier1/utlstring.h"
 #include <windows.h>
@@ -47,6 +49,9 @@
 
 #if defined ( PANORAMA_ENABLE ) && defined ( CLIENT_DLL )
 #include "uicomponents/uicomponent_inventory.h"
+#include "panorama/csgo_globalpopups.h"
+#include "panorama/ui_popup_manager.h"
+#include "panorama/popups/ui_popup_generic.h"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -59,6 +64,8 @@ using namespace GCSDK;
 #elif defined( CLIENT_DLL )
 bool OfflineInventoryReadyForLoadout() { return true; }
 bool OfflineInventoryEquip( uint64, int, int ) { return false; }
+bool OfflineInventoryOpenCrate( uint64, uint64 ) { return false; }
+bool OfflineInventoryCraft( const uint64 *, int, int16 ) { return false; }
 #endif
 
 #ifdef CLIENT_DLL
@@ -867,6 +874,7 @@ bool CCSInventoryManager::AcknowledgeUnacknowledgedItem( itemid_t ui64ItemID )
 		}
 	}
 
+	EndBackpackPositionTransaction();
 	return false;	// never found the item.
 
 

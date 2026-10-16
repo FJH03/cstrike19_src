@@ -19,6 +19,10 @@ DEFINE_PANORAMA_EVENT( UIPopupButtonClickedEvent );
 
 using namespace panorama;
 
+#if defined( CSTRIKE15 )
+extern ConVar csgo_inventory_popup_trace;
+#endif
+
 CUI_Popup::CUI_Popup( CPanel2D *pParent, const char *pchID, CPanel2D *pEventParent )
 	: CPanel2D( pParent, pchID )
 	, m_pManager( NULL )
@@ -48,6 +52,14 @@ CUI_Popup::CUI_Popup( CPanel2D *pParent, const char *pchID, CPanel2D *pEventPare
 
 CUI_Popup::~CUI_Popup()
 {
+#if defined( CSTRIKE15 )
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		Msg( "[popup trace] DESTROY t=%.3f object=%p panel=%p id=%s layout=%s itemid=%s pair=%s hidden=%d\n",
+			Plat_FloatTime(), this, UIPanel(), GetID(), GetLayoutFile().String(),
+			GetAttribute( "itemid", "" ), GetAttribute( "key-and-case", "" ), BHasClass( k_symHidden ) );
+	}
+#endif
 	if ( m_pResultEvent )
 	{
 		delete m_pResultEvent;
@@ -140,12 +152,28 @@ void CUI_Popup::CloseAndDeleteAsync( float flDelay /* = 0.0f */ )
 
 bool CUI_Popup::OnPopupButtonClicked( const CPanelPtr< IUIPanel > &ptrPanel, const char *pchEventText )
 {
+#if defined( CSTRIKE15 )
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		Msg( "[popup trace] CLOSE_EVENT t=%.3f object=%p panel=%p id=%s layout=%s target=%p targetid=%s event=%s\n",
+			Plat_FloatTime(), this, UIPanel(), GetID(), GetLayoutFile().String(), ptrPanel.Get(),
+			ptrPanel.Get() ? ptrPanel->GetID() : "", pchEventText ? pchEventText : "" );
+	}
+#endif
 	HandlePopupButtonClicked( pchEventText );
 	return true;
 }
 
 bool CUI_Popup::OnPopupButtonClicked( const CPanelPtr< IUIPanel > &ptrPanel, IUIEvent *pEvent )
 {
+#if defined( CSTRIKE15 )
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		Msg( "[popup trace] CLOSE_EVENT t=%.3f object=%p panel=%p id=%s layout=%s target=%p targetid=%s event=%s\n",
+			Plat_FloatTime(), this, UIPanel(), GetID(), GetLayoutFile().String(), ptrPanel.Get(),
+			ptrPanel.Get() ? ptrPanel->GetID() : "", pEvent ? pEvent->GetEventType().String() : "" );
+	}
+#endif
 	HandlePopupButtonClicked( pEvent ? pEvent->Copy() : NULL );
 	return true;
 }

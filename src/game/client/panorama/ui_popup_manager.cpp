@@ -29,6 +29,10 @@ DEFINE_PANORAMA_EVENT( UIPopupManagerVisibilityChanged );
 
 using namespace panorama;
 
+#if defined( CSTRIKE15 )
+extern ConVar csgo_inventory_popup_trace;
+#endif
+
 CUI_PopupManager::CUI_PopupManager( CPanel2D *pParent, const char *pchID )
 	: CPanel2D( pParent, pchID )
 	, m_bHandlingChildrenChanged( false )
@@ -273,6 +277,15 @@ void CUI_PopupManager::YldPromptOKWithHeroIcon( const char* pszHeader, const cha
 
 void CUI_PopupManager::CloseAndDeletePopup( CUI_Popup *pPopup, float flDelay )
 {
+#if defined( CSTRIKE15 )
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		Msg( "[popup trace] CLOSE t=%.3f object=%p panel=%p id=%s layout=%s itemid=%s pair=%s hidden=%d visible=%d delay=%.3f\n",
+			Plat_FloatTime(), pPopup, pPopup->UIPanel(), pPopup->GetID(), pPopup->GetLayoutFile().String(),
+			pPopup->GetAttribute( "itemid", "" ), pPopup->GetAttribute( "key-and-case", "" ),
+			pPopup->BHasClass( k_symHidden ), pPopup->UIPanel()->BIsVisible(), flDelay );
+	}
+#endif
 	pPopup->AddClass( k_symHidden );
 	pPopup->SetEnabled( false );
 	pPopup->OnClose();

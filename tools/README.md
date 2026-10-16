@@ -12,8 +12,16 @@
 | 部署 / 启动 | `deploy_x64.ps1`、`run_csgo_windowed.cmd` |
 | 运行库打包 | `make_x64_add_zip.py`；来源见 [x64_inputs.md](x64_inputs.md) |
 | 离线库存 | `install_offline_inventory.ps1`、`offline_inventory_catalog.py`、`fix_offline_stattrak.py` |
+| 库存交易回归 | `check_inventory_transactions.cmd`（VS2015，临时目录编译并清理） |
+| 开箱稀有池 | `data/offline_inventory_unusual_loot_lists.txt`（本地 GC 参考，12 个 2019 兼容池；部署到 `csgo/cfg`，随附许可证） |
 | 手动诊断 | `capture_window.ps1`、`capture_debug_output.ps1` |
 | UI 事件注册 | `gen_uievent_shim.py` |
 
 逆向分析使用本机 REA / ida-pro-mcp，入口与配置见 [PATHS.md](PATHS.md#5-逆向工具)。
 视频和音频实现说明分别见 [video_player](video_player/README.md)、[vaudio_miles](vaudio_miles/README.md)。
+
+库存实机诊断：`csgo_inventory_smoke status`；`key-menu <钥匙ID> <箱ID>` 走原钥匙右键菜单和选箱列表，检查参数后停在解锁前，`key-open-ui` 同参数并点击原解锁按钮；`open-ui <箱ID> [钥匙ID]` 直接进入原开箱窗口，`open` 直接调用绑定；`craft <10个材料ID>`、`ack <奖励ID>` 走 Panorama API。消耗测试只在临时安装/库存运行，启动设置副本 `VPROJECT` 并加 `-allowmultiple`。奖励使用本地规则；贴纸、音乐盒、纪念包和缺失/不合法奖池会在消耗前拒绝，刀 StatTrak 与随机 seed 仍受外部运行库限制。
+
+`status` 同时报告奖励检视 / 领取弹窗的实际物品、可见状态及未领取数量；开箱后的新物品卡片由 `continue-ui` 点击原“继续”按钮领取，`preview-ui <物品ID>` 走原检视入口，`close-ui` 用于关闭当前弹窗、结束隔离测试。
+
+`new-items-ui` 只进入原库存页，由原脚本扫描是否有新物品；新进程的首条诊断可用 `key-open-ui-quiet <钥匙ID> <箱ID>` 跑相同开箱入口而不注册事件观察器。`csgo_inventory_popup_trace 1` 记录原生弹窗创建 / 关闭对象及上下文，默认 `0`。

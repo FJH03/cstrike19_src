@@ -1,4 +1,4 @@
-//====== Copyright ©, Valve Corporation, All rights reserved. =======
+//====== Copyright Â©, Valve Corporation, All rights reserved. =======
 //
 // Purpose: EconItemSchema: Defines a schema for econ items
 //
@@ -3757,6 +3757,12 @@ public:
 
 	typedef CUtlDict<CEconLootListDefinition> LootListDefinitionDict_t;
 	const LootListDefinitionDict_t &GetLootLists() const { return m_dictLootLists; }
+	bool LootListWillProduceStatTrak( const char *name ) const
+	{
+		KeyValues *lists=m_pKVRawDefinition ? m_pKVRawDefinition->FindKey("client_loot_lists") : NULL;
+		KeyValues *list=lists && name ? lists->FindKey(name) : NULL;
+		return list && list->GetBool("will_produce_stattrak");
+	}
 
 	typedef CUtlMap<int, const char*, int, CDefLess<int> > RevolvingLootListDefinitionMap_t;
 	const RevolvingLootListDefinitionMap_t  &GetRevolvingLootLists() const { return m_mapRevolvingLootLists; }

@@ -23,6 +23,9 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
 
+ConVar csgo_inventory_popup_trace( "csgo_inventory_popup_trace", "0", FCVAR_RELEASE,
+	"Trace popup creation and closure while diagnosing inventory UI." );
+
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -315,6 +318,16 @@ panorama::IUIPanel * CUiComponent_UiToolkit::ShowCustomLayoutPopup( const char *
 panorama::IUIPanel * CUiComponent_UiToolkit::ShowCustomLayoutPopupParameters( const char *pszPopupID, const char *pszLayoutFile, const char *pszParameters )
 {
 	panorama::IUIPanel *pContextPanel = GetPanelForJavaScriptContext();
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		v8::Isolate *pIsolate = v8::Isolate::GetCurrent();
+		panorama::IUIPanel *pCurrentPanel = pIsolate && !pIsolate->GetCurrentContext().IsEmpty() ?
+			panorama::UIEngine()->GetPanelForJavaScriptContext( *(pIsolate->GetCurrentContext()) ) : NULL;
+		Msg( "[popup trace] CREATE t=%.3f layout=%s id=%s params=%s calling=%p id=%s layout=%s current=%p id=%s layout=%s\n",
+			Plat_FloatTime(), pszLayoutFile ? pszLayoutFile : "", pszPopupID ? pszPopupID : "", pszParameters ? pszParameters : "",
+			pContextPanel, pContextPanel ? pContextPanel->GetID() : "", pContextPanel ? pContextPanel->GetLayoutFile().String() : "",
+			pCurrentPanel, pCurrentPanel ? pCurrentPanel->GetID() : "", pCurrentPanel ? pCurrentPanel->GetLayoutFile().String() : "" );
+	}
 
 	CUI_PopupManager *pPopupManager = CUI_PopupManager::GetPanelPopupManager( ToPanel2D( pContextPanel ) );
 
@@ -322,6 +335,13 @@ panorama::IUIPanel * CUiComponent_UiToolkit::ShowCustomLayoutPopupParameters( co
 	pPopup->Init( pszLayoutFile, pszParameters );
 
 	pPopupManager->ShowPopup( pPopup );
+	if ( csgo_inventory_popup_trace.GetBool() )
+	{
+		Msg( "[popup trace] CREATED t=%.3f object=%p panel=%p id=%s layout=%s itemid=%s pair=%s hidden=%d visible=%d\n",
+			Plat_FloatTime(), pPopup, pPopup->UIPanel(), pPopup->GetID(), pPopup->GetLayoutFile().String(),
+			pPopup->GetAttribute( "itemid", "" ), pPopup->GetAttribute( "key-and-case", "" ),
+			pPopup->BHasClass( "Hidden" ), pPopup->UIPanel()->BIsVisible() );
+	}
 
 	return pPopup->UIPanel();
 }

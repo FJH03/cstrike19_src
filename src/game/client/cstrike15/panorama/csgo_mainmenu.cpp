@@ -226,6 +226,266 @@ CON_COMMAND( csgo_ui_smoke, "Check restored Panorama bindings; optional 'trainin
 	}
 }
 
+// IDs stay decimal strings through the same InventoryAPI bindings used by UI.
+static bool InventorySmokeIsItemID( const char *pszID, bool bAllowZero )
+{
+	const int nLength = V_strlen( pszID );
+	if ( !nLength || nLength > 20 )
+		return false;
+	bool bNonZero = false;
+	for ( const char *p = pszID; *p; ++p )
+	{
+		if ( *p < '0' || *p > '9' )
+			return false;
+		bNonZero = bNonZero || *p != '0';
+	}
+	return ( bAllowZero || bNonZero ) &&
+		( nLength < 20 || V_strcmp( pszID, "18446744073709551615" ) <= 0 );
+}
+
+CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items." )
+{
+	const char *pszOperation = args.ArgC() > 1 ? args[ 1 ] : "";
+	const bool bStatus = !V_strcmp( pszOperation, "status" ) && args.ArgC() == 2;
+	const bool bOpen = ( !V_strcmp( pszOperation, "open" ) || !V_strcmp( pszOperation, "open-ui" ) ) &&
+		( args.ArgC() == 3 || args.ArgC() == 4 );
+	const bool bCraft = !V_strcmp( pszOperation, "craft" ) && args.ArgC() == 12;
+	const bool bAck = !V_strcmp( pszOperation, "ack" ) && args.ArgC() == 3;
+	const bool bKeyMenu = ( !V_strcmp( pszOperation, "key-menu" ) || !V_strcmp( pszOperation, "key-open-ui" ) ||
+		!V_strcmp( pszOperation, "key-open-ui-quiet" ) ) && args.ArgC() == 4;
+	const bool bPreviewUI = !V_strcmp( pszOperation, "preview-ui" ) && args.ArgC() == 3;
+	const bool bCloseUI = !V_strcmp( pszOperation, "close-ui" ) && args.ArgC() == 2;
+	const bool bNewItemsUI = !V_strcmp( pszOperation, "new-items-ui" ) && args.ArgC() == 2;
+	const bool bContinueUI = !V_strcmp( pszOperation, "continue-ui" ) && args.ArgC() == 2;
+	if ( !bStatus && !bOpen && !bCraft && !bAck && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
+	{
+		Warning( "[inventory smoke] usage: status | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		return;
+	}
+	CUtlString ids;
+	for ( int i = 2; i < args.ArgC(); ++i )
+	{
+		if ( !InventorySmokeIsItemID( args[ i ], bOpen && i == 3 ) )
+		{
+			Warning( "[inventory smoke] invalid item ID: argument %d must be a decimal uint64 string\n", i );
+			return;
+		}
+		if ( i > 2 )
+			ids += ",";
+		ids += "'";
+		ids += args[ i ];
+		ids += "'";
+	}
+	CCSGO_MainMenu *pMenu = CCSGO_MainMenu::GetInstance();
+	if ( !pMenu )
+	{
+		Warning( "[inventory smoke] main menu is not loaded\n" );
+		return;
+	}
+	// Observation starts only when this diagnostic is explicitly invoked. Keep
+	// handlers on the menu context so later status calls do not register duplicates.
+	static const char *s_pszInventorySmoke = R"JS((function (operation, ids) {
+    var panel = $.GetContextPanel(), state = panel._inventorySmoke;
+    if (!state) {
+        state = panel._inventorySmoke = { rewards: 0, events: {}, lastReward: '' };
+        function observe(name, onEvent) {
+            state.events[name] = 0;
+            $.RegisterForUnhandledEvent(name, function () {
+                ++state.events[name];
+                var values = Array.prototype.slice.call(arguments);
+                onEvent(values);
+                $.Msg('[inventory smoke] EVENT ' + name + ' ' + JSON.stringify(values));
+            });
+        }
+        if (operation !== 'key-open-ui-quiet') {
+            observe('PanoramaComponent_Inventory_ItemCustomizationNotification', function (a) {
+                ++state.rewards; state.lastReward = String(a[2] || '');
+            });
+            // CrateOpened/CrateOpenError handlers select backend delivery branches;
+            // observing them here would suppress the normal popup fallback.
+            observe('ShowAcknowledgePopup', function (a) {
+                if (a[1]) { ++state.rewards; state.lastReward = String(a[1]); }
+            });
+            observe('PanoramaComponent_MyPersona_InventoryUpdated', function () {});
+            observe('InventoryItemPreview', function (a) { state.lastPreview = String(a[0] || ''); });
+            $.Msg('[inventory smoke] observers installed');
+        }
+    }
+    function status() {
+        var root = panel;
+        while (root.GetParent()) root = root.GetParent();
+        var carousel = root.FindChildTraverse('AcknowledgeItemsCarousel');
+        var acknowledgeItems = [];
+        if (carousel) carousel.Children().forEach(function (slot) {
+            slot.Children().forEach(function (item) { if (/^[0-9]+$/.test(item.id)) acknowledgeItems.push(item.id); });
+        });
+        $.Msg('[inventory smoke] STATUS ' + JSON.stringify({
+            rewardEvents: state.rewards, events: state.events, lastReward: state.lastReward,
+            popupCount: root.FindChildrenWithClassTraverse('PopupPanel').length,
+            cratePopup: !!root.FindChildTraverse('DecodableItemsScroll'),
+            acknowledgePopup: !!root.FindChildTraverse('AcknowledgeItemsCarousel'),
+            acknowledgeItems: acknowledgeItems,
+            lastPreview: state.lastPreview || '',
+            popups: root.FindChildrenWithClassTraverse('PopupPanel').map(function (p) {
+                return { id: p.id, visible: p.visible, enabled: p.enabled,
+                    hidden: p.BHasClass('Hidden'), item: p.GetAttributeString('itemid', ''),
+                    pair: p.GetAttributeString('key-and-case', ''),
+                    inspect: !!p.FindChildTraverse('InspectItemDesc'),
+                    acknowledge: !!p.FindChildTraverse('AcknowledgeItemsCarousel') };
+            }),
+            inventoryViewCount: InventoryAPI.GetInventoryCount(),
+            unacknowledgedCount: InventoryAPI.GetUnacknowledgeItemsCount(),
+            craftIngredientCount: InventoryAPI.GetCraftIngredientCount()
+        }));
+    }
+    try {
+        if (operation === 'key-menu' || operation === 'key-open-ui' || operation === 'key-open-ui-quiet') {
+            var root = panel;
+            while (root.GetParent()) root = root.GetParent();
+            function waitFor(description, find, next) {
+                var remaining = 100;
+                function poll() {
+                    try {
+                        var found = find();
+                        if (found) { next(found); return; }
+                        if (--remaining <= 0) throw new Error(description + ' unavailable');
+                        $.Schedule(0.1, poll);
+                    } catch (e) { $.Msg('[inventory smoke] FAIL key-menu: ' + e); }
+                }
+                poll();
+            }
+            function tileFor(parent, id) {
+                var tiles = parent.FindChildrenWithClassTraverse('item-tile');
+                for (var i = 0; i < tiles.length; ++i)
+                    if (tiles[i].GetAttributeString('itemid', '') === id) return tiles[i];
+                return null;
+            }
+            function tileButton(tile) {
+                var children = tile.Children();
+                for (var i = 0; i < children.length; ++i)
+                    if (children[i].BHasClass('full-width') && children[i].BHasClass('full-height')) return children[i];
+                // The installed 2019 layout handles clicks on the tile itself;
+                // another original layout revision has a full-size child Button.
+                return tile;
+            }
+            $.Msg('[inventory smoke] CLASSIFY key=' + InventoryAPI.IsTool(ids[0]) + ' crate=' + InventoryAPI.IsTool(ids[1]));
+            if (!InventoryAPI.IsTool(ids[0]) || InventoryAPI.IsTool(ids[1]))
+                throw new Error('key/crate tool classification');
+            if (operation === 'key-open-ui-quiet') UiToolkitAPI.CloseAllVisiblePopups();
+            $.DispatchEvent('OpenInventory');
+            waitFor('key tile', function () { return tileFor(root, ids[0]); }, function (tile) {
+                $.DispatchEvent('ContextMenu', tileButton(tile), 'mouse');
+                waitFor('original open_package menu entry', function () {
+                    var menus = root.FindChildrenWithClassTraverse('ContextMenuItem');
+                    var token = '#inv_context_open_package', text = $.Localize(token);
+                    for (var i = 0; i < menus.length; ++i) {
+                        if (menus[i].GetAttributeString('itemid', '') !== ids[0]) continue;
+                        var buttons = menus[i].Children();
+                        for (var j = 0; j < buttons.length; ++j) {
+                            var labels = buttons[j].Children();
+                            if (labels.length && (labels[0].text === text || labels[0].text === token)) return buttons[j];
+                        }
+                    }
+                    return null;
+                }, function (entry) {
+                    $.Msg('[inventory smoke] CALL original key context menu ' + entry.id);
+                    $.DispatchEvent('Activated', entry, 'mouse');
+                    waitFor('compatible crate tile', function () {
+                        var list = root.FindChildTraverse('ItemListForCapability');
+                        return list && tileFor(list, ids[1]);
+                    }, function (crate) {
+                        var list = root.FindChildTraverse('ItemListForCapability');
+                        var candidates = list.FindChildrenWithClassTraverse('item-tile').map(function (p) {
+                            return p.GetAttributeString('itemid', '');
+                        });
+                        $.Msg('[inventory smoke] KEY CANDIDATES ' + JSON.stringify(candidates));
+                        $.DispatchEvent('Activated', tileButton(crate), 'mouse');
+                        waitFor('original decodable popup', function () {
+                            var scroll = root.FindChildTraverse('DecodableItemsScroll');
+                            if (!scroll) return null;
+                            var popup = scroll;
+                            while (popup && !popup.GetAttributeString('key-and-case', '')) popup = popup.GetParent();
+                            return popup;
+                        }, function (popup) {
+                            var pair = popup.GetAttributeString('key-and-case', '');
+                            if (pair !== ids[0] + ',' + ids[1]) throw new Error('reversed key-and-case=' + pair);
+                            $.Msg('[inventory smoke] PASS original key selection key-and-case=' + pair);
+                            if (operation === 'key-menu') return;
+                            waitFor('original unlock button', function () {
+                                var bar = popup.FindChildTraverse('PopUpInspectAsyncBar');
+                                var accept = popup.FindChildTraverse('AsyncItemWorkAcceptConfirm');
+                                return bar && !bar.BHasClass('hidden') && accept && accept.visible && accept.enabled ? accept : null;
+                            }, function (accept) {
+                                $.Msg('[inventory smoke] CALL original unlock after key selection ' + pair);
+                                $.DispatchEvent('Activated', accept, 'mouse');
+                            });
+                        });
+                    });
+                });
+            });
+        } else if (operation === 'open-ui') {
+            var key = ids[1] && !/^0+$/.test(ids[1]) ? ids[1] : '';
+            var popup = UiToolkitAPI.ShowCustomLayoutPopupParameters(
+                'popup-inspect-' + ids[0],
+                'file://{resources}/layout/popups/popup_capability_decodable.xml',
+                'key-and-case=' + key + ',' + ids[0] + '&asyncworktype=decodeable');
+            // Activate the original button: its handler submits UseTool and
+            // starts the animation before the original reward listener runs.
+            $.Schedule(0.25, function () {
+                try {
+                    if (!popup || !popup.IsValid()) throw new Error('decodable popup unavailable');
+                    var bar = popup.FindChildTraverse('PopUpInspectAsyncBar');
+                    var accept = popup.FindChildTraverse('AsyncItemWorkAcceptConfirm');
+                    if (!bar || bar.BHasClass('hidden') || !accept || !accept.visible || !accept.enabled)
+                        throw new Error('original unlock button unavailable');
+                    $.Msg('[inventory smoke] CALL original unlock button key=' + key + ' crate=' + ids[0]);
+                    $.DispatchEvent('Activated', accept, 'mouse');
+                    status();
+                } catch (e) { $.Msg('[inventory smoke] FAIL open-ui: ' + e); }
+            });
+        } else if (operation === 'preview-ui') {
+            $.DispatchEvent('InventoryItemPreview', ids[0]);
+        } else if (operation === 'close-ui') {
+            UiToolkitAPI.CloseAllVisiblePopups();
+        } else if (operation === 'new-items-ui') {
+            // Enter the original inventory page; its normal scan decides
+            // whether there are new items to display. Do not force a popup.
+            $.DispatchEvent('OpenInventory');
+        } else if (operation === 'continue-ui') {
+            var root = panel;
+            while (root.GetParent()) root = root.GetParent();
+            var accept = root.FindChildTraverse('AcknowledgeItemBtn');
+            if (!accept || !accept.visible || !accept.enabled) throw new Error('new-item Continue button unavailable');
+            $.DispatchEvent('Activated', accept, 'mouse');
+        } else if (operation === 'open') {
+            $.Msg('[inventory smoke] CALL UseTool key=' + (ids[1] || '0') + ' crate=' + ids[0]);
+            InventoryAPI.UseTool(ids[1] || '0', ids[0]);
+        } else if (operation === 'craft') {
+            InventoryAPI.SetCraftTarget(-3);
+            InventoryAPI.ClearCraftIngredients();
+            try {
+                ids.forEach(function (id) {
+                    if (!InventoryAPI.AddCraftIngredient(id)) throw new Error('ingredient rejected: ' + id);
+                });
+                if (!InventoryAPI.IsCraftReady()) throw new Error('craft ingredients are not ready');
+                $.Msg('[inventory smoke] CALL CraftIngredients ' + JSON.stringify(ids));
+                InventoryAPI.CraftIngredients();
+            } finally {
+                InventoryAPI.ClearCraftIngredients();
+            }
+        } else if (operation === 'ack') {
+            $.Msg('[inventory smoke] CALL AcknowledgeNewItembyItemID ' + ids[0]);
+            InventoryAPI.AcknowledgeNewItembyItemID(ids[0]);
+        }
+        status();
+    } catch (e) {
+        $.Msg('[inventory smoke] FAIL ' + operation + ': ' + e);
+    }
+}))JS";
+	CFmtStrN< 16384 > script( "%s('%s',[%s]);", s_pszInventorySmoke, pszOperation, ids.String() );
+	UIEngine()->RunScript( pMenu->UIPanel(), script.Get(), "csgo_inventory_smoke", 0, 0, false, false );
+}
+
 // Exercises the same settings update and start bindings used by mainmenu_play.js.
 // Without 'launch', the previous selection is restored after the checks.
 CON_COMMAND( csgo_lobby_smoke, "Check lobby selection: <official|listen> <mode> <mapgroups> [launch], or status." )

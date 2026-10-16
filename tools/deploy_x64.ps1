@@ -75,6 +75,17 @@ foreach ($pair in @(@('bin\x64', 'bin\x64'), @('csgo\bin\x64', 'csgo\bin\x64')))
 
 Write-Output ("copied {0} files -> {1}" -f $files.Count, $Dst)
 
+# Optional offline case pools are separate from Valve's schema/data packages.
+foreach ($name in @('offline_inventory_unusual_loot_lists.txt', 'LICENSE.csgo_gc.txt')) {
+    $poolSource = Join-Path $PSScriptRoot "data\$name"
+    if (-not (Test-Path -LiteralPath $poolSource)) { throw "Missing offline case data: $poolSource" }
+    $poolDirectory = Join-Path $Dst 'csgo\cfg'
+    New-Item -ItemType Directory -Force -Path $poolDirectory | Out-Null
+    $poolTarget = Join-Path $poolDirectory $name
+    Copy-Item -LiteralPath $poolSource -Destination $poolTarget -Force
+    $files += [pscustomobject]@{ Src = $poolSource; Dst = $poolTarget }
+}
+
 # ---- prebuilt runtime pack straight from the add-on zip -------------------
 if (Test-Path $Zip) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem

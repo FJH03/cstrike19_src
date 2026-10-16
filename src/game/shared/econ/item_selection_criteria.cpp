@@ -1,4 +1,4 @@
-//====== Copyright ©, Valve Corporation, All rights reserved. =======
+//====== Copyright Â©, Valve Corporation, All rights reserved. =======
 //
 // Purpose: CItemSelectionCriteria, which serves as a criteria for selection
 //			of a econ item
@@ -23,10 +23,37 @@
 
 using namespace GCSDK;
 
+// Official build-730 client_panorama.dll operator table: 0x10B9D0E8.
+static const char *s_pszItemCriteriaOperators[] =
+{
+	"string==", "!string==", "float==", "!float==",
+	"float<", "!float<", "float<=", "!float<=",
+	"float>", "!float>", "float>=", "!float>=",
+	"contains", "!contains"
+};
+
+EItemCriteriaOperator EItemCriteriaOperatorFromName( const char *pch )
+{
+	if ( pch )
+	{
+		for ( int i = 0; i < ARRAYSIZE( s_pszItemCriteriaOperators ); ++i )
+			if ( !V_stricmp( pch, s_pszItemCriteriaOperators[i] ) )
+				return static_cast<EItemCriteriaOperator>( i );
+	}
+	return k_EItemCriteriaOperator_Count;
+}
+
+const char *PchNameFromEItemCriteriaOperator( int eItemCriteriaOperator )
+{
+	return eItemCriteriaOperator >= 0 && eItemCriteriaOperator < ARRAYSIZE( s_pszItemCriteriaOperators )
+		? s_pszItemCriteriaOperators[eItemCriteriaOperator] : NULL;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: Copy Constructor
 //-----------------------------------------------------------------------------
 CItemSelectionCriteria::CItemSelectionCriteria( const CItemSelectionCriteria &that )
+	: CItemSelectionCriteria()
 {
 	(*this) = that;
 }
@@ -41,11 +68,14 @@ struct EmptyStruct_t
 //-----------------------------------------------------------------------------
 CItemSelectionCriteria &CItemSelectionCriteria::operator=( const CItemSelectionCriteria &rhs )
 {
+	if ( this == &rhs )
+		return *this;
 
 	// Leverage the serialization code we already have for the copy
 	CSOItemCriteria msgTemp;
 	rhs.BSerializeToMsg( msgTemp );
 	BDeserializeFromMsg( msgTemp );
+	m_bForcedQualityMatch = rhs.m_bForcedQualityMatch;
 
 	return *this;
 }
@@ -117,6 +147,23 @@ bool CItemSelectionCriteria::BInitFromKV( KeyValues *pKVCriteria, const CEconIte
 	if ( pKVCriteria->FindKey( "recent_only" ) )
 	{
 		SetRecentOnly( pKVCriteria->GetBool( "recent_only" ) );
+	}
+
+	// Official build-730 client_panorama.dll: 0x1064A070.
+	KeyValues *pConditions = pKVCriteria->FindKey( "conditions" );
+	if ( pConditions )
+	{
+		FOR_EACH_TRUE_SUBKEY( pConditions, pCondition )
+		{
+			if ( !pCondition->FindKey( "field" ) || !pCondition->FindKey( "operator" )
+				|| !pCondition->FindKey( "value" ) )
+				return false;
+			EItemCriteriaOperator eOp = EItemCriteriaOperatorFromName( pCondition->GetString( "operator" ) );
+			if ( eOp == k_EItemCriteriaOperator_Count
+				|| !BAddCondition( pCondition->GetString( "field" ), eOp,
+					pCondition->GetString( "value" ), pCondition->GetBool( "required", false ) ) )
+				return false;
+		}
 	}
 
 	return true;
@@ -522,9 +569,44 @@ bool CItemSelectionCriteria::BDeserializeFromMsg( const CSOItemCriteria & msg )
 	m_bIgnoreEnabledFlag = msg.ignore_enabled_flag();
 	m_bRecentOnly = msg.recent_only();
 
+	// Replacing or copying criteria must neither retain old conditions nor lose
+	// their values. Official typed reconstruction: client_panorama.dll 0x1064AD90.
+	m_vecConditions.PurgeAndDeleteElements();
+	m_bIsLootList = false;
+	m_bForcedQualityMatch = false;
 
 	uint32 unCount = msg.conditions_size();
 	m_vecConditions.EnsureCapacity( unCount );
+	for ( uint32 i = 0; i < unCount; ++i )
+	{
+		const CSOItemCriteriaCondition &condition = msg.conditions( i );
+		EItemCriteriaOperator eOp = static_cast<EItemCriteriaOperator>( condition.op() );
+		switch ( eOp )
+		{
+		case k_EOperator_String_EQ:
+		case k_EOperator_String_Not_EQ:
+		case k_EOperator_Subkey_Contains:
+		case k_EOperator_Subkey_Not_Contains:
+			if ( !BAddCondition( condition.field().c_str(), eOp, condition.string_value().c_str(), condition.required() ) )
+				return false;
+			break;
+		case k_EOperator_Float_EQ:
+		case k_EOperator_Float_Not_EQ:
+		case k_EOperator_Float_LT:
+		case k_EOperator_Float_Not_LT:
+		case k_EOperator_Float_LTE:
+		case k_EOperator_Float_Not_LTE:
+		case k_EOperator_Float_GT:
+		case k_EOperator_Float_Not_GT:
+		case k_EOperator_Float_GTE:
+		case k_EOperator_Float_Not_GTE:
+			if ( !BAddCondition( condition.field().c_str(), eOp, condition.float_value(), condition.required() ) )
+				return false;
+			break;
+		default:
+			return false;
+		}
+	}
 
 	return true;
 }
