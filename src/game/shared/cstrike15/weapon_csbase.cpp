@@ -2195,9 +2195,6 @@ void CWeaponCSBase::DrawCrosshair()
 	int iCenterY = ScreenHeight() / 2;
 #endif
 
-	int iActualCenterX = iCenterX;
-	int iActualCenterY = iCenterY;
-
 	float flAngleToScreenPixel = 0;
 
 	// subtract a ratio of cam driver motion from crosshair according to cl_cam_driver_compensation_scale
@@ -2311,9 +2308,9 @@ void CWeaponCSBase::DrawCrosshair()
 	// draw dot
 	if ( cl_crosshairdot.GetBool() )
 	{
-		x0 = iActualCenterX - iBarThickness / 2;
+		x0 = iCenterX - iBarThickness / 2;
 		x1 = x0 + iBarThickness;
-		y0 = iActualCenterY - iBarThickness / 2;
+		y0 = iCenterY - iBarThickness / 2;
 		y1 = y0 + iBarThickness;
 		DrawCrosshairRect( r, g, b, alpha, x0, y0, x1, y1, bAdditive );
 	}
