@@ -40,3 +40,4 @@ tools\build_video_player_x64.cmd
   保证 `BPresentYUV420Texture()` 在主线程执行。
 - 只处理视频轨：菜单背景视频本身没有音轨，菜单音乐是 JS 用 `SetSound()` 单独放的。
 - `BLoad()` 会被调用多次（540p → 720p → 原分辨率），每次都要能干净重开。
+- `BLoad()` 成功后保持 Stop，与官方 2019 `video.dll` 一致；CSS 背景可见时只启动 Stop，不能预先设成 Pause。显式暂停仍使用 Pause。

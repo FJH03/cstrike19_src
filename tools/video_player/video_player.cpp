@@ -113,7 +113,9 @@ public:
 		}
 
 		m_flDurationSec = m_pFmtCtx->duration > 0 ? (double)m_pFmtCtx->duration / AV_TIME_BASE : 0.0;
-		m_eState = k_EVideoPlayerPlaybackStatePause;
+		// Official video.dll reports Stop after loading, until Play is called.
+		// CSS backgrounds only start stopped players when they become visible.
+		m_eState = k_EVideoPlayerPlaybackStateStop;
 		m_bEOF = false;
 
 		// decode the first frame so GetVideoResolution()/texture size work
