@@ -16,6 +16,10 @@
 
 #include "uicomponent_common.h"
 
+#ifdef _WIN64
+class CUI_ItemPreviewPanel;
+#endif
+
 // Official build 730: registration 0x10534CC0, parser 0x10537070.
 DECLARE_PANORAMA_EVENT3( PanoramaComponent_Inventory_ItemCustomizationNotification, int, const char *, const char * );
 DECLARE_PANORAMA_EVENT1( PanoramaComponent_Inventory_CrateOpened, const char * );
@@ -277,6 +281,15 @@ private:
 	CUtlVector< itemid_t > m_vecCraftIngredients;
 	itemid_t m_StatTrakSwapItems[ 2 ];
 	bool m_bMusicPreviewActive;
+#ifdef _WIN64
+	void ResetStickerSelection();
+	bool StickerSelectionMatches( itemid_t subject, int slot ) const;
+	itemid_t m_StickerPreviewTool;
+	itemid_t m_StickerPreviewSubject;
+	int m_StickerPreviewSlot;
+	CUI_ItemPreviewPanel *m_pStickerPreviewPanel;
+	bool m_bStickerSlotConfirmed;
+#endif
 };
 
 #endif // UICOMPONENT_INVENTORY_H

@@ -4075,7 +4075,10 @@ void CUI_ItemPreviewPanel::ApplySticker( int nSlot, int nStickerId )
 	if ( !pScene )
 		return;
 
-	CEconItemView *pItem = GetEconItem( pScene->GetMainEconItemName(), NULL, -1, -1 );
+	// InitSceneModels destroys the old merged model and its item-name storage.
+	// Keep our own copy across that reset instead of passing a dangling alias.
+	const CUtlString itemName( pScene->GetMainEconItemName() );
+	CEconItemView *pItem = GetEconItem( itemName.Get(), NULL, -1, -1 );
 
 	if ( pItem && pItem->ItemHasAnyFreeStickerSlots() )
 	{
@@ -4087,7 +4090,7 @@ void CUI_ItemPreviewPanel::ApplySticker( int nSlot, int nStickerId )
 			pItem->SetOrAddAttributeValueByName( CFmtStr ( "sticker slot %i id", nSlot ), *( (float*)&nStickerId ) );
 
 			// re-apply merged mdls including new sticker
-			InitSceneModels ( pItem, pScene->GetMainEconItemName () );// NULL );
+			InitSceneModels ( pItem, itemName.Get() );
 
 			//preemptively clear it out right away
 			pItem->SetOrAddAttributeValueByName( CFmtStr ( "sticker slot %i id", nSlot ), 0 );

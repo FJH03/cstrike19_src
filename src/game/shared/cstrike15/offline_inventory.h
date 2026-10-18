@@ -5,6 +5,9 @@ bool OfflineInventoryReadyForLoadout();
 bool OfflineInventoryEquip( uint64 itemID, int team, int slot );
 bool OfflineInventoryOpenCrate( uint64 toolID, uint64 crateID );
 bool OfflineInventoryCraft( const uint64 *itemIDs, int count, int16 recipe );
+bool OfflineInventoryApplySticker( uint64 toolID, uint64 itemID, int slot );
+bool OfflineInventoryWearSticker( uint64 itemID, int slot );
+float OfflineInventoryStickerWearLimit( float authoredLimit );
 #ifdef _WIN64
 class CMsgSetItemPositions;
 bool OfflineInventorySetItemPosition( uint64 itemID, uint32 position );

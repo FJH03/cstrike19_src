@@ -14034,11 +14034,86 @@ CON_COMMAND_F( csgo2019_inventory_weapon_status, "Print the active weapon's offl
 	if ( item ) Msg("[offline weapon] id=%llu def=%d paint=%d account=%u soc=%d t=%d ct=%d\n",item->GetItemID(),
 		item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),item->GetSOCData()!=NULL,
 		item->GetEquippedPositionForClass(TEAM_TERRORIST),item->GetEquippedPositionForClass(TEAM_CT));
+	if ( item && item->GetStaticData() )
+		for ( int slot = 0; slot < item->GetStaticData()->GetNumSupportedStickerSlots() && slot < g_nNumStickerAttrs; ++slot )
+			Msg( "[offline weapon sticker] slot=%d kit=%u wear=%.9g scale=%.9g rotation=%.9g\n", slot,
+				item->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ),
+				item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Wear, 0 ),
+				item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Scale, 1 ),
+				item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Rotation, 0 ) );
 	if ( player ) Msg("[offline player] music=%u\n",player->GetMusicID());
 	CEconEntity *wearable = player ? dynamic_cast<CEconEntity *>( player->GetWearable() ) : NULL;
 	const CEconItemView *glove = wearable ? wearable->GetEconItemView() : NULL;
 	if ( glove ) Msg("[offline wearable] entity=%d id=%llu def=%d paint=%d team=%d\n",wearable->entindex(),
 		glove->GetItemID(),glove->GetItemIndex(),glove->GetCustomPaintKitIndex(),wearable->GetTeamNumber());
+}
+
+struct OfflineLoadoutSticker_t
+{
+	uint32 kit;
+	float wear, scale, rotation;
+};
+
+static bool ParseOfflineLoadoutUnsigned( const char *text, uint32 &value )
+{
+	if ( !text || !*text ) return false;
+	uint32 parsed = 0;
+	for ( const char *p = text; *p; ++p )
+	{
+		if ( *p < '0' || *p > '9' ) return false;
+		const uint32 digit = *p - '0';
+		if ( parsed > ( 0xffffffffu - digit ) / 10 ) return false;
+		parsed = parsed * 10 + digit;
+	}
+	value = parsed;
+	return true;
+}
+
+static bool ParseOfflineLoadoutFloat( const char *text, float &value )
+{
+	if ( !text || !*text ) return false;
+	char *end = NULL;
+	const double parsed = strtod( text, &end );
+	if ( end == text || *end ) return false;
+	value = float( parsed );
+	return IsFinite( value );
+}
+
+static bool ParseOfflineLoadoutStickers( const CCommand &args, const CCStrike15ItemDefinition *definition,
+	OfflineLoadoutSticker_t *stickers, uint32 &count )
+{
+	count = 0;
+	// Older clients did not append sticker data. Preserve that format and any
+	// previously received sticker attributes instead of interpreting missing data as a wipe.
+	if ( args.ArgC() == 10 || args.ArgC() == 11 ) return true;
+	if ( args.ArgC() < 13 || V_strcmp( args[11], "stickers" )
+		|| !ParseOfflineLoadoutUnsigned( args[12], count ) || !count || count > g_nNumStickerAttrs
+		|| count != uint32( definition->GetNumSupportedStickerSlots() ) || args.ArgC() != 13 + 4 * int( count ) ) return false;
+	for ( uint32 slot = 0; slot < count; ++slot )
+	{
+		OfflineLoadoutSticker_t &sticker = stickers[slot];
+		const int first = 13 + 4 * slot;
+		if ( !ParseOfflineLoadoutUnsigned( args[first], sticker.kit ) || sticker.kit > 65535
+			|| !ParseOfflineLoadoutFloat( args[first+1], sticker.wear ) || sticker.wear < 0 || sticker.wear > 1
+			|| !ParseOfflineLoadoutFloat( args[first+2], sticker.scale ) || sticker.scale <= 0
+			|| !ParseOfflineLoadoutFloat( args[first+3], sticker.rotation ) || sticker.rotation < -360 || sticker.rotation > 360 ) return false;
+		if ( !sticker.kit )
+		{
+			if ( sticker.wear != 0 || sticker.scale != 1 || sticker.rotation != 0 ) return false;
+			continue;
+		}
+		const CStickerKit *kit = GetItemSchema()->GetStickerKitDefinition( sticker.kit );
+		if ( !kit || !V_strncmp( kit->sName.String(), "spray_", 6 )
+			|| !IsFinite( kit->flScaleMax ) || !IsFinite( kit->flScaleMin )
+			|| kit->flScaleMax <= 0 || kit->flScaleMax > kit->flScaleMin
+			|| ( sticker.scale != 1 && ( sticker.scale < kit->flScaleMax || sticker.scale > kit->flScaleMin ) ) ) return false;
+		for ( int type = 0; type < k_EStickerAttribute_Count; ++type )
+		{
+			const CSchemaAttributeDefHandle &attribute = GetStickerAttributeDefHandle( slot, EStickerAttributeType( type ) );
+			if ( !attribute || attribute->IsStoredAsFloat() != ( type != k_EStickerAttribute_ID ) ) return false;
+		}
+	}
+	return true;
 }
 
 CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadout slot sub position> <itemid>", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
@@ -14087,19 +14162,46 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 
 	// The connected player supplies their offline loadout; validate it against
 	// the local schema before storing it in that player's inventory.
-	if ( ( args.ArgC() == 10 || args.ArgC() == 11 )
+	if ( args.ArgC() >= 10
 		&& !CombinedItemIdIsDefIndexAndPaint(unItemID) && unItemID )
 	{
 		int def=atoi(args[4]), paint=atoi(args[5]);
 		float wear=atof(args[6]), seed=atof(args[7]);
-		uint32 music=args.ArgC() == 11 ? uint32(strtoul(args[10],NULL,10)) : 0;
+		uint32 music=args.ArgC() >= 11 ? uint32(strtoul(args[10],NULL,10)) : 0;
 		const CCStrike15ItemDefinition *definition=dynamic_cast<const CCStrike15ItemDefinition *>(GetItemSchema()->GetItemDefinition(def));
 		if ( def<=0 || def>65535 || paint>65535 || !definition || !definition->CanBeUsedByTeam(nTeam)
 			|| definition->GetLoadoutSlot(nTeam)!=nSlot || !IsFinite(wear) || !IsFinite(seed)
 			|| wear<0 || wear>1 || seed<0 || seed>1000 || paint<0
 			|| (paint && !GetItemSchema()->GetPaintKitDefinition(paint))
 			|| (music && (nSlot != LOADOUT_POSITION_MUSICKIT || !GetItemSchema()->GetMusicDefinition(music))) ) return;
-		CSOEconItem item;
+		OfflineLoadoutSticker_t stickers[g_nNumStickerAttrs];
+		uint32 stickerCount = 0;
+		if ( !ParseOfflineLoadoutStickers( args, definition, stickers, stickerCount ) ) return;
+		const CEconItemAttributeDefinition *musicAttr=GetItemSchema()->GetAttributeDefinitionByName("music id");
+		if ( music && !musicAttr ) return;
+		CSOEconItem item, saved;
+		if ( const CEconItem *previous=pInventory->GetSOCDataForItem(unItemID) )
+		{
+			previous->SerializeToProtoBufItem(saved);
+			item = saved;
+			// Replace only fields carried by this report. Preserve custom names,
+			// provenance and unrelated attributes in the server's existing SO.
+			for ( int i = item.attribute_size()-1; i >= 0; --i )
+			{
+				const uint32 index = item.attribute(i).def_index();
+				bool replace = index == 6 || index == 7 || index == 8 || index == 80 || index == 81
+					|| ( musicAttr && index == musicAttr->GetDefinitionIndex() );
+				if ( stickerCount )
+					for ( int slot = 0; slot < g_nNumStickerAttrs; ++slot )
+						for ( int type = 0; type < k_EStickerAttribute_Count; ++type )
+						{
+							const CSchemaAttributeDefHandle &attribute = GetStickerAttributeDefHandle( slot, EStickerAttributeType( type ) );
+							replace = replace || ( attribute && index == attribute->GetDefinitionIndex() );
+						}
+				if ( replace ) item.mutable_attribute()->DeleteSubrange( i, 1 );
+			}
+			item.clear_equipped_state();
+		}
 		item.set_id(unItemID); item.set_account_id(GetSteamIDFromSOID(pInventory->GetOwner()).GetAccountID());
 		item.set_def_index(def); item.set_level(1); item.set_quantity(1);
 		item.set_quality(atoi(args[8]) ? AE_STRANGE : AE_UNIQUE);
@@ -14117,20 +14219,28 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		}
 		if ( music )
 		{
-			const CEconItemAttributeDefinition *musicAttr=GetItemSchema()->GetAttributeDefinitionByName("music id");
-			if ( !musicAttr ) return;
 			CSOEconItemAttribute *attr=item.add_attribute();
 			attr->set_def_index(musicAttr->GetDefinitionIndex()); attr->set_value_bytes(&music,sizeof(music));
 		}
+		for ( uint32 slot = 0; slot < stickerCount; ++slot )
+		{
+			const OfflineLoadoutSticker_t &sticker = stickers[slot];
+			if ( !sticker.kit ) continue;
+			const float values[] = { sticker.wear, sticker.scale, sticker.rotation };
+			for ( int type = 0; type < k_EStickerAttribute_Count; ++type )
+			{
+				const CSchemaAttributeDefHandle &attribute = GetStickerAttributeDefHandle( slot, EStickerAttributeType( type ) );
+				CSOEconItemAttribute *attr=item.add_attribute();
+				attr->set_def_index(attribute->GetDefinitionIndex());
+				if ( type == k_EStickerAttribute_ID ) attr->set_value_bytes(&sticker.kit,sizeof(sticker.kit));
+				else attr->set_value_bytes(&values[type-1],sizeof(float));
+			}
+		}
 		// This command updates one team, while ApplyLocalEconItem replaces
 		// the whole SO. Retain the item's equipment on the other teams.
-		if ( const CEconItem *previous=pInventory->GetSOCDataForItem(unItemID) )
-		{
-			CSOEconItem saved; previous->SerializeToProtoBufItem(saved);
-			for ( int i=0; i<saved.equipped_state_size(); ++i )
-				if ( saved.equipped_state(i).new_class() != uint32(nTeam) )
-					*item.add_equipped_state() = saved.equipped_state(i);
-		}
+		for ( int i=0; i<saved.equipped_state_size(); ++i )
+			if ( saved.equipped_state(i).new_class() != uint32(nTeam) )
+				*item.add_equipped_state() = saved.equipped_state(i);
 		CSOEconItemEquipped *equipped=item.add_equipped_state();
 		equipped->set_new_class(nTeam); equipped->set_new_slot(nSlot);
 		if ( pInventory->ApplyLocalEconItem(item) )
@@ -14142,6 +14252,7 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		}
 		return;
 	}
+	if ( args.ArgC() != 4 ) return;
 	// Stock items still use their combined def+paint id.
 	item_definition_index_t nDefIndex = 0;
 	if ( CombinedItemIdIsDefIndexAndPaint( unItemID ) )

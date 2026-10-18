@@ -494,6 +494,28 @@ CEconItemView::CEconItemView( const CEconItemView &src )
 //-----------------------------------------------------------------------------
 void CEconItemView::Init( int iDefIndex, int iQuality, int iLevel, uint32 iAccountID )
 {
+#if defined( CSTRIKE_CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+	if ( GetItemID() && !m_pNonSOEconItem )
+	{
+		// An offline SO update reuses this inventory view. Stop work for its
+		// previous appearance before it can populate the new icon cache entry.
+		if ( filesystem && m_hAsyncControl )
+		{
+			filesystem->AsyncAbort( m_hAsyncControl );
+			filesystem->AsyncRelease( m_hAsyncControl );
+		}
+		m_hAsyncControl = NULL;
+		m_asyncFixupState = AFS_Init;
+		g_InventoryItemUpdateManager.RemoveItemViewFromFixupList( this );
+		Cleanup();
+		ClearCustomMaterials();
+		m_inventoryImageRgba.Purge();
+		m_bInventoryImageTriedCache = false;
+		// Retain callbacks for this same item ID and fulfill them with the new SO.
+		if ( m_bInventoryImageRgbaRequested )
+			InventoryManager()->InsertMaterialGenerationJob( this );
+	}
+#endif
 	m_AttributeList.Init();
 	m_NetworkedDynamicAttributesForDemos.Init();
 
@@ -3169,6 +3191,18 @@ const char* CEconItemView::GenerateCachedInventoryImageName()
 		CRC32_Init( &crc );
 		CRC32_ProcessBuffer( &crc, appearance, sizeof( appearance ) );
 		CRC32_ProcessBuffer( &crc, &flWear, sizeof( flWear ) );
+		const int nStickerSlots = GetNumSupportedStickerSlots();
+		CRC32_ProcessBuffer( &crc, &nStickerSlots, sizeof( nStickerSlots ) );
+		for ( int nSlot = 0; nSlot < nStickerSlots; ++nSlot )
+		{
+			const uint32 nKit = GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 );
+			const float sticker[] = {
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f ),
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Scale, 1.0f ),
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Rotation, 0.0f ) };
+			CRC32_ProcessBuffer( &crc, &nKit, sizeof( nKit ) );
+			CRC32_ProcessBuffer( &crc, sticker, sizeof( sticker ) );
+		}
 		CRC32_Final( &crc );
 		V_snprintf( m_szCurrentLoadCachedFileName, sizeof( m_szCurrentLoadCachedFileName ), ECON_ITEM_GENERATED_ICON_DIR "%X-%X-%X-%X.iic", ECON_ITEM_ICON_CACHE_VERSION, nItemIdHigh, nItemIdLow, crc );
 #else

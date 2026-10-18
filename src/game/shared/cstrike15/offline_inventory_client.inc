@@ -54,10 +54,11 @@ struct OfflineInventoryCommand
 	uint64 itemID;
 	int team, slot;
 	bool gcEquip;
+	bool sticker;
 	uint32 transaction;
 	uint64 reward;
-	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false), transaction(0), reward(0) {}
-	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true), transaction(0), reward(0) {}
+	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false), sticker(false), transaction(0), reward(0) {}
+	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true), sticker(false), transaction(0), reward(0) {}
 };
 
 typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint32, uint32 * );
@@ -73,6 +74,7 @@ public:
 
 	bool Queue( const char *command )
 	{
+		if ( m_Sticker.Active() && !V_strncmp(command,"SG|f|",5) ) return false;
 		if ( !m_pO1 || m_Commands.Count() >= 128 ) return false;
 		m_Commands.AddToTail( OfflineInventoryCommand(command) );
 		return true;
@@ -84,14 +86,17 @@ public:
 		return true;
 	}
 	bool Ready() const { return m_bReady; }
+	bool Busy() const { return m_Transaction.Active() || m_Sticker.Active(); }
 	void PrintTransaction() const
 	{
 		Msg("[offline inventory] transaction=%u sent=%d unconfirmed=%d reward=%llu\n",
 			m_Transaction.Request(),m_Transaction.Sent(),m_Transaction.Uncertain(),m_Transaction.Reward());
+		Msg("[offline inventory] sticker stage=%d sent=%d unconfirmed=%d tool=%llu target=%llu slot=%d kit=%u wear=%.4f\n",
+			int(m_Sticker.stage),m_Sticker.sent,m_Sticker.uncertain,m_Sticker.tool,m_Sticker.target,m_Sticker.slot,m_Sticker.kit,m_Sticker.after);
 	}
 	bool OpenCrate( uint64 keyID, uint64 crateID )
 	{
-		if ( m_Transaction.Active() ) return RejectBusy();
+		if ( Busy() ) return RejectBusy();
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 		if ( !inventory || !crateID || keyID==crateID || !inventory->GetInventoryItemByItemID(crateID)
 			|| (keyID && !inventory->GetInventoryItemByItemID(keyID)) ) return Reject(1007);
@@ -144,7 +149,7 @@ public:
 	}
 	bool Craft( const uint64 *ids, int count, int16 recipe )
 	{
-		if ( m_Transaction.Active() ) return RejectBusy();
+		if ( Busy() ) return RejectBusy();
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 		if ( !inventory || !ids || count<=0 || count>65535 || recipe<0 ) return Reject(1002);
 		for ( int i=0; i<count; ++i )
@@ -187,6 +192,8 @@ public:
 			SetItemPosition(positions.item_positions(i).item_id(),positions.item_positions(i).position());
 		return true;
 	}
+
+#include "offline_inventory_stickers.inc"
 
 	virtual void Update( float ) OVERRIDE
 	{
@@ -249,6 +256,7 @@ public:
 			Handle(type & 0x7fffffffu, packet.Base()+8+header, received-8-header);
 		}
 		DeliverRewards();
+		DeliverSticker();
 		// Drain already queued success/SO traffic before deciding a request
 		// timed out, including a backlog exceeding this frame's packet budget.
 		if ( messages<64 || !m_pGC->IsMessageAvailable(&size) ) CheckTransactionTimeout();
@@ -283,7 +291,9 @@ public:
 				return;
 			}
 			const char *command = pending.text.Get();
-			if ( (pending.transaction || !V_strncmp(command, "SG|eq|", 6)) && now < m_flBridgeReady ) return;
+			if ( (pending.transaction || pending.sticker || !V_strncmp(command, "SG|eq|", 6)) && now < m_flBridgeReady ) return;
+			const bool sticker=pending.sticker;
+			if ( sticker && !ValidateStickerBeforeSubmit() ) { FailSticker(); return; }
 			const uint32 transaction=pending.transaction;
 			const uint64 reward=pending.reward;
 			if ( transaction )
@@ -301,6 +311,7 @@ public:
 			{
 				Warning("[offline inventory] command submission failed\n");
 				if ( transaction ) { FailTransaction(); return; }
+				if ( sticker ) { FailSticker(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
@@ -311,12 +322,19 @@ public:
 			{
 				Warning("[offline inventory] mailbox handoff failed: %lu\n",GetLastError());
 				if ( transaction ) { FailTransaction(); return; }
+				if ( sticker ) { FailSticker(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
 			if ( !V_strcmp(command,"noop") ) m_flBridgeReady = now + 13;
 			m_Commands.Remove(0);
 			m_flCommand = now + 0.25;
+			if ( sticker )
+			{
+				m_Sticker.sent=true;
+				m_Sticker.started=now;
+				Msg("[offline inventory] sticker submitted stage=%d target=%llu slot=%d\n",int(m_Sticker.stage),m_Sticker.target,m_Sticker.slot);
+			}
 			if ( transaction )
 			{
 				m_Transaction.Submitted(now);
@@ -373,6 +391,7 @@ private:
 	}
 	void CheckTransactionTimeout()
 	{
+		CheckStickerTimeout();
 		if ( !m_Transaction.Expired(Plat_FloatTime()) ) return;
 		if ( m_Transaction.Sent() ) UncertainTransaction();
 		else FailTransaction();
@@ -486,7 +505,9 @@ private:
 			if ( !item.ParseFromArray(data,size) || item.account_id() != steamapicontext->SteamUser()->GetSteamID().GetAccountID()
 				|| item.class_id() >= LOADOUT_COUNT || item.slot_id() >= LOADOUT_POSITION_COUNT ) return false;
 			inventory->SetDefaultEquippedDefinitionItemBySlot(item.class_id(),item.slot_id(),item.item_definition());
-			inventory->ClearLoadoutSlot(item.class_id(),item.slot_id());
+			// SG|eq publishes the owned SO before clearing the old base mapping.
+			// A zero definition is only that mapping's removal, not an unequip.
+			if ( item.item_definition() ) inventory->ClearLoadoutSlot(item.class_id(),item.slot_id());
 			return true;
 		}
 		return false;
@@ -563,7 +584,9 @@ private:
 		{
 			CSInventoryManager()->GetLocalCSInventory()->FinishLocalInventoryUpdate();
 			if ( type==24 ) m_bReady=true;
-			NotifyOfflineInventoryUI();
+			// The apply popup also listens to PersonaUpdated and would close
+			// before receiving its completion event. Publish it after confirmation.
+			if ( !m_Sticker.Active() || m_Sticker.uncertain ) NotifyOfflineInventoryUI();
 			if ( engine->IsInGame() ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
 		}
 	}
@@ -576,6 +599,7 @@ private:
 	CUtlVector<OfflineInventoryCommand> m_Commands;
 	CUtlVector<uint64> m_UnclaimedCrateRewards;
 	COfflineInventoryTransaction m_Transaction;
+	OfflineStickerTransaction m_Sticker;
 };
 COfflineInventory g_OfflineInventory;
 }
@@ -607,6 +631,9 @@ bool OfflineInventoryEquip( uint64 itemID, int team, int slot )
 
 bool OfflineInventoryOpenCrate( uint64 keyID, uint64 crateID ) { return g_OfflineInventory.OpenCrate(keyID,crateID); }
 bool OfflineInventoryCraft( const uint64 *ids, int count, int16 recipe ) { return g_OfflineInventory.Craft(ids,count,recipe); }
+bool OfflineInventoryApplySticker( uint64 tool, uint64 item, int slot ) { return g_OfflineInventory.ApplySticker(tool,item,slot); }
+bool OfflineInventoryWearSticker( uint64 item, int slot ) { return g_OfflineInventory.WearSticker(item,slot); }
+float OfflineInventoryStickerWearLimit( float limit ) { return OfflineStickerWearLimit(limit); }
 bool OfflineInventorySetItemPosition( uint64 itemID, uint32 position ) { return g_OfflineInventory.SetItemPosition(itemID,position); }
 bool OfflineInventorySetItemPositions( const CMsgSetItemPositions &positions ) { return g_OfflineInventory.SetItemPositions(positions); }
 bool OfflineInventoryIsUnclaimedCrateReward( uint64 itemID ) { return g_OfflineInventory.IsUnclaimedCrateReward(itemID); }
@@ -690,13 +717,14 @@ CON_COMMAND( csgo2019_inventory_craft, "Submit an offline trade-up (consumes ite
 	else Warning("[offline inventory] trade-up ingredients are not ready\n");
 }
 
-CON_COMMAND( csgo2019_inventory_grant, "Grant offline item: <def> [paint] [wear] [stattrak 0/1]." )
+CON_COMMAND( csgo2019_inventory_grant, "Grant offline item: <def> [paint or sticker kit for def 1209] [wear] [stattrak 0/1]." )
 {
 	if ( args.ArgC()<2 || !g_OfflineInventory.Ready() ) return;
 	int def=atoi(args[1]), paint=args.ArgC()>2 ? atoi(args[2]) : 0;
-	if ( def<=0 || def>65535 || paint<0 || paint>65535 || !GetItemSchema()->GetItemDefinition(def)
-		|| (paint && !GetItemSchema()->GetPaintKitDefinition(paint)) ) return;
-	if ( paint && !GetItemSchema()->GetAlternateIcon(Helper_GetAlternateIconKeyForWeaponPaintWearItem(def,paint,0))
+	if ( def<=0 || def>65535 || paint<0 || paint>65535 || !GetItemSchema()->GetItemDefinition(def) ) return;
+	const bool sticker=def==1209;
+	if ( sticker ? !OfflineValidStickerKit(paint) : paint && !GetItemSchema()->GetPaintKitDefinition(paint) ) return;
+	if ( !sticker && paint && !GetItemSchema()->GetAlternateIcon(Helper_GetAlternateIconKeyForWeaponPaintWearItem(def,paint,0))
 		&& !GetItemSchema()->GetAlternateIcon(Helper_GetAlternateIconKeyForWeaponPaintWearItem(def,paint,1))
 		&& !GetItemSchema()->GetAlternateIcon(Helper_GetAlternateIconKeyForWeaponPaintWearItem(def,paint,2)) )
 	{
@@ -706,7 +734,7 @@ CON_COMMAND( csgo2019_inventory_grant, "Grant offline item: <def> [paint] [wear]
 	float wear=args.ArgC()>3 ? atof(args[3]) : 0.01f;
 	if ( !IsFinite(wear) || wear<0 || wear>1 ) return;
 	uint64 faux=CombinedItemIdMakeFromDefIndexAndPaint(def,paint);
-	if ( g_OfflineInventory.Queue(CFmtStr("SG|f|%llu|W%.6f|ST%d",faux,wear,args.ArgC()>4 && atoi(args[4]) ? 1 : 0)) )
+	if ( g_OfflineInventory.Queue(CFmtStr("SG|f|%llu|W%.6f|ST%d",faux,sticker ? 0.0f : wear,!sticker && args.ArgC()>4 && atoi(args[4]) ? 1 : 0)) )
 		Msg("[offline inventory] grant queued; waiting for backend SO update\n");
 }
 

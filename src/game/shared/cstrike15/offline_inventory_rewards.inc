@@ -21,9 +21,25 @@ struct OfflineRewardEntry
 	float minWear, maxWear;
 };
 
+static const CStickerKit *OfflineValidStickerKit( uint32 id )
+{
+	const CStickerKit *kit=id && id<=65535 ? GetItemSchema()->GetStickerKitDefinition(id) : NULL;
+	// Graffiti shares sticker_kits and material/image paths in the 2019 schema.
+	if ( !kit || !*kit->sMaterialPath.String() || !V_strnicmp(kit->sName.String(),"spray_",6) ) return NULL;
+	return kit;
+}
+
 static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual, OfflineRewardEntry &out )
 {
-	if ( item.m_bIsNestedList || item.m_nStickerKit || item.m_nMusicKit
+	if ( item.m_nStickerKit )
+	{
+		const CStickerKit *kit=OfflineValidStickerKit(item.m_nStickerKit);
+		if ( unusual || item.m_bIsNestedList || item.m_nItemDef!=1209 || item.m_nPaintKit || item.m_nMusicKit
+			|| !kit || kit->nRarity<1 || kit->nRarity>7 ) return false;
+		out.item=item; out.rarity=kit->nRarity; out.unusual=false; out.minWear=out.maxWear=0;
+		return true;
+	}
+	if ( item.m_bIsNestedList || item.m_nMusicKit
 		|| item.m_nItemDef<=0 || item.m_nItemDef>65535 || item.m_nPaintKit<0 || item.m_nPaintKit>65535 ) return false;
 	const CEconItemDefinition *def=GetItemSchema()->GetItemDefinition(item.m_nItemDef);
 	if ( !def || !def->GetRawDefinition() || !def->GetRawDefinition()->GetBool("enabled",true) ) return false;
@@ -54,6 +70,18 @@ static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual
 
 static void OfflineNormalizeWeaponRarity( CSOEconItem &item )
 {
+	if ( item.def_index()==1209 )
+	{
+		for ( int i=0; i<item.attribute_size(); ++i )
+		{
+			const CSOEconItemAttribute &attribute=item.attribute(i);
+			if ( attribute.def_index()!=113 || attribute.has_value() || attribute.value_bytes().size()!=sizeof(uint32) ) continue;
+			uint32 id=0; V_memcpy(&id,attribute.value_bytes().data(),sizeof(id));
+			if ( const CStickerKit *kit=OfflineValidStickerKit(id) ) item.set_rarity(kit->nRarity);
+			return;
+		}
+		return;
+	}
 	// Some backend rows use a paint-only rarity, ignoring the weapon's base
 	// rarity. Correct the SO before both UI recipe matching and submission see it.
 	// Rare knives/gloves keep the backend's special rarity and quality.
@@ -208,7 +236,8 @@ static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInvento
 	{
 		const OfflineRewardEntry &entry=entries[i];
 		if ( entry.rarity!=rarity || choice-- ) continue;
-		out.faux=CombinedItemIdMakeFromDefIndexAndPaint(entry.item.m_nItemDef,entry.item.m_nPaintKit);
+		out.faux=CombinedItemIdMakeFromDefIndexAndPaint(entry.item.m_nItemDef,
+			entry.item.m_nStickerKit ? entry.item.m_nStickerKit : entry.item.m_nPaintKit);
 		out.wear=RandomFloat(entry.minWear,entry.maxWear);
 		const bool forced=list->GetBool("will_produce_stattrak") || crate->GetStaticData()->GetRawDefinition()->GetBool("will_produce_stattrak");
 		const bool knife=entry.item.m_nItemDef>=500 && entry.item.m_nItemDef<1000;

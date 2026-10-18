@@ -34,6 +34,7 @@
 #include "offline_inventory.h"
 #if defined( CLIENT_DLL ) && defined( _WIN64 )
 #include "offline_inventory_transaction.h"
+#include "offline_inventory_sticker_state.h"
 #include <time.h>
 #include "steam/isteamgamecoordinator.h"
 #include "tier1/utlstring.h"
@@ -66,6 +67,9 @@ bool OfflineInventoryReadyForLoadout() { return true; }
 bool OfflineInventoryEquip( uint64, int, int ) { return false; }
 bool OfflineInventoryOpenCrate( uint64, uint64 ) { return false; }
 bool OfflineInventoryCraft( const uint64 *, int, int16 ) { return false; }
+bool OfflineInventoryApplySticker( uint64, uint64, int ) { return false; }
+bool OfflineInventoryWearSticker( uint64, int ) { return false; }
+float OfflineInventoryStickerWearLimit( float limit ) { return limit; }
 #endif
 
 #ifdef CLIENT_DLL

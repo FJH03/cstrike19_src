@@ -16,6 +16,7 @@
 #include "c_cs_player.h"
 #include "offline_inventory.h"
 #include "econ_item.h"
+#include "tier1/utlstring.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -120,6 +121,36 @@ namespace
 		return NULL;
 	}
 
+	bool Helper_AppendLoadoutStickers( const CEconItemView *pItem, CUtlString &command )
+	{
+		const int count = pItem->GetNumSupportedStickerSlots();
+		if ( count == 0 ) return true;
+		if ( count < 0 || count > g_nNumStickerAttrs ) return false;
+		// Send empty slots as well: scraping off the last sticker must clear the
+		// corresponding server attribute, including after reconnecting.
+		command += CFmtStr( " stickers %d", count );
+		for ( int slot = 0; slot < count; ++slot )
+		{
+			const uint32 kitID = pItem->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 );
+			float wear = 0, scale = 1, rotation = 0;
+			if ( kitID )
+			{
+				const CStickerKit *kit = kitID <= 65535 ? GetItemSchema()->GetStickerKitDefinition( kitID ) : NULL;
+				if ( !kit || !V_strncmp( kit->sName.String(), "spray_", 6 ) ) return false;
+				wear = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Wear, 0 );
+				scale = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Scale, 1 );
+				rotation = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Rotation, 0 );
+				if ( !IsFinite( wear ) || wear < 0 || wear > 1 || !IsFinite( rotation ) || rotation < -360 || rotation > 360
+					|| !IsFinite( scale ) || scale <= 0 || !IsFinite( kit->flScaleMax ) || !IsFinite( kit->flScaleMin )
+					|| kit->flScaleMax <= 0 || kit->flScaleMax > kit->flScaleMin
+					|| ( scale != 1 && ( scale < kit->flScaleMax || scale > kit->flScaleMin ) ) ) return false;
+			}
+			// Nine significant digits preserve every stored float on the wire.
+			command += CFmtStr( " %u %.9g %.9g %.9g", kitID, wear, scale, rotation );
+		}
+		return command.Length() < CCommand::MaxCommandLength();
+	}
+
 	// [CSGO2019] Route-A: report one slot's locally stored choice to the server (see the
 	// csgo2019_loadout_set command in the server's cs_player.cpp).
 	void Helper_SendLoadoutSlotToServer( const char *szTeam, int nTeam, int nSlot )
@@ -149,9 +180,11 @@ namespace
 			FindAttribute_UnsafeBitwiseCast<attrib_value_t>(pItem,wearAttr,&wear);
 			bool stattrak=pItem->FindAttribute(killAttr,&kills);
 			pItem->FindAttribute(musicAttr,&music);
-			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s %llu %d %d %.6f %.0f %d %u %u",szTeam,
+			CUtlString command(CFmtStr("csgo2019_loadout_set %s %s %llu %d %d %.6f %.0f %d %u %u",szTeam,
 				g_szLoadoutStringsSubPositions[nSlot],pItem->GetItemID(),pItem->GetItemIndex(),
 				pItem->GetCustomPaintKitIndex(),wear,seed,stattrak ? 1 : 0,kills,music));
+			if ( Helper_AppendLoadoutStickers( pItem, command ) ) engine->ServerCmd( command.Get() );
+			else Warning( "[offline inventory] invalid sticker loadout for item %llu\n", pItem->GetItemID() );
 		}
 		else
 			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s %llu",szTeam,g_szLoadoutStringsSubPositions[nSlot],Helper_GetItemViewID(pItem)));
@@ -245,6 +278,12 @@ CON_COMMAND( csgo2019_inventory_weapon_status_client, "Print the active weapon's
 	Msg("[offline weapon client] entity=%d id=%llu def=%d paint=%d account=%u soc=%d wear=%.6f seed=%.0f stattrak=%d kills=%u materials=%d clip=%d reserve=%d\n",
 		weapon->entindex(),item->GetItemID(),item->GetItemIndex(),item->GetCustomPaintKitIndex(),item->GetAccountID(),
 		item->GetSOCData()!=NULL,wear,seed,stattrak,kills,weapon->GetCustomMaterialCount(),weapon->Clip1(),weapon->GetReserveAmmoCount(AMMO_POSITION_PRIMARY));
+	for ( int slot = 0; slot < item->GetNumSupportedStickerSlots() && slot < g_nNumStickerAttrs; ++slot )
+		Msg( "[offline weapon client sticker] slot=%d kit=%u wear=%.9g scale=%.9g rotation=%.9g\n", slot,
+			item->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ),
+			item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Wear, 0 ),
+			item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Scale, 1 ),
+			item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Rotation, 0 ) );
 }
 
 // team + slot -> the item id currently equipped in that loadout slot ("" when empty)

@@ -8,6 +8,7 @@
 
 #include "csgo_popup_manager.h"
 #include "panorama/ui_context_menu_manager.h"
+#include "panorama/uievents.h"
 #include "csgo_ui_tooltip_manager.h"
 #include "panorama/controls/movieplayer.h"
 #include "panorama/popups/ui_popup_generic.h"
@@ -24,6 +25,7 @@
 #include "econ_item_view.h"
 #include "gametypes/igametypes.h"
 #include "sharedInterface.h"
+#include <stdlib.h>
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -243,7 +245,21 @@ static bool InventorySmokeIsItemID( const char *pszID, bool bAllowZero )
 		( nLength < 20 || V_strcmp( pszID, "18446744073709551615" ) <= 0 );
 }
 
-CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items; categories-ui only inspects categories and original listers; loot-result-ui only previews and closes the existing crate popup." )
+static bool InventorySmokeIsTemporaryGame()
+{
+	const char *pszTemp = getenv( "TEMP" );
+	if ( !pszTemp || !*pszTemp ) return false;
+	char szGame[MAX_PATH], szAllowed[MAX_PATH];
+	V_strncpy( szGame, engine->GetGameDirectory(), sizeof( szGame ) );
+	V_snprintf( szAllowed, sizeof( szAllowed ), "%s/csgo2019_work/", pszTemp );
+	V_FixSlashes( szGame, '/' );
+	V_FixSlashes( szAllowed, '/' );
+	V_RemoveDotSlashes( szGame );
+	V_RemoveDotSlashes( szAllowed );
+	return !V_strnicmp( szGame, szAllowed, V_strlen( szAllowed ) );
+}
+
+CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | stickers <itemID> | sticker-ui <toolID> <subjectID> | sticker-preview-ui <slot> | sticker-apply-ui | scrape-ui <subjectID> | scrape-slot-ui <slot> | sticker-confirm-ui <0|1> | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume selected items. Sticker UI tests require a game under TEMP/csgo2019_work; apply consumes the selected sticker, scrape wears/removes the selected slot; confirm 0 accepts removal, 1 cancels." )
 {
 	const char *pszOperation = args.ArgC() > 1 ? args[ 1 ] : "";
 	const bool bStatus = !V_strcmp( pszOperation, "status" ) && args.ArgC() == 2;
@@ -261,17 +277,63 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui
 	const bool bCloseUI = !V_strcmp( pszOperation, "close-ui" ) && args.ArgC() == 2;
 	const bool bNewItemsUI = !V_strcmp( pszOperation, "new-items-ui" ) && args.ArgC() == 2;
 	const bool bContinueUI = !V_strcmp( pszOperation, "continue-ui" ) && args.ArgC() == 2;
-	if ( !bStatus && !bCategories && !bOpen && !bCraft && !bAck && !bWear && !bLoot && !bLootResultUI && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
+	const bool bStickers = !V_strcmp( pszOperation, "stickers" ) && args.ArgC() == 3;
+	const bool bStickerUI = !V_strcmp( pszOperation, "sticker-ui" ) && args.ArgC() == 4;
+	const bool bStickerPreviewUI = !V_strcmp( pszOperation, "sticker-preview-ui" ) && args.ArgC() == 3;
+	const bool bStickerApplyUI = !V_strcmp( pszOperation, "sticker-apply-ui" ) && args.ArgC() == 2;
+	const bool bScrapeUI = !V_strcmp( pszOperation, "scrape-ui" ) && args.ArgC() == 3;
+	const bool bScrapeSlotUI = !V_strcmp( pszOperation, "scrape-slot-ui" ) && args.ArgC() == 3;
+	const bool bStickerConfirmUI = !V_strcmp( pszOperation, "sticker-confirm-ui" ) && args.ArgC() == 3;
+	const bool bStickerSlotUI = bStickerPreviewUI || bScrapeSlotUI;
+	if ( !bStatus && !bCategories && !bOpen && !bCraft && !bAck && !bWear && !bLoot && !bLootResultUI && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI && !bStickers && !bStickerUI && !bStickerPreviewUI && !bStickerApplyUI && !bScrapeUI && !bScrapeSlotUI && !bStickerConfirmUI )
 	{
-		Warning( "[inventory smoke] usage: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		Warning( "[inventory smoke] usage: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | stickers <itemID> | sticker-ui <toolID> <subjectID> | sticker-preview-ui <slot> | sticker-apply-ui | scrape-ui <subjectID> | scrape-slot-ui <slot> | sticker-confirm-ui <0|1> | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		return;
+	}
+	if ( ( bStickerUI || bStickerSlotUI || bStickerApplyUI || bScrapeUI || bStickerConfirmUI ) && !InventorySmokeIsTemporaryGame() )
+	{
+		Warning( "[inventory smoke] sticker UI tests require a temporary game under TEMP/csgo2019_work\n" );
+		return;
+	}
+	if ( bStickerConfirmUI )
+	{
+		if ( V_strlen( args[ 2 ] ) != 1 || ( args[ 2 ][ 0 ] != '0' && args[ 2 ][ 0 ] != '1' ) )
+		{
+			Warning( "[inventory smoke] sticker-confirm-ui expects 0 (remove) or 1 (cancel)\n" );
+			return;
+		}
+		CUI_PopupManager *pManager = GetTopmostPopupManager();
+		bool bScrapePopup = false;
+		if ( pManager ) for ( int i = 0; i < pManager->GetChildCount(); ++i )
+		{
+			CUI_Popup *pPopup = dynamic_cast< CUI_Popup * >( pManager->GetChild( i ) );
+			if ( pPopup && pManager->IsPopupVisible( pPopup ) &&
+				!V_strncmp( pPopup->GetAttribute( "sticker-and-itemtosticker", "" ), "remove,", 7 ) ) bScrapePopup = true;
+		}
+		if ( bScrapePopup ) for ( int i = pManager->GetChildCount() - 1; i >= 0; --i )
+		{
+			CUI_Popup *pPopup = dynamic_cast< CUI_Popup * >( pManager->GetChild( i ) );
+			if ( !pPopup || !pManager->IsPopupVisible( pPopup ) ) continue;
+			CUI_Popup_Generic *pGeneric = dynamic_cast< CUI_Popup_Generic * >( pPopup );
+			panorama::CPanel2D *pButton = pGeneric ? pGeneric->FindChildTraverse( args[ 2 ][ 0 ] == '0' ? "Button0" : "Button1" ) : NULL;
+			if ( pButton && pButton->BIsVisible() && pButton->IsEnabled() )
+			{
+				Msg( "[inventory smoke] CALL original sticker removal confirmation Button%s\n", args[ 2 ] );
+				panorama::DispatchEvent( panorama::Activated(), pButton, panorama::k_ePanelEventSourceProgram );
+				return;
+			}
+			break; // Never activate a generic popup covered by another visible popup.
+		}
+		Warning( "[inventory smoke] original sticker removal confirmation/button unavailable\n" );
 		return;
 	}
 	CUtlString ids;
 	for ( int i = 2; i < args.ArgC(); ++i )
 	{
-		if ( !InventorySmokeIsItemID( args[ i ], bOpen && i == 3 ) )
+		if ( bStickerSlotUI ? ( V_strlen( args[ i ] ) != 1 || args[ i ][ 0 ] < '0' || args[ i ][ 0 ] > '4' ) :
+			!InventorySmokeIsItemID( args[ i ], bOpen && i == 3 ) )
 		{
-			Warning( "[inventory smoke] invalid item ID: argument %d must be a decimal uint64 string\n", i );
+			Warning( "[inventory smoke] invalid argument %d: expected %s\n", i, bStickerSlotUI ? "sticker slot 0..4" : "decimal uint64 item ID" );
 			return;
 		}
 		if ( i > 2 )
@@ -279,6 +341,25 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui
 		ids += "'";
 		ids += args[ i ];
 		ids += "'";
+	}
+	if ( bStickers )
+	{
+		const CEconItemView *pItem = CEconItemView::FindOrCreateEconItemViewForItemID( Q_atoui64( args[ 2 ] ) );
+		if ( !pItem || !pItem->IsValid() )
+		{
+			Warning( "[inventory smoke] unknown sticker subject %s\n", args[ 2 ] );
+			return;
+		}
+		const int nSlots = pItem->GetNumSupportedStickerSlots();
+		Msg( "[inventory smoke] STICKERS id=%s def=%d slots=%d cache=%s\n", args[ 2 ], pItem->GetItemIndex(), nSlots,
+			const_cast< CEconItemView * >( pItem )->GenerateCachedInventoryImageName() );
+		// A standalone sticker stores its kit in slot zero despite having no model slots.
+		for ( int nSlot = 0; nSlot < ( pItem->GetItemIndex() == 1209 ? MAX( nSlots, 1 ) : nSlots ); ++nSlot )
+			Msg( "[inventory smoke] STICKER id=%s slot=%d kit=%u wear=%.9g scale=%.9g rotation=%.9g\n", args[ 2 ], nSlot,
+				pItem->GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 ),
+				pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f ),
+				pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Scale, 1.0f ),
+				pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Rotation, 0.0f ) );
 	}
 	if ( bWear && args.ArgC() == 4 )
 	{
@@ -324,6 +405,112 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui
 				if ( nBatch ) Msg( "[inventory categories] ITEMS %s/%s ids=%s\n", pCategory->GetName(), pLeaf->GetName(), itemIDs.Get() );
 			}
 		}
+	}
+	if ( bStickerSlotUI || bStickerApplyUI )
+	{
+		panorama::IUIPanel *pRoot = pMenu->UIPanel();
+		while ( pRoot->GetParent() ) pRoot = pRoot->GetParent();
+		panorama::IUIPanel *pPopup = pRoot->FindChildTraverse( "CanStickerItemModel" );
+		while ( pPopup && !*pPopup->GetAttribute( "sticker-and-itemtosticker", "" ) ) pPopup = pPopup->GetParent();
+		if ( !pPopup )
+		{
+			Warning( "[inventory smoke] open an original sticker popup first\n" );
+			return;
+		}
+		// Use original button handlers in their own popup context. Selecting a
+		// position does not submit a tool; only apply/scrape activate those actions.
+		CFmtStrN< 8192 > stickerScript( R"JS((function(operation, slot) {
+            try {
+                var popup = $.GetContextPanel();
+                var pair = popup.GetAttributeString('sticker-and-itemtosticker', '').split(',');
+                var removing = pair[0] === 'remove';
+                function button(id) {
+                    var p = popup.FindChildTraverse(id);
+                    if (!p || !p.visible || !p.enabled || p.BHasClass('hidden')) throw new Error('original button unavailable: ' + id);
+                    return p;
+                }
+                function activate(p) { $.DispatchEvent('Activated', p, 'mouse'); }
+                if (operation === 'scrape-slot-ui') {
+                    if (!removing) throw new Error('not a scrape popup');
+                    var list = popup.FindChildInLayoutFile('StickersToRemove');
+                    var occupied = [], count = InventoryAPI.GetItemStickerSlotCount(pair[1]);
+                    for (var i = 0; i < count; ++i)
+                        if (InventoryAPI.GetItemStickerImageBySlot(pair[1], i)) occupied.push(i);
+                    var index = occupied.indexOf(slot), children = list && list.Children();
+                    if (index < 0 || !children || children.length !== occupied.length) throw new Error('occupied slot/button mismatch');
+                    var scrape = children[index];
+                    if (!scrape.visible || !scrape.enabled) throw new Error('scrape button unavailable');
+                    $.Msg('[inventory smoke] CALL original scrape button subject=' + pair[1] + ' slot=' + slot);
+                    activate(scrape);
+                } else {
+                    if (removing) throw new Error('not an apply popup');
+                    if (operation === 'sticker-preview-ui') {
+                        if (slot >= InventoryAPI.GetItemStickerSlotCount(pair[1]) || InventoryAPI.GetItemStickerImageBySlot(pair[1], slot))
+                            throw new Error('requested slot is not empty/supported');
+                        // Continue records the private active index using the original handler.
+                        activate(button('CanStickerContinue'));
+                        for (var n = 0; popup.GetAttributeString('selectedstickerslot', '') !== String(slot) && n < 5; ++n) {
+                            activate(button('CanStickerNextPos'));
+                            activate(button('CanStickerContinue'));
+                        }
+                        if (popup.GetAttributeString('selectedstickerslot', '') !== String(slot)) throw new Error('original position switch failed');
+                        $.Msg('[inventory smoke] UI original sticker preview subject=' + pair[1] + ' slot=' + slot);
+                    } else {
+                        if (!popup.GetAttributeString('selectedstickerslot', '')) activate(button('CanStickerContinue'));
+                        $.Msg('[inventory smoke] CALL original sticker apply tool=' + pair[0] + ' subject=' + pair[1] + ' slot=' + popup.GetAttributeString('selectedstickerslot', ''));
+                        activate(button('AsyncItemWorkAcceptConfirm'));
+                    }
+                }
+            } catch (e) { $.Msg('[inventory smoke] FAIL ' + operation + ': ' + e); }
+        })('%s', %d);)JS", pszOperation, bStickerSlotUI ? atoi( args[ 2 ] ) : -1 );
+		UIEngine()->RunScript( pPopup, stickerScript.Get(), "csgo_inventory_sticker_ui", 0, 0, false, false );
+		return;
+	}
+	if ( bStatus || bStickers || bStickerUI || bScrapeUI )
+	{
+		// Keep this separate from the general smoke script: MSVC limits each
+		// individual string constant to 16 KB, irrespective of CFmtStr capacity.
+		static const char *s_pszStickerSmoke = R"JS((function(operation, ids) {
+            try {
+                if (operation === 'stickers') {
+                    var slots = [];
+                    for (var i = 0; i < InventoryAPI.GetItemStickerSlotCount(ids[0]); ++i)
+                        slots.push({ slot: i, image: InventoryAPI.GetItemStickerImageBySlot(ids[0], i) });
+                    $.Msg('[inventory smoke] STICKER IMAGES ' + JSON.stringify({ id: ids[0], slots: slots }));
+                } else if (operation === 'sticker-ui' || operation === 'scrape-ui') {
+                    var remove = operation === 'scrape-ui', subject = ids[remove ? 0 : 1];
+                    var count = InventoryAPI.GetItemStickerSlotCount(subject);
+                    if (!InventoryAPI.IsItemInfoValid(subject) || !count) throw new Error('sticker subject has no supported slots');
+                    var occupied = 0;
+                    for (var i = 0; i < count; ++i)
+                        if (InventoryAPI.GetItemStickerImageBySlot(subject, i)) ++occupied;
+                    if (remove ? !occupied : occupied === count)
+                        throw new Error(remove ? 'subject has no stickers' : 'subject has no empty sticker slot');
+                    if (!remove && (!InventoryAPI.IsItemInfoValid(ids[0]) || !ItemInfo.ItemMatchDefName(ids[0], 'sticker')))
+                        throw new Error('invalid sticker tool');
+                    UiToolkitAPI.ShowCustomLayoutPopupParameters('',
+                        'file://{resources}/layout/popups/popup_capability_can_sticker.xml',
+                        'sticker-and-itemtosticker=' + (remove ? 'remove' : ids[0]) + ',' + subject +
+                        '&asyncworktype=' + (remove ? 'remove_sticker' : 'can_sticker'));
+                    $.Msg('[inventory smoke] UI original ' + operation + ' subject=' + subject);
+                }
+                var root = $.GetContextPanel();
+                while (root.GetParent()) root = root.GetParent();
+                var model = root.FindChildTraverse('CanStickerItemModel'), popup = model;
+                while (popup && !popup.GetAttributeString('sticker-and-itemtosticker', '')) popup = popup.GetParent();
+                var list = popup && popup.FindChildTraverse('StickersToRemove');
+                $.Msg('[inventory smoke] STICKER STATUS ' + JSON.stringify({
+                    popup: !!popup,
+                    pair: popup ? popup.GetAttributeString('sticker-and-itemtosticker', '') : '',
+                    selectedSlot: popup ? popup.GetAttributeString('selectedstickerslot', '') : '',
+                    modelSubject: model ? String(model.Data().id || '') : '',
+                    scrapeButtons: list ? list.Children().length : 0
+                }));
+            } catch (e) { $.Msg('[inventory smoke] FAIL ' + operation + ': ' + e); }
+        }))JS";
+		CFmtStrN< 8192 > stickerScript( "%s('%s',[%s]);", s_pszStickerSmoke, pszOperation, ids.String() );
+		UIEngine()->RunScript( pMenu->UIPanel(), stickerScript.Get(), "csgo_inventory_sticker_smoke", 0, 0, false, false );
+		if ( !bStatus ) return;
 	}
 	if ( bLootResultUI )
 	{
