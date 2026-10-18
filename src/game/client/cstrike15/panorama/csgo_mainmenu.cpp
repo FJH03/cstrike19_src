@@ -243,10 +243,11 @@ static bool InventorySmokeIsItemID( const char *pszID, bool bAllowZero )
 		( nLength < 20 || V_strcmp( pszID, "18446744073709551615" ) <= 0 );
 }
 
-CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items; loot-result-ui only previews and closes the existing crate popup." )
+CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items; categories-ui only inspects categories and original listers; loot-result-ui only previews and closes the existing crate popup." )
 {
 	const char *pszOperation = args.ArgC() > 1 ? args[ 1 ] : "";
 	const bool bStatus = !V_strcmp( pszOperation, "status" ) && args.ArgC() == 2;
+	const bool bCategories = !V_strcmp( pszOperation, "categories-ui" ) && args.ArgC() == 2;
 	const bool bOpen = ( !V_strcmp( pszOperation, "open" ) || !V_strcmp( pszOperation, "open-ui" ) ) &&
 		( args.ArgC() == 3 || args.ArgC() == 4 );
 	const bool bCraft = !V_strcmp( pszOperation, "craft" ) && args.ArgC() == 12;
@@ -260,9 +261,9 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID
 	const bool bCloseUI = !V_strcmp( pszOperation, "close-ui" ) && args.ArgC() == 2;
 	const bool bNewItemsUI = !V_strcmp( pszOperation, "new-items-ui" ) && args.ArgC() == 2;
 	const bool bContinueUI = !V_strcmp( pszOperation, "continue-ui" ) && args.ArgC() == 2;
-	if ( !bStatus && !bOpen && !bCraft && !bAck && !bWear && !bLoot && !bLootResultUI && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
+	if ( !bStatus && !bCategories && !bOpen && !bCraft && !bAck && !bWear && !bLoot && !bLootResultUI && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
 	{
-		Warning( "[inventory smoke] usage: status | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		Warning( "[inventory smoke] usage: status | categories-ui | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
 		return;
 	}
 	CUtlString ids;
@@ -295,6 +296,34 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID
 	{
 		Warning( "[inventory smoke] main menu is not loaded\n" );
 		return;
+	}
+	if ( bCategories )
+	{
+		CPlayerInventory::CClientInventoryViewTier *pRoot = CPlayerInventory::CClientInventoryViewTier::GetClientInventoryView();
+		FOR_EACH_VEC( pRoot->m_vecChildren, i )
+		{
+			CPlayerInventory::CClientInventoryViewTier *pCategory = pRoot->m_vecChildren[ i ];
+			FOR_EACH_VEC( pCategory->m_vecChildren, j )
+			{
+				CPlayerInventory::CClientInventoryViewTier *pLeaf = pCategory->m_vecChildren[ j ];
+				Msg( "[inventory categories] TIER %s/%s count=%d\n", pCategory->GetName(), pLeaf->GetName(), pLeaf->m_Items.Count() );
+				CUtlString itemIDs;
+				int nBatch = 0;
+				FOR_EACH_MAP( pLeaf->m_Items, k )
+				{
+					const CEconItemView *pItem = pLeaf->m_Items.Key( k );
+					if ( itemIDs.Length() ) itemIDs += ",";
+					itemIDs += CFmtStr( "%llu", pItem->GetItemID() ? pItem->GetItemID() : pItem->GetFauxItemIDFromDefinitionIndex() );
+					if ( ++nBatch == 40 )
+					{
+						Msg( "[inventory categories] ITEMS %s/%s ids=%s\n", pCategory->GetName(), pLeaf->GetName(), itemIDs.Get() );
+						itemIDs = "";
+						nBatch = 0;
+					}
+				}
+				if ( nBatch ) Msg( "[inventory categories] ITEMS %s/%s ids=%s\n", pCategory->GetName(), pLeaf->GetName(), itemIDs.Get() );
+			}
+		}
 	}
 	if ( bLootResultUI )
 	{
@@ -399,7 +428,30 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID
         }));
     }
     try {
-        if (operation === 'loot') {
+        if (operation === 'categories-ui') {
+            $.DispatchEvent('OpenInventory');
+            $.Schedule(0.5, function () {
+                try {
+                    var root = panel;
+                    while (root.GetParent()) root = root.GetParent();
+                    InventoryAPI.GetCategories().split(',').filter(Boolean).forEach(function (group) {
+                        var category = root.FindChildTraverse(group);
+                        var list = category && category.FindChildTraverse(group + '-List');
+                        if (!list) throw new Error('missing original inventory lister: ' + group);
+                        var leaves = InventoryAPI.GetSubCategories(group).split(',').filter(Boolean);
+                        leaves.forEach(function (leaf) {
+                            var meta = JSON.parse(InventoryAPI.GetInventoryStructureJSON(group, leaf, ''));
+                            var button = category.FindChildTraverse(leaf + 'Btn');
+                            var labels = button ? button.Children().filter(function (p) { return typeof p.text === 'string'; }).map(function (p) { return p.text; }) : [];
+                            $.DispatchEvent('SetInventoryFilter', list, group, leaf, 'any', 'inv_sort_age', '', '');
+                            $.Msg('[inventory categories] UI ' + JSON.stringify({ group: group, leaf: leaf, metadata: meta, labels: labels, count: list.count }));
+                        });
+                        $.DispatchEvent('SetInventoryFilter', list, group, 'any', 'any', 'inv_sort_age', '', '');
+                    });
+                    $.Msg('[inventory categories] COMPLETE');
+                } catch (e) { $.Msg('[inventory categories] FAIL ' + e); }
+            });
+        } else if (operation === 'loot') {
             var count = InventoryAPI.GetLootListItemsCount(ids[0]), entries = [];
             for (var i = 0; i < count; ++i) entries.push(InventoryAPI.GetLootListItemIdByIndex(ids[0], i));
             $.Msg('[inventory smoke] LOOT ' + JSON.stringify({
@@ -562,7 +614,7 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID
         $.Msg('[inventory smoke] FAIL ' + operation + ': ' + e);
     }
 }))JS";
-	CFmtStrN< 16384 > script( "%s('%s',[%s]);", s_pszInventorySmoke, pszOperation, ids.String() );
+	CFmtStrN< 24576 > script( "%s('%s',[%s]);", s_pszInventorySmoke, pszOperation, ids.String() );
 	UIEngine()->RunScript( pMenu->UIPanel(), script.Get(), "csgo_inventory_smoke", 0, 0, false, false );
 }
 
