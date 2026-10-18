@@ -276,7 +276,7 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
 
 ### 13.4 调试工具链
 
-- **逆向工具**：REA `E:\rea-runtime\rea.cmd`；ida-pro-mcp `E:\ida-pro-mcp`；IDA `E:\ida`。配置与 Python 入口见 `tools\PATHS.md` §5。
+- **逆向工具**：ida-pro-mcp `E:\ida-pro-mcp`；IDA `E:\ida`。配置与 Python 入口见 `tools\PATHS.md` §5。
 
 - **WER 全内存 dump**：`C:\MyDump\csgo_win64.exe.<pid>.dmp`（目录由注册表 LocalDumps 决定，见 `tools\PATHS.md`）
 - **调试器**：微软商店版 WinDbg 的命令行别名 `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe`

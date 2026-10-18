@@ -15,5 +15,5 @@
 | 手动诊断 | `capture_window.ps1`、`capture_debug_output.ps1` |
 | UI 事件注册 | `gen_uievent_shim.py` |
 
-逆向分析使用本机 REA / ida-pro-mcp，入口与配置见 [PATHS.md](PATHS.md#5-逆向工具)。
+逆向分析使用本机 IDA / ida-pro-mcp，入口与配置见 [PATHS.md](PATHS.md#5-逆向工具)。
 视频和音频实现说明分别见 [video_player](video_player/README.md)、[vaudio_miles](vaudio_miles/README.md)。
