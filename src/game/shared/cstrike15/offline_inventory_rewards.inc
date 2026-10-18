@@ -1,6 +1,10 @@
 // Included inside offline_inventory_client.inc's anonymous namespace.
 // Selection follows the local csgo_gc case-opening implementation. Hidden pools
 // must be supplied locally; never turn a missing rare pool into a gun-only case.
+static ConVar csgo2019_inventory_unusual_chance( "csgo2019_inventory_unusual_chance", "-1", FCVAR_RELEASE,
+	"Offline case test: -1 uses normal odds; 0..100 overrides the rare special item chance in percent. Not saved.",
+	true, -1.0f, true, 100.0f );
+
 struct OfflineInventoryReward
 {
 	uint64 faux;
@@ -179,11 +183,25 @@ static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInvento
 	// csgo_gc/config.h defaults: draw among present rarities first, then
 	// uniformly within the selected rarity, independent of its item count.
 	const float weights[8]={0,10000000,2000000,400000,80000,16000,3200,1280};
-	int counts[8]={0}; float total=0;
+	int counts[8]={0};
 	FOR_EACH_VEC(entries,i) ++counts[entries[i].rarity];
-	for ( int rarity=1; rarity<=7; ++rarity ) if ( counts[rarity] ) total+=weights[rarity];
-	const float roll=RandomFloat(0,total); float sum=0; int rarity=0;
-	for ( int i=1; i<=7; ++i ) if ( counts[i] ) { sum+=weights[i]; rarity=i; if ( roll<sum ) break; }
+	int rarity=0, maxRarity=7;
+	const float testChance=csgo2019_inventory_unusual_chance.GetFloat();
+	if ( hasUnusual && counts[7] && IsFinite(testChance) && testChance>=0 )
+	{
+		// Only override an existing, fully validated special pool. Keep the
+		// relative normal-rarity weights when this test draw is not special.
+		maxRarity=6;
+		if ( testChance>=100 || (testChance>0 && RandomFloat(0,100)<testChance) ) rarity=7;
+	}
+	if ( !rarity )
+	{
+		float total=0;
+		for ( int i=1; i<=maxRarity; ++i ) if ( counts[i] ) total+=weights[i];
+		if ( total<=0 ) return false;
+		const float roll=RandomFloat(0,total); float sum=0;
+		for ( int i=1; i<=maxRarity; ++i ) if ( counts[i] ) { sum+=weights[i]; rarity=i; if ( roll<sum ) break; }
+	}
 	if ( !rarity ) return false;
 	int choice=RandomInt(0,counts[rarity]-1);
 	FOR_EACH_VEC(entries,i)

@@ -243,7 +243,7 @@ static bool InventorySmokeIsItemID( const char *pszID, bool bAllowZero )
 		( nLength < 20 || V_strcmp( pszID, "18446744073709551615" ) <= 0 );
 }
 
-CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items." )
+CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>. Open/craft actions consume the explicitly selected items; loot-result-ui only previews and closes the existing crate popup." )
 {
 	const char *pszOperation = args.ArgC() > 1 ? args[ 1 ] : "";
 	const bool bStatus = !V_strcmp( pszOperation, "status" ) && args.ArgC() == 2;
@@ -252,15 +252,17 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID>
 	const bool bCraft = !V_strcmp( pszOperation, "craft" ) && args.ArgC() == 12;
 	const bool bAck = !V_strcmp( pszOperation, "ack" ) && args.ArgC() == 3;
 	const bool bWear = !V_strcmp( pszOperation, "wear" ) && ( args.ArgC() == 3 || args.ArgC() == 4 );
+	const bool bLoot = !V_strcmp( pszOperation, "loot" ) && args.ArgC() == 3;
+	const bool bLootResultUI = !V_strcmp( pszOperation, "loot-result-ui" ) && args.ArgC() == 3;
 	const bool bKeyMenu = ( !V_strcmp( pszOperation, "key-menu" ) || !V_strcmp( pszOperation, "key-open-ui" ) ||
 		!V_strcmp( pszOperation, "key-open-ui-quiet" ) ) && args.ArgC() == 4;
 	const bool bPreviewUI = !V_strcmp( pszOperation, "preview-ui" ) && args.ArgC() == 3;
 	const bool bCloseUI = !V_strcmp( pszOperation, "close-ui" ) && args.ArgC() == 2;
 	const bool bNewItemsUI = !V_strcmp( pszOperation, "new-items-ui" ) && args.ArgC() == 2;
 	const bool bContinueUI = !V_strcmp( pszOperation, "continue-ui" ) && args.ArgC() == 2;
-	if ( !bStatus && !bOpen && !bCraft && !bAck && !bWear && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
+	if ( !bStatus && !bOpen && !bCraft && !bAck && !bWear && !bLoot && !bLootResultUI && !bKeyMenu && !bPreviewUI && !bCloseUI && !bNewItemsUI && !bContinueUI )
 	{
-		Warning( "[inventory smoke] usage: status | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
+		Warning( "[inventory smoke] usage: status | loot <crateID> | loot-result-ui <previewID> | wear <itemID> [compareID] | new-items-ui | continue-ui | close-ui | preview-ui <itemID> | key-menu/key-open-ui/key-open-ui-quiet <keyID> <crateID> | open/open-ui <crateID> [keyID] | craft <10 item IDs> | ack <rewardID>\n" );
 		return;
 	}
 	CUtlString ids;
@@ -292,6 +294,46 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID>
 	if ( !pMenu )
 	{
 		Warning( "[inventory smoke] main menu is not loaded\n" );
+		return;
+	}
+	if ( bLootResultUI )
+	{
+		panorama::IUIPanel *pRoot = pMenu->UIPanel();
+		while ( pRoot->GetParent() ) pRoot = pRoot->GetParent();
+		panorama::IUIPanel *pPopup = pRoot->FindChildTraverse( "DecodableItemsScroll" );
+		while ( pPopup && !*pPopup->GetAttribute( "key-and-case", "" ) ) pPopup = pPopup->GetParent();
+		if ( !pPopup )
+		{
+			Warning( "[inventory smoke] open a crate preview first; no items were consumed\n" );
+			return;
+		}
+		// Exercise only the original presentation functions. Close before their
+		// reveal timer can acknowledge an item; never submit UseTool or a reward event.
+		CFmtStrN< 2048 > previewScript( R"JS((function(id) {
+            var p = $.GetContextPanel(), scroll = p.FindChildInLayoutFile('DecodableItemsScroll');
+            if (!scroll.BHasClass('hidden') || !InventoryAPI.IsValidItemID(id)) return;
+            var pair = p.GetAttributeString('key-and-case', '').split(',');
+            var count = InventoryAPI.GetLootListItemsCount(pair[1]);
+            if (typeof count !== 'number' || count <= 1) return;
+            var bar = p.FindChildInLayoutFile('PopUpInspectAsyncBar');
+            var accept = p.FindChildInLayoutFile('AsyncItemWorkAcceptConfirm');
+            if (!bar || bar.BHasClass('hidden') || !accept || !accept.visible || !accept.enabled) return;
+            accept.enabled = false;
+            CapabilityDecodable.UpdateScrollResultTile(0, 'crate_unlock', id);
+            CapabilityDecodable.ShowUnlockAnimation();
+            var remaining = 60;
+            function watch() {
+                if (scroll.BHasClass('hidden')) {
+                    if (--remaining > 0) $.Schedule(0.05, watch);
+                    else CapabilityDecodable.ClosePopUp();
+                    return;
+                }
+                $.Msg('[inventory smoke] UI preview only, no unlock request: ' + id);
+                $.Schedule(4.5, CapabilityDecodable.ClosePopUp);
+            }
+            watch();
+        })('%s');)JS", args[ 2 ] );
+		UIEngine()->RunScript( pPopup, previewScript.Get(), "csgo_inventory_loot_preview", 0, 0, false, false );
 		return;
 	}
 	// Observation starts only when this diagnostic is explicitly invoked. Keep
@@ -327,6 +369,7 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID>
         var root = panel;
         while (root.GetParent()) root = root.GetParent();
         var carousel = root.FindChildTraverse('AcknowledgeItemsCarousel');
+        var loot = root.FindChildTraverse('DecodableLootlist');
         var acknowledgeItems = [];
         if (carousel) carousel.Children().forEach(function (slot) {
             slot.Children().forEach(function (item) { if (/^[0-9]+$/.test(item.id)) acknowledgeItems.push(item.id); });
@@ -335,6 +378,11 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID>
             rewardEvents: state.rewards, events: state.events, lastReward: state.lastReward,
             popupCount: root.FindChildrenWithClassTraverse('PopupPanel').length,
             cratePopup: !!root.FindChildTraverse('DecodableItemsScroll'),
+            unusualLootTiles: loot ? loot.Children().filter(function (p) { return p.GetAttributeString('itemid', '') === '0'; }).length : 0,
+            unusualScrollTiles: ['ScrollList', 'ScrollListMagnified'].map(function (id) {
+                var list = root.FindChildTraverse(id);
+                return list ? list.FindChildrenWithClassTraverse('popup-decodable-wash-color-unusual').length : 0;
+            }),
             acknowledgePopup: !!root.FindChildTraverse('AcknowledgeItemsCarousel'),
             acknowledgeItems: acknowledgeItems,
             lastPreview: state.lastPreview || '',
@@ -351,7 +399,17 @@ CON_COMMAND( csgo_inventory_smoke, "Observe InventoryAPI: status | wear <itemID>
         }));
     }
     try {
-        if (operation === 'wear') {
+        if (operation === 'loot') {
+            var count = InventoryAPI.GetLootListItemsCount(ids[0]), entries = [];
+            for (var i = 0; i < count; ++i) entries.push(InventoryAPI.GetLootListItemIdByIndex(ids[0], i));
+            $.Msg('[inventory smoke] LOOT ' + JSON.stringify({
+                id: ids[0], count: count, entries: entries,
+                unusualImage: InventoryAPI.GetLootListUnusualItemImage(ids[0]),
+                unusualName: InventoryAPI.GetLootListUnusualItemName(ids[0]),
+                before: InventoryAPI.GetLootListItemIdByIndex(ids[0], -1),
+                after: InventoryAPI.GetLootListItemIdByIndex(ids[0], count)
+            }));
+        } else if (operation === 'wear') {
             ids.forEach(function (id) {
                 var certificate = InventoryAPI.GetItemCertificateInfo(id);
                 $.Msg('[inventory smoke] WEAR ' + JSON.stringify({

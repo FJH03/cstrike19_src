@@ -177,6 +177,10 @@ namespace
 			const item_list_entry_t &entry = entries[ i ];
 			if ( entry.m_bIsNestedList )
 				HelperJS_FlattenLootList( GetItemSchema()->GetLootListByIndex( entry.m_nItemDef ), items, ancestors );
+			else if ( entry.m_bIsUnusualList && entry.m_nItemDef == 0 )
+				// The public schema leaves private rare pools as a zero-definition
+				// entry. The original popup uses its "0" ID to load the gold tile.
+				items.AddToTail( entry );
 			else if ( entry.m_nItemDef > 0 && GetItemSchema()->GetItemDefinition( entry.m_nItemDef ) )
 				items.AddToTail( entry );
 		}
