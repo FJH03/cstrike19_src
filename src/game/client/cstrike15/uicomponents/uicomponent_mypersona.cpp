@@ -44,6 +44,12 @@ static void CL_LocalPersonaNameChanged( IConVar *pConVar, const char *pOldValue,
 	if ( pOldValue && V_strcmp( pOldValue, LocalPersona_GetName() ) == 0 )
 		return;
 
+	// The name can change while Panorama has no UI engine (startup config, or a match without
+	// the main menu); dispatch would dereference it. The menu re-reads the name when it is
+	// created, so losing the event there is fine.
+	if ( !panorama::UIEngine() )
+		return;
+
 	panorama::DispatchEvent( PanoramaComponent_MyPersona_NameChanged(), NULL );
 }
 
@@ -85,6 +91,10 @@ UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_MyPersona, MyPersona, "Local playe
 
 CUiComponent_MyPersona::CUiComponent_MyPersona()
 {
+	// [CSGO2019] Install the "name" watch here, not lazily in GetName(): no shipped script
+	// ever calls MyPersonaAPI.GetName() (playercard.js reads FriendsListAPI.GetFriendName),
+	// so the lazy install never ran and a rename never reached the player card.
+	EnsureLocalPersonaNameWatch();
 }
 
 CUiComponent_MyPersona::~CUiComponent_MyPersona()
