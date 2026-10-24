@@ -661,10 +661,13 @@ IMPLEMENT_SERVERCLASS_ST( CCSPlayer, DT_CSPlayer )
 END_SEND_TABLE()
 
 
+static const char *s_pszOfflineLoadoutJoinThink = "OfflineLoadoutJoin";
+
 BEGIN_DATADESC( CCSPlayer )
 
 	DEFINE_INPUTFUNC( FIELD_VOID, "OnRescueZoneTouch", RescueZoneTouch ),
 	DEFINE_THINKFUNC( PushawayThink ),
+	DEFINE_THINKFUNC( InitialOfflineLoadoutThink ),
 	DEFINE_FIELD( m_vecAutomoveTargetEnd, FIELD_POSITION_VECTOR )
 
 END_DATADESC()
@@ -727,6 +730,10 @@ ConCommand cc_CreatePredictionError( "CreatePredictionError", cc_CreatePredictio
 CCSPlayer::CCSPlayer()
 {
 	V_memset(m_bOfflineLoadoutReceived,0,sizeof(m_bOfflineLoadoutReceived));
+	m_bOfflineInitialJoinComplete = false;
+	m_bOfflineLoadoutJoinPending = false;
+	m_nOfflineLoadoutJoinTeam = TEAM_UNASSIGNED;
+	m_OfflineLoadoutJoinState = STATE_WELCOME;
 	m_flLastKnownAccumulatedWeaponEncumbrance = 1.0f;
 	m_flLastTimeComputedAccumulatedWeaponEncumbrance = 0.0f;
 
@@ -1515,6 +1522,10 @@ void CCSPlayer::SetCSSpawnLocation( Vector position, QAngle angle )
 
 void CCSPlayer::Spawn()
 {
+	// A forced spawn or a bot takeover must not leave a second join queued.
+	CancelInitialOfflineLoadoutWait();
+	if ( GetTeamNumber() == TEAM_CT || GetTeamNumber() == TEAM_TERRORIST )
+		m_bOfflineInitialJoinComplete = true;
 	DeleteParachute();
 
 	// [CSGO2019] Route-A loadout sync: this build has no GC, so the client keeps the player's
@@ -8262,6 +8273,9 @@ void CCSPlayer::ObserverRoundRespawn()
 
 void CCSPlayer::RoundRespawn()
 {
+	// The initial join resumes through GetIntoGame once its loadout is ready;
+	// a round restart must not bypass that wait and issue stock weapons first.
+	if ( m_bOfflineLoadoutJoinPending ) return;
 	if ( CSGameRules()->IsPlayingGunGame() )
 	{
 		bool resetScore = CSGameRules()->IsPlayingGunGameProgressive();
@@ -11605,6 +11619,45 @@ void CheckStartMoney( void )
 }
 */
 
+bool CCSPlayer::HasInitialOfflineLoadout() const
+{
+	const int team = GetTeamNumber();
+	return ( team == TEAM_CT || team == TEAM_TERRORIST )
+		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_MELEE]
+		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_SECONDARY0]
+		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_CLOTHING_HANDS];
+}
+
+void CCSPlayer::CancelInitialOfflineLoadoutWait()
+{
+	m_bOfflineLoadoutJoinPending = false;
+	m_nOfflineLoadoutJoinTeam = TEAM_UNASSIGNED;
+	SetContextThink( NULL, TICK_NEVER_THINK, s_pszOfflineLoadoutJoinThink );
+}
+
+void CCSPlayer::InitialOfflineLoadoutThink()
+{
+	if ( !m_bOfflineLoadoutJoinPending ) return;
+	// Never resume a stale join after a team/state change, disconnect, death,
+	// or a bot takeover. A fresh join request will establish its own wait.
+	if ( !IsConnected() || IsMarkedForDeletion() || IsFakeClient() || IsControllingBot()
+		|| GetTeamNumber() != m_nOfflineLoadoutJoinTeam || State_Get() != m_OfflineLoadoutJoinState )
+	{
+		CancelInitialOfflineLoadoutWait();
+		return;
+	}
+	if ( !HasInitialOfflineLoadout() )
+	{
+		SetNextThink( gpGlobals->curtime + 0.05f, s_pszOfflineLoadoutJoinThink );
+		return;
+	}
+	// The offline loading order requires the actual equipped spawn slots;
+	// elapsed time must never turn an incomplete report into stock equipment.
+	m_bOfflineInitialJoinComplete = true;
+	CancelInitialOfflineLoadoutWait();
+	GetIntoGame();
+}
+
 void CCSPlayer::GetIntoGame()
 {
 	// Set their model and if they're allowed to spawn right now, put them into the world.
@@ -11614,6 +11667,36 @@ void CCSPlayer::GetIntoGame()
 	m_flLastAction = gpGlobals->curtime;
 
 	CCSGameRules *MPRules = CSGameRules();
+	const bool bCanRespawn = MPRules->FPlayerCanRespawn( this );
+
+#if defined( NO_STEAM_GAMECOORDINATOR )
+	if ( m_bOfflineLoadoutJoinPending && ( GetTeamNumber() != m_nOfflineLoadoutJoinTeam
+		|| State_Get() != m_OfflineLoadoutJoinState ) )
+		CancelInitialOfflineLoadoutWait();
+	// Only the first human entry needs an acknowledgement of the spawn slots.
+	// Retain the existing observer/selection state until those slots arrive;
+	// nothing is spawned, equipped, or made solid in this loading window.
+	if ( !m_bOfflineInitialJoinComplete && !IsFakeClient() && !IsControllingBot()
+		&& ( GetTeamNumber() == TEAM_CT || GetTeamNumber() == TEAM_TERRORIST )
+		&& !MPRules->IsPlayingTraining() && bCanRespawn )
+	{
+		if ( !HasInitialOfflineLoadout() )
+		{
+			if ( !m_bOfflineLoadoutJoinPending )
+			{
+				m_bOfflineLoadoutJoinPending = true;
+				m_nOfflineLoadoutJoinTeam = GetTeamNumber();
+				m_OfflineLoadoutJoinState = State_Get();
+				engine->ClientCommand( edict(), "csgo2019_loadout_report" );
+				SetContextThink( &CCSPlayer::InitialOfflineLoadoutThink,
+					gpGlobals->curtime + 0.05f, s_pszOfflineLoadoutJoinThink );
+			}
+			return;
+		}
+		m_bOfflineInitialJoinComplete = true;
+	}
+	if ( m_bOfflineLoadoutJoinPending ) CancelInitialOfflineLoadoutWait();
+#endif
 
 /*	//MIKETODO: Escape gameplay ?
 	if ( ( MPRules->m_bMapHasEscapeZone == true ) && ( m_iTeam == TEAM_CT ) )
@@ -11631,7 +11714,7 @@ void CCSPlayer::GetIntoGame()
 
 	
 	//****************New Code by SupraFiend************
-	if ( !MPRules->FPlayerCanRespawn( this ) )
+	if ( !bCanRespawn )
 	{
 		// This player is joining in the middle of a round or is an observer. Put them directly into observer mode.
 		//pev->deadflag		= DEAD_RESPAWNABLE;
@@ -13987,6 +14070,10 @@ void CCSPlayer::OnOfflineLoadoutSlotReceived( int nTeam, int nSlot )
 	// menu changes apply on the next purchase/spawn, and never repaint pickups.
 	if ( m_bOfflineLoadoutReceived[nTeam][nSlot] ) return;
 	m_bOfflineLoadoutReceived[nTeam][nSlot] = true;
+	// Resume outside the client-command stack, after this inventory update is
+	// fully applied. No synchronous Spawn/GiveDefaultItems re-entry from here.
+	if ( m_bOfflineLoadoutJoinPending && HasInitialOfflineLoadout() )
+		SetNextThink( gpGlobals->curtime, s_pszOfflineLoadoutJoinThink );
 	if ( nTeam != GetTeamNumber() || !IsAlive() || IsBot() || IsControllingBot()
 		|| nSlot < LOADOUT_POSITION_MELEE || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON
 		|| ( CSGameRules() && CSGameRules()->IsPlayingTraining() ) ) return;
@@ -18327,6 +18414,7 @@ CCSBot* CCSPlayer::FindNearestControllableBot( bool bMustBeValidObserverTarget )
 // Offline inventories are registered too; release them before the player is gone.
 void CCSPlayer::UpdateOnRemove( void )
 {
+	CancelInitialOfflineLoadoutWait();
 	BaseClass::UpdateOnRemove();
 
 #if !defined( NO_STEAM ) && !defined( NO_STEAM_GAMECOORDINATOR )

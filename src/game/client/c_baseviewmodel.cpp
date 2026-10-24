@@ -24,6 +24,7 @@
 #include "iinput.h"
 #include "cs_shareddefs.h"
 #include "c_cs_player.h"
+#include "c_playerresource.h"
 
 #include "weapon_csbase.h"
 #include "econ_wearable.h"
@@ -1013,6 +1014,18 @@ void C_BaseViewModel::GetBoneControllers(float controllers[MAXSTUDIOBONECTRLS])
 	}
 }
 
+bool ShouldShowWearables( C_CSPlayer *pPlayer, C_EconEntity *pWearable )
+{
+	// Official client 730, 0x101EE230: ghost, fake-player and bot-control
+	// checks precede the wearable model's presence in the model table.
+	if ( !pPlayer || pPlayer->IsPlayerGhost() || !pWearable ) return false;
+	if ( g_PR && g_PR->IsFakePlayer(pPlayer->entindex()) ) return false;
+	if ( pPlayer->IsControllingBot() ) return false;
+	const CEconItemView *pItem = pWearable->GetEconItemView();
+	const char *szModel = pItem ? pItem->GetPlayerDisplayModel(pPlayer->GetTeamNumber()) : NULL;
+	return szModel && modelinfo->GetModelIndex(szModel) != -1;
+}
+
 void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 {
 	C_CSPlayer *pPlayer = ToCSPlayer( GetOwner() );
@@ -1068,22 +1081,13 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 	}
 	
 	// add gloves and sleeves
-	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( pPlayer->GetWearable() );
-	if ( pPlayer->IsControllingBot() || pPlayer->IsPlayerGhost() ) pWearable = NULL;
-	// Compare handle serials: a removed wearable resolves to NULL before its
-	// replacement/default arms arrive, so pointer comparison would keep stale gloves.
-	if ( m_hArmWearable.ChangedFrom( pWearable ) )
-	{
-		RemoveViewmodelArmModels();
-		m_hArmWearable = pWearable;
-	}
 	if ( pPlayer->m_pViewmodelArmConfig != NULL && m_vecViewmodelArmModels.Count() == 0 )
 	{
-		const CEconItemView *pGlove = pWearable ? pWearable->GetEconItemView() : NULL;
-		const char *szModel = pGlove && pGlove->IsValid() ? pGlove->GetPlayerDisplayModel( pPlayer->GetTeamNumber() ) : NULL;
-		if ( szModel && *szModel && modelinfo->GetModelIndex( szModel ) != -1 )
+		C_EconEntity *pWearable = dynamic_cast<C_EconEntity *>(pPlayer->GetWearable());
+		if ( ShouldShowWearables(pPlayer,pWearable) )
 		{
-			AddViewmodelArmModel( szModel, atoi( pPlayer->m_pViewmodelArmConfig->szSkintoneIndex ) );
+			// Official client 730, 0x101EE470: populate an empty arms list.
+			AddViewmodelWearable( pPlayer, pWearable );
 			const char *szSleeve = pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModelEconOverride;
 			AddViewmodelArmModel( szSleeve && *szSleeve ? szSleeve : pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModel );
 		}
@@ -1092,15 +1096,6 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 			AddViewmodelArmModel( pPlayer->m_pViewmodelArmConfig->szAssociatedGloveModel, atoi(pPlayer->m_pViewmodelArmConfig->szSkintoneIndex) );
 			AddViewmodelArmModel( pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModel );
 		}
-	}
-	if ( pWearable )
-	{
-		// The networked item holds viewmodel materials; the wearable owns
-		// its separate world materials. Never copy these onto the world glove.
-		CEconItemView *pGlove = pWearable->GetAttributeContainer()->GetItem();
-		pGlove->UpdateGeneratedMaterial();
-		if ( C_ViewmodelAttachmentModel *pArm = FindArmModelForLoadoutPosition( LOADOUT_POSITION_CLOTHING_HANDS ) )
-			pGlove->DuplicateCustomMaterialsToOther( pArm );
 	}
 
 
@@ -1146,34 +1141,53 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 
 }
 
+void C_BaseViewModel::AddViewmodelWearable( C_CSPlayer *pPlayer, C_EconEntity *pWearable )
+{
+	// Official client 730, 0x101EE2D0: the attachment retains its wearable,
+	// rather than inferring the associated item later from the model path.
+	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
+	if ( !pPlayer || !pItem || !pItem->IsValid() || !pItem->GetStaticData() ) return;
+	const char *szModel = pItem->GetPlayerDisplayModel( pPlayer->GetTeamNumber() );
+	const int nSkin = pPlayer->m_pViewmodelArmConfig ? atoi(pPlayer->m_pViewmodelArmConfig->szSkintoneIndex) : 0;
+	if ( C_ViewmodelAttachmentModel *pArm = AddViewmodelArmModel( szModel, nSkin ) )
+	{
+		pArm->SetAssociatedEconEntity( pWearable );
+		pPlayer->UpdateWearableCompositeMaterials(pItem->GetStaticData()->GetLoadoutSlot(pPlayer->GetTeamNumber()));
+	}
+}
+
+void C_BaseViewModel::RemoveViewmodelWearable( C_EconEntity *pWearable )
+{
+	// Official client 730, 0x101EE370: replace only this wearable's loadout slot.
+	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
+	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() ) return;
+	const loadout_positions_t nPosition = pItem->GetStaticData()->GetDefaultLoadoutSlot();
+	FOR_EACH_VEC_BACK( m_vecViewmodelArmModels, i )
+	{
+		C_ViewmodelAttachmentModel *pArm = m_vecViewmodelArmModels[i].Get();
+		C_EconEntity *pAssociated = pArm ? pArm->GetAssociatedEconEntity() : NULL;
+		const CEconItemView *pAssociatedItem = pAssociated ? pAssociated->GetEconItemView() : NULL;
+		if ( pAssociatedItem && pAssociatedItem->IsValid() && pAssociatedItem->GetStaticData()
+			&& pAssociatedItem->GetStaticData()->GetDefaultLoadoutSlot() == nPosition )
+		{
+			pArm->Remove();
+			m_vecViewmodelArmModels.Remove(i);
+			return;
+		}
+	}
+}
+
 C_ViewmodelAttachmentModel* C_BaseViewModel::FindArmModelForLoadoutPosition( loadout_positions_t nPosition ) const
 {
-	// [CSGO2019] Restored (was "Removed for partner depot"): return the arm model that belongs to
-	// the item equipped in that loadout slot. Only the hands slot has one - the econ glove.
-	C_CSPlayer *pPlayer = ToCSPlayer( const_cast< C_BaseViewModel * >( this )->GetOwner() );
-	if ( !pPlayer || nPosition != LOADOUT_POSITION_CLOTHING_HANDS )
-		return NULL;
-
-	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( pPlayer->GetWearable() );
-	if ( !pWearable )
-		return NULL;
-
-	const CEconItemView *pItem = pWearable->GetEconItemView();
-	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() )
-		return NULL;
-
-	const char *szModel = pItem->GetPlayerDisplayModel( pPlayer->GetTeamNumber() );
-	if ( !szModel || !*szModel )
-		return NULL;
-
+	// Official client 730, 0x101EE8B0: identify the slot through the associated
+	// wearable's item definition; MDL names are not an item/slot identity.
 	FOR_EACH_VEC( m_vecViewmodelArmModels, i )
 	{
 		C_ViewmodelAttachmentModel *pEnt = m_vecViewmodelArmModels[ i ].Get();
-		if ( !pEnt )
-			continue;
-
-		const model_t *pModel = pEnt->GetModel();
-		if ( pModel && !V_stricmp( modelinfo->GetModelName( pModel ), szModel ) )
+		C_EconEntity *pAssociated = pEnt ? pEnt->GetAssociatedEconEntity() : NULL;
+		const CEconItemView *pItem = pAssociated ? pAssociated->GetEconItemView() : NULL;
+		if ( pItem && pItem->IsValid() && pItem->GetStaticData()
+			&& pItem->GetStaticData()->GetDefaultLoadoutSlot() == nPosition )
 			return pEnt;
 	}
 
@@ -1199,6 +1213,13 @@ CON_COMMAND( csgo2019_inventory_wearable_status, "Print wearable models, bodygro
 		pWearable ? pWearable->GetCustomMaterialCount() : 0, pArm ? pArm->entindex() : -1,
 		pArm ? pArm->GetCustomMaterialCount() : 0,
 		bReady );
+	if ( pItem && pItem->IsValid() && pItem->GetStaticData() )
+	{
+		const char *szVM = pItem->GetPlayerDisplayModel( pPlayer->GetTeamNumber() );
+		Msg("[offline wearable materials] item_materials=%d paint_data=%d viewmodel=%s modelindex=%d\n",
+			pItem->GetCustomMaterialCount(),pItem->GetStaticData()->GetPaintData()->Count(),
+			szVM ? szVM : "",szVM && *szVM ? modelinfo->GetModelIndex(szVM) : -1);
+	}
 	if ( pWearable )
 	{
 		bool bWorldReady = false;

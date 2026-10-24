@@ -21,6 +21,8 @@
 
 #if defined(CSTRIKE_CLIENT_DLL)
 #include "cstrike15_item_inventory.h"
+#include "c_cs_player.h"
+#include "baseviewmodel_shared.h"
 #endif
 
 #if defined(TF_CLIENT_DLL)
@@ -72,17 +74,27 @@ END_DATADESC()
 void CEconWearable::OnDataChanged( DataUpdateType_t updateType )
 {
 	BaseClass::OnDataChanged( updateType );
-	CEconItemView *pItem = GetAttributeContainer()->GetItem();
-	if ( pItem && pItem->IsValid() )
+	// Official client 730, 0x106487A0: creation publishes the item's existing
+	// composites, then replaces the associated viewmodel attachment.
+	if ( updateType == DATA_UPDATE_CREATED )
 	{
-		// The viewmodel and world glove have different material indices.
-		// Keep the networked view for the arms and a separate world view.
-		m_WorldItem = *pItem;
-		m_WorldItem.ClearCustomMaterials();
-		ClearCustomMaterials();
+		SetNextClientThink( CLIENT_THINK_ALWAYS );
+		CEconItemView *pItem = GetAttributeContainer()->GetItem();
+		if ( pItem && pItem->IsValid() )
+		{
+			pItem->DuplicateCustomMaterialsToOther(this);
+			C_CSPlayer *pOwner = ToCSPlayer( GetOwnerEntity() );
+			if ( ShouldShowWearables(pOwner,this) )
+			{
+				C_BaseViewModel *pViewmodel = pOwner->GetViewModel(0);
+				if ( pViewmodel && pViewmodel->GetOwner() == pOwner )
+				{
+					pViewmodel->RemoveViewmodelWearable(this);
+					pViewmodel->AddViewmodelWearable(pOwner,this);
+				}
+			}
+		}
 	}
-	SetNextClientThink( CLIENT_THINK_ALWAYS );
-	ClientThink();
 	UpdateVisibility();
 }
 
@@ -96,22 +108,14 @@ bool CEconWearable::ShouldDraw()
 
 void CEconWearable::ClientThink()
 {
-	if ( m_WorldItem.IsValid() && GetModelPtr() )
-	{
-		if ( !m_WorldItem.GetCustomMaterialCount() )
-		{
-			MDLHandle_t hModel = mdlcache->FindMDL(modelinfo->GetModelName(GetModel()));
-			m_WorldItem.UpdateGeneratedMaterial( false, hModel );
-			mdlcache->Release( hModel );
-		}
-		m_WorldItem.DuplicateCustomMaterialsToOther( this );
-	}
+	// Official client 730, 0x10648A20 -> 0x10604A70.
+	UpdateParticleSystems();
 }
 
 C_EconWearableGib *C_EconWearableGib::Create( CEconWearable *pWearable, C_BaseAnimating *pRagdoll )
 {
 	const model_t *pModel = pWearable ? pWearable->GetModel() : NULL;
-	const CEconItemView *pItem = pWearable ? pWearable->GetWorldItemView() : NULL;
+	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
 	if ( !pModel || !pRagdoll || !pItem || !pItem->IsValid() ) return NULL;
 	C_EconWearableGib *pGib = new C_EconWearableGib;
 	pGib->GetAttributeContainer()->SetItem( pItem );
@@ -146,17 +150,6 @@ void C_EconWearableGib::ClientThink()
 	}
 	SetRenderMode( pParent->GetRenderMode() );
 	SetRenderAlpha( pParent->GetRenderAlpha() );
-	CEconItemView *pItem = GetAttributeContainer()->GetItem();
-	if ( pItem->IsValid() && GetModelPtr() )
-	{
-		if ( !pItem->GetCustomMaterialCount() )
-		{
-			MDLHandle_t hModel = mdlcache->FindMDL(modelinfo->GetModelName(GetModel()));
-			pItem->UpdateGeneratedMaterial( false, hModel );
-			mdlcache->Release( hModel );
-		}
-		pItem->DuplicateCustomMaterialsToOther( this );
-	}
 }
 #else
 LINK_ENTITY_TO_CLASS( wearable_item, CEconWearable );
@@ -1027,6 +1020,30 @@ int C_ViewmodelAttachmentModel::InternalDrawModel( int flags, const RenderableIn
 void C_ViewmodelAttachmentModel::SetViewmodel( C_BaseViewModel *pVM )
 {
 	m_hViewmodel = pVM;
+}
+
+void C_ViewmodelAttachmentModel::SetAssociatedEconEntity( C_EconEntity *pEntity )
+{
+	// Official client 730, 0x10604060: preserve the source handle and owner.
+	m_hAssociatedEconEntity = pEntity;
+	SetOwnerEntity(pEntity);
+	const CEconItemView *pItem = pEntity ? pEntity->GetEconItemView() : NULL;
+	if ( pItem && pItem->IsValid() && pItem->GetStaticData() )
+		m_bAlwaysFlip = pItem->GetStaticData()->ShouldFlipViewmodels();
+}
+
+C_EconEntity *C_ViewmodelAttachmentModel::GetAssociatedEconEntity() const
+{
+	return m_hAssociatedEconEntity.Get();
+}
+
+bool C_ViewmodelAttachmentModel::OnInternalDrawModel( ClientModelRenderInfo_t *pInfo )
+{
+	// Official client 730, 0x10604350: draw this item's viewmodel attachments.
+	C_EconEntity *pEntity = m_hAssociatedEconEntity.Get();
+	if ( pEntity && pEntity->GetEconItemView() )
+		DrawEconEntityAttachedModels( this, pEntity, pInfo, kAttachedModelDisplayFlag_ViewModel );
+	return true;
 }
 
 #endif // !defined( DOTA_DLL )

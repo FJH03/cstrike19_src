@@ -28,6 +28,8 @@ class CVGuiScreen;
 #if defined( CLIENT_DLL )
 class C_ViewmodelAttachmentModel;
 class C_CSPlayer;
+class C_EconEntity;
+bool ShouldShowWearables( C_CSPlayer *pPlayer, C_EconEntity *pWearable );
 #define CBaseViewModel C_BaseViewModel
 #undef CBaseCombatWeapon
 #define CBaseCombatWeapon C_BaseCombatWeapon
@@ -40,14 +42,20 @@ class C_ViewmodelAttachmentModel : public C_BaseAnimating
 {
 	DECLARE_CLASS( C_ViewmodelAttachmentModel, C_BaseAnimating );
 public:
+	C_ViewmodelAttachmentModel() : m_bAlwaysFlip(false) {}
 
 	bool InitializeAsClientEntity( const char *pszModelName, bool bRenderWithViewModels );
 
 	void SetViewmodel( C_BaseViewModel *pVM );
+	void SetAssociatedEconEntity( C_EconEntity *pEntity );
+	C_EconEntity *GetAssociatedEconEntity() const;
 	virtual int InternalDrawModel( int flags, const RenderableInstance_t &instance );
+	virtual bool OnInternalDrawModel( ClientModelRenderInfo_t *pInfo ) OVERRIDE;
 
 private:
 	CHandle< C_BaseViewModel > m_hViewmodel;
+	CHandle< C_EconEntity > m_hAssociatedEconEntity;
+	bool m_bAlwaysFlip;
 };
 
 #endif
@@ -123,6 +131,8 @@ public:
 	void					UpdateAllViewmodelAddons( void );
 
 	C_ViewmodelAttachmentModel *AddViewmodelArmModel( const char *pszModel, int nSkintoneIndex = -1 );
+	void AddViewmodelWearable( C_CSPlayer *pPlayer, C_EconEntity *pWearable );
+	void RemoveViewmodelWearable( C_EconEntity *pWearable );
 	C_ViewmodelAttachmentModel* FindArmModelForLoadoutPosition( loadout_positions_t nPosition ) const;
 	void					AddViewmodelLabel( CEconItemView *pItem );
 	void					AddViewmodelStatTrak( CEconItemView *pItem, int nStatTrakType, CSWeaponID pWeapon, AccountID_t holderAcctId );
@@ -262,7 +272,6 @@ private:
 #endif
 
 	CUtlVector< CHandle< C_ViewmodelAttachmentModel > > m_vecViewmodelArmModels; // gloves, sleeves, etc
-	EHANDLE m_hArmWearable;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelStatTrakAddon;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelUidAddon;
 	int						m_iAddOnPlayerClass;

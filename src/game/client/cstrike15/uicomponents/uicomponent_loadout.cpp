@@ -181,28 +181,46 @@ namespace
 			if ( !engine->IsInGame() || engine->IsPlayingDemo() || !OfflineInventoryReadyForLoadout()
 				|| Plat_FloatTime()<m_flNextSend ) return;
 			CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+			// Let the server finish the initial join with the right weapons. Until
+			// team selection reaches us, report both teams (CT first) before cosmetics
+			// and the rest of the buy wheel, still at one command per 100ms.
+			const C_CSPlayer *player = C_CSPlayer::GetLocalCSPlayer();
+			const int firstTeam = player && player->GetTeamNumber() == TEAM_TERRORIST ? TEAM_TERRORIST : TEAM_CT;
+			const int spawnSlots[] = { LOADOUT_POSITION_SECONDARY0, LOADOUT_POSITION_MELEE, LOADOUT_POSITION_CLOTHING_HANDS };
+			for ( int teamPass=0; teamPass<2; ++teamPass )
+			{
+				const int team = teamPass ? ( firstTeam == TEAM_CT ? TEAM_TERRORIST : TEAM_CT ) : firstTeam;
+				for ( int i=0; i<ARRAYSIZE(spawnSlots); ++i )
+					if ( TrySendSlot(inventory,team,spawnSlots[i],false) ) return;
+			}
 			// One command every 100ms keeps both the net buffer and per-frame command limit safe.
-			// Owned items go first so a newly spawned player gets their skins immediately.
+			// After the spawn slots, owned items retain priority over stock items.
 			for ( int pass=0; pass<2; ++pass )
 				for ( int team=0; team<LOADOUT_COUNT; ++team )
 					for ( int slot=0; slot<LOADOUT_POSITION_COUNT; ++slot )
-					{
-						if ( !m_Pending[team][slot] ) continue;
-						const char *name=Helper_LoadoutTeamToString(team);
-						const CEconItemView *item=inventory->GetItemInLoadout(team,slot);
-						if ( !name ) { m_Pending[team][slot]=false; continue; }
-						const bool empty = !item || !item->IsValid() || !item->GetItemIndex();
-						// The schema may not provide a valid stock music view. Send
-						// its empty state as well, so unequipping reaches the server.
-						if ( empty && slot!=LOADOUT_POSITION_MUSICKIT ) { m_Pending[team][slot]=false; continue; }
-						if ( pass==0 && (empty || !item->GetItemID()) ) continue;
-						m_Pending[team][slot]=false;
-						Helper_SendLoadoutSlotToServer(name,team,slot);
-						m_flNextSend=Plat_FloatTime()+0.1;
-						return;
-					}
+						if ( TrySendSlot(inventory,team,slot,pass==0) ) return;
 		}
 	private:
+		bool TrySendSlot( CCSPlayerInventory *inventory, int team, int slot, bool ownedOnly )
+		{
+			if ( !m_Pending[team][slot] ) return false;
+			const char *name=Helper_LoadoutTeamToString(team);
+			if ( !name ) { m_Pending[team][slot]=false; return false; }
+			const CEconItemView *item=inventory->GetItemInLoadout(team,slot);
+			const bool empty = !item || !item->IsValid() || !item->GetItemIndex();
+			// An explicit empty hand slot completes the initial join handshake and
+			// also removes an old wearable. Stock music can have no valid item view.
+			if ( empty && slot!=LOADOUT_POSITION_MUSICKIT && slot!=LOADOUT_POSITION_CLOTHING_HANDS )
+			{
+				m_Pending[team][slot]=false;
+				return false;
+			}
+			if ( ownedOnly && (empty || !item->GetItemID()) ) return false;
+			m_Pending[team][slot]=false;
+			Helper_SendLoadoutSlotToServer(name,team,slot);
+			m_flNextSend=Plat_FloatTime()+0.1;
+			return true;
+		}
 		bool m_Pending[LOADOUT_COUNT][LOADOUT_POSITION_COUNT];
 		double m_flNextSend;
 	};

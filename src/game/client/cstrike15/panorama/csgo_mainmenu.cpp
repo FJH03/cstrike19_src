@@ -70,7 +70,8 @@ DEFINE_PANORAMA_EVENT( CSGOMainMenuSwitchTeams );
 using namespace panorama;
 
 // [CSGO2019] defined in uicomponents/uicomponent_mypersona.cpp (client_panorama only)
-void NotifyMyPersonaInventoryUpdatedToUI();
+void SetMyPersonaInventoryUILayoutReady( bool bReady );
+void DispatchPendingMyPersonaInventoryUpdate();
 
 //-----------------------------------------------------------------------------
 // Static data members
@@ -336,14 +337,8 @@ CCSGO_MainMenu::CCSGO_MainMenu(CPanel2D *pParent, const char *pchID)
 	Assert(s_pMainMenu == NULL);
 	s_pMainMenu = this;
 
+	SetMyPersonaInventoryUILayoutReady( false );
 	RequireLoadLayout( "file://{resources}/layout/mainmenu.xml" );
-
-	// [CSGO2019] The offline build has no GC: nothing pushes "inventory arrived" like the official SO
-	// cache does after logon. Fire it here - mainmenu.js has just run with IsInventoryValid()==false
-	// (so its IIFE finished, sidebar init included) and every include of the layout, notably
-	// common/characteranims.js, has been evaluated. The JS InventoryUpdated handler then re-runs
-	// MainMenu.InitVanity() with all globals in place.
-	NotifyMyPersonaInventoryUpdatedToUI();
 
 	// Tell the root about these controls
 	SetPopupManager( panorama::panel_cast<CCSGO_PopupManager *>( RequireChildInLayoutFile( "PopupManager" ), true ) );
@@ -391,6 +386,9 @@ CCSGO_MainMenu::CCSGO_MainMenu(CPanel2D *pParent, const char *pchID)
 	g_flReadyToCheckForPCBootInvite = Plat_FloatTime();
 
 	m_bInitialDisplay = true;
+	// Both the layout scripts and the offline inventory must be ready before
+	// the first vanity animation chooses its weapon.
+	SetMyPersonaInventoryUILayoutReady( true );
 }
 
 
@@ -399,6 +397,7 @@ CCSGO_MainMenu::CCSGO_MainMenu(CPanel2D *pParent, const char *pchID)
 //-----------------------------------------------------------------------------
 CCSGO_MainMenu::~CCSGO_MainMenu()
 {
+	SetMyPersonaInventoryUILayoutReady( false );
 	if ( m_hDenyInputToGame )
 	{
 		gameuifuncs->PanoramaReleaseDenyAllInputToGame( m_hDenyInputToGame );
@@ -417,6 +416,7 @@ CCSGO_MainMenu::~CCSGO_MainMenu()
 //-----------------------------------------------------------------------------
 void CCSGO_MainMenu::Update(void)
 {
+	DispatchPendingMyPersonaInventoryUpdate();
 	IUIWindow *pWindow = GetParentWindow();
 	if ( pWindow && pWindow->BIsVisible() )
 	{

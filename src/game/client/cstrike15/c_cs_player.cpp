@@ -5411,6 +5411,83 @@ void C_CSPlayer::UpdateNearbyPlayerProximity( void )
 extern ConVar sv_dz_hostage_rescue_reward;
 
 //-----------------------------------------------------------------------------
+bool C_CSPlayer::ApplyCompositeMaterialsToCustomClothingModel( C_BaseAnimating *pTargetEntity,
+	CEconItemView *pItem, int nSlotId, bool bForceRegenerate ) const
+{
+	// Official client 730, 0x1038FE70: retain the old composites while the
+	// correctly sized clothing textures are generated, then swap when valid.
+	if ( nSlotId != LOADOUT_POSITION_CLOTHING_HANDS || !pTargetEntity || !pItem
+		|| !pItem->IsValid() || !pItem->GetStaticData() ) return false;
+	(void)bForceRegenerate; // The build 730 implementation does not consume this argument.
+	const C_BasePlayer *pLocal = C_BasePlayer::GetLocalPlayer();
+	const bool bViewModel = IsLocalPlayer() || (pLocal && pLocal->GetObserverMode() == OBS_MODE_IN_EYE);
+	pItem->DuplicateCustomMaterialsToOther(pTargetEntity);
+	const CUtlVector<WeaponPaintableMaterial_t> *pPaintData = pItem->GetStaticData()->GetPaintData();
+	for ( int i=0; i<pItem->GetCustomMaterialCount(); ++i )
+	{
+		ICustomMaterial *pMaterial = pItem->GetCustomMaterial(i);
+		if ( !pMaterial ) continue;
+		const WeaponPaintableMaterial_t *pPaint = NULL;
+		FOR_EACH_VEC(*pPaintData,j)
+		{
+			char baseName[MAX_PATH];
+			V_FileBase((*pPaintData)[j].m_szName,baseName,sizeof(baseName));
+			if ( !V_strcmp(baseName,pMaterial->GetBaseMaterialName()) )
+			{
+				pPaint = &(*pPaintData)[j];
+				break;
+			}
+		}
+		if ( !pPaint ) continue;
+		const int nSize = bViewModel ? pPaint->m_nViewModelSize : pPaint->m_nWorldModelSize;
+		if ( !pMaterial->CheckRegenerate(nSize) )
+		{
+			g_CSCustomMaterialSwapManager.ClearPendingSwaps(pTargetEntity,i);
+			continue;
+		}
+		IVisualsDataProcessor *pProcessor = pItem->GetVisualsDataProcessorByName(pMaterial->GetBaseMaterialName());
+		if ( !pProcessor ) continue;
+		KeyValues *pVMT = pProcessor->GenerateCustomMaterialKeyValues(bViewModel);
+		if ( !pVMT ) continue;
+		const CompositeTextureSize_t size = bViewModel
+			? (nSize >= 2048 ? COMPOSITE_TEXTURE_SIZE_2048 : COMPOSITE_TEXTURE_SIZE_1024)
+			: COMPOSITE_TEXTURE_SIZE_512;
+		CUtlVector<SCompositeTextureInfo> textures;
+		const int params[] = { MATERIAL_PARAM_ID_BASE_DIFFUSE_TEXTURE, MATERIAL_PARAM_ID_BUMP_MAP, MATERIAL_PARAM_ID_MASKS1_MAP };
+		const char *keys[] = { NULL, "$bumpmap", "$masks1" };
+		for ( int param=0; param<ARRAYSIZE(params); ++param )
+		{
+			if ( param && !pVMT->FindKey(keys[param],false) ) continue;
+			SCompositeTextureInfo &texture = textures[textures.AddToTail()];
+			texture.m_pVisualsDataProcessor = pProcessor;
+			texture.m_size = size;
+			texture.m_format = COMPOSITE_TEXTURE_FORMAT_DXT5;
+			texture.m_nMaterialParamID = params[param];
+			texture.m_bSRGB = param == 0;
+		}
+		ICustomMaterial *pNewMaterial = materials->GetCustomMaterialManager()->GetOrCreateCustomMaterial(pVMT,textures,false);
+		pVMT->deleteThis();
+		if ( pNewMaterial )
+			g_CSCustomMaterialSwapManager.RequestMaterialSwap(pTargetEntity,i,pNewMaterial);
+	}
+	return false;
+}
+
+void C_CSPlayer::UpdateWearableCompositeMaterials( int nSlotId, bool bForceRegenerate )
+{
+	// Official client 730, 0x103902F0: publish the same equipped item to its
+	// world entity and associated arm. Virtual SetCustomMaterial remaps each
+	// target's model material slots by the custom material's base name.
+	if ( nSlotId != LOADOUT_POSITION_CLOTHING_HANDS ) return;
+	CEconEntity *pWearable = dynamic_cast<CEconEntity *>(GetWearable());
+	CEconItemView *pItem = pWearable ? pWearable->GetAttributeContainer()->GetItem() : NULL;
+	if ( !pItem || !pItem->IsValid() || !pItem->GetCustomMaterialCount() ) return;
+	ApplyCompositeMaterialsToCustomClothingModel(pWearable,pItem,nSlotId,bForceRegenerate);
+	C_BaseViewModel *pViewmodel = GetViewModel(0);
+	C_ViewmodelAttachmentModel *pArm = pViewmodel ? pViewmodel->FindArmModelForLoadoutPosition((loadout_positions_t)nSlotId) : NULL;
+	if ( pArm ) ApplyCompositeMaterialsToCustomClothingModel(pArm,pItem,nSlotId,bForceRegenerate);
+}
+
 void C_CSPlayer::UpdateWearableBodygroups()
 {
 	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( GetWearable() );

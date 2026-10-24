@@ -350,6 +350,7 @@ public:
 	virtual void NotifyShouldTransmit( ShouldTransmitState_t state );
 	virtual void ClientThink();
 	void UpdateWearableBodygroups();
+	void UpdateWearableCompositeMaterials( int nSlotId, bool bForceRegenerate = false );
 	virtual void OnTimeJump() OVERRIDE;
 	
 	virtual void PreDataUpdate( DataUpdateType_t updateType ) OVERRIDE;

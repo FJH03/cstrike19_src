@@ -1866,6 +1866,13 @@ public:
 private:
 	CCSPlayerInventory	m_Inventory;
 	bool m_bOfflineLoadoutReceived[LOADOUT_COUNT][LOADOUT_POSITION_COUNT];
+	bool HasInitialOfflineLoadout() const;
+	void InitialOfflineLoadoutThink();
+	void CancelInitialOfflineLoadoutWait();
+	bool m_bOfflineInitialJoinComplete;
+	bool m_bOfflineLoadoutJoinPending;
+	int m_nOfflineLoadoutJoinTeam;
+	CSPlayerState m_OfflineLoadoutJoinState;
 	// Items that have been equipped on this player instance (the inventory loadout may have changed)
 	itemid_t				m_EquippedLoadoutItemIDs[LOADOUT_POSITION_COUNT];
 

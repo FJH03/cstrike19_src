@@ -20,6 +20,7 @@
 #include "tier1/checksum_md5.h"
 #include "matchmaking/imatchframework.h"
 #include "cstrike15_item_inventory.h"
+#include "offline_inventory.h"
 #include "econ_item_view.h"
 
 #include "steam/steam_api.h"
@@ -219,24 +220,43 @@ const char *CUiComponent_MyPersona::GetLicenseType()
 }
 void CUiComponent_MyPersona::ActionBuyLicense()							{}
 void CUiComponent_MyPersona::RequestAccountPrivacySettings()			{}
+static bool s_bMyPersonaInventoryUILayoutReady = false;
 static bool s_bMyPersonaInventoryValid = false;
+static bool s_bMyPersonaInventoryUpdatePending = false;
 
 bool CUiComponent_MyPersona::IsInventoryValid()
 {
-	// [CSGO2019] Official semantics = "has the inventory actually been delivered to the client UI yet".
-	// The GC SO cache announces that through Helper_NotifyMyPersonaInventoryUpdated (see
-	// cstrike15_item_inventory.cpp). The offline build has no GC, so
-	// NotifyMyPersonaInventoryUpdatedToUI() (called once the main menu layout has been applied) plays
-	// that role. Staying false while mainmenu.js is being evaluated is what lets its top-level IIFE
-	// finish: MainMenu.InitVanity() early-outs at mainmenu.js:648 before touching the CharacterAnims
-	// global that only exists after the later common/characteranims.js include.
-	return s_bMyPersonaInventoryValid;
+	// Keep mainmenu.js out of InitVanity until all layout includes and the real
+	// loadout are ready. Its first animation caches the selected weapon.
+	return s_bMyPersonaInventoryUILayoutReady && s_bMyPersonaInventoryValid
+		&& OfflineInventoryReadyForLoadout();
+}
+
+void DispatchPendingMyPersonaInventoryUpdate()
+{
+	if ( !s_bMyPersonaInventoryUpdatePending || !s_bMyPersonaInventoryUILayoutReady
+		|| !OfflineInventoryReadyForLoadout() || !panorama::UIEngine() )
+		return;
+
+	s_bMyPersonaInventoryUpdatePending = false;
+	s_bMyPersonaInventoryValid = true;
+	panorama::DispatchEvent( PanoramaComponent_MyPersona_InventoryUpdated(), NULL );
 }
 
 void NotifyMyPersonaInventoryUpdatedToUI()
 {
-	s_bMyPersonaInventoryValid = true;
-	panorama::DispatchEvent( PanoramaComponent_MyPersona_InventoryUpdated(), NULL );
+	s_bMyPersonaInventoryUpdatePending = true;
+	DispatchPendingMyPersonaInventoryUpdate();
+}
+
+void SetMyPersonaInventoryUILayoutReady( bool bReady )
+{
+	// A rebuilt layout must also start invalid, even if the inventory arrived
+	// earlier. Deliver its initial event only after every script has run.
+	s_bMyPersonaInventoryUILayoutReady = bReady;
+	s_bMyPersonaInventoryValid = false;
+	s_bMyPersonaInventoryUpdatePending = bReady;
+	DispatchPendingMyPersonaInventoryUpdate();
 }
 int CUiComponent_MyPersona::IsVacBanned()								{ return 0; }
 int CUiComponent_MyPersona::GetCompetitiveRank()						{ return 0; }

@@ -22,15 +22,10 @@ public:
 	virtual void OnDataChanged( DataUpdateType_t updateType ) OVERRIDE;
 	virtual bool ShouldDraw() OVERRIDE;
 	virtual void ClientThink() OVERRIDE;
-	const CEconItemView *GetWorldItemView() const { return &m_WorldItem; }
 #else
 	virtual void Spawn() OVERRIDE;
 	virtual void Precache() OVERRIDE;
 	virtual void GiveTo( CBaseEntity *pOther ) OVERRIDE;
-#endif
-#ifdef CLIENT_DLL
-private:
-	CEconItemView m_WorldItem;
 #endif
 };
 
