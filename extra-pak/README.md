@@ -3,6 +3,8 @@
 `CSGO-2019-Libs-x64-add.zip`：x64 移植需要的**差集输入包**（在 2026-09-01 的
 `CSGO-2019-Libs.zip` 之外新增、且无法由本仓库构建直接再生成的部分）。
 
+`csgo/` 保存额外游戏数据，目录结构与安装目录 `csgo/` 一致，按相对路径同步。
+
 ## 内容
 
 - `game/bin/x64/`：v8 三件套、FFmpeg 8.1 x64 运行库
@@ -53,7 +55,8 @@ python tools\make_x64_add_zip.py
 
 ## 游戏搜索路径配置（2026-10-15）
 
-- `gameinfo/gameinfo.txt`：与当前自编引擎/文件系统配套，部署到安装目录 `csgo/gameinfo.txt`。
+- `csgo/gameinfo.txt`：与当前自编引擎/文件系统配套，部署到安装目录 `csgo/gameinfo.txt`。
+- `csgo/cfg/offline_inventory_unusual_loot_lists.txt`：离线开箱的稀有奖池；随附 `LICENSE.csgo_gc.txt` 保留第三方许可。
 - Mod 放 `csgo/custom/<名称>/materials、models、sound…` 或 `csgo/custom/<名称>.vpk`；启动时按名称升序挂载，先匹配的优先。服务器资源写入 `csgo/download`，搜索优先级最低。
 - 已覆盖 VPK v2；预编译 vpklib 的旧 VPK v1 内嵌正文读取存在偏移问题，未改该库。挂载回归入口：`tools/test_filesystem_mounts.ps1`。
 

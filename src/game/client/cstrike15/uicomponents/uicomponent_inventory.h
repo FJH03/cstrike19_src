@@ -16,6 +16,11 @@
 
 #include "uicomponent_common.h"
 
+// Official build 730: registration 0x10534CC0, parser 0x10537070.
+DECLARE_PANORAMA_EVENT3( PanoramaComponent_Inventory_ItemCustomizationNotification, int, const char *, const char * );
+DECLARE_PANORAMA_EVENT1( PanoramaComponent_Inventory_CrateOpened, const char * );
+DECLARE_PANORAMA_EVENT1( PanoramaComponent_Inventory_CrateOpenError, const char * );
+
 // [CSGO2019] Sorting / filtering helpers used by the inventory item list panel
 // (csgo_inventory_item_list.cpp). The official definitions lived in the code the partner
 // depot removed; the sort tokens match the official table (see InventoryViewAPI_730.c).
@@ -68,6 +73,7 @@ public:
 	const CUtlVector< itemid_t > &GetCraftIngredients() const { return m_vecCraftIngredients; }
 	void CopyInventoryQuerySettings( CUtlString &sort, CUtlString &filters, CUtlString &name ) const;
 	void RestoreInventoryQuerySettings( const char *sort, const char *filters, const char *name );
+	void InvalidateInventoryQuery() { m_bInventoryQueryInitialized = false; }
 
 	void GetInventoryCount( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetInventoryItemIDByIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -255,6 +261,13 @@ public:
 	const char * GetEconItemDefinition( uint32 arg0 );
 
 private:
+	struct SessionProperty
+	{
+		itemid_t itemID;
+		CUtlString name;
+		CUtlString value;
+	};
+	CUtlVector< SessionProperty > m_SessionProperties;
 	void RebuildInventoryQuery();
 	CUtlVector< itemid_t > m_vecInventoryQuery;
 	char m_szInventorySort[ 64 ];

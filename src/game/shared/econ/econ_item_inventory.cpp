@@ -11,6 +11,9 @@
 #include "econ_item_system.h"
 #include "econ_item.h"
 #include "econ_gcmessages.h"
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 )
+#include "cstrike15/offline_inventory.h"
+#endif
 #include "shareddefs.h"
 #include "filesystem.h"
 #include "econ/econ_coupons.h"
@@ -1034,7 +1037,14 @@ void CInventoryManager::BeginBackpackPositionTransaction()
 //-----------------------------------------------------------------------------
 void CInventoryManager::EndBackpackPositionTransaction()
 {
-	/** Removed for partner depot **/
+	// Official build-730 client_panorama.dll: 0x10612E20 / 0x10615920.
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 ) && defined( _WIN64 )
+	if ( m_bIsBatchingPositions && m_itemPositions.item_positions_size() > 0 &&
+		!OfflineInventorySetItemPositions( m_itemPositions ) )
+		Warning( "Unable to submit batched inventory positions to the GC.\n" );
+#endif
+	m_bIsBatchingPositions = false;
+	m_itemPositions.Clear();
 }
 
 //-----------------------------------------------------------------------------
@@ -1042,7 +1052,29 @@ void CInventoryManager::EndBackpackPositionTransaction()
 //-----------------------------------------------------------------------------
 void CInventoryManager::UpdateInventoryPosition( CPlayerInventory *pInventory, uint64 ulItemID, uint32 unNewInventoryPos )
 {
-	/** Removed for partner depot **/
+	// Official build-730 client_panorama.dll: 0x10612ED0.
+	const CEconItemView *pItem = pInventory ? pInventory->GetInventoryItemByItemID( ulItemID ) : NULL;
+	if ( !pItem )
+	{
+		Warning( "Attempt to update inventory position failure: could not find matching item ID.\n" );
+		return;
+	}
+	if ( !pInventory->GetSOCDataForItem( ulItemID ) )
+	{
+		Warning( "Attempt to update inventory position failure: could not find SOC data for item\n" );
+		return;
+	}
+	m_bInBackpackSort = false;
+	if ( m_bIsBatchingPositions )
+	{
+		CMsgSetItemPositions::ItemPosition *pPosition = m_itemPositions.add_item_positions();
+		pPosition->set_item_id( ulItemID );
+		pPosition->set_position( unNewInventoryPos );
+	}
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 ) && defined( _WIN64 )
+	else if ( !OfflineInventorySetItemPosition( ulItemID, unNewInventoryPos ) )
+		Warning( "Unable to submit inventory position to the GC.\n" );
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -2401,7 +2433,7 @@ int CPlayerInventory::GetRecipeCount() const
 //-----------------------------------------------------------------------------
 const CEconCraftingRecipeDefinition *CPlayerInventory::GetRecipeDef( int iIndex ) const
 {
-	if ( !m_pSOCache )
+	if ( !m_pSOCache && !m_bGotItemsFromSteamAtLeastOnce )
 		return NULL;
 
 	if ( iIndex < 0 || iIndex >= GetRecipeCount() )
@@ -2428,7 +2460,7 @@ const CEconCraftingRecipeDefinition *CPlayerInventory::GetRecipeDef( int iIndex 
 //-----------------------------------------------------------------------------
 const CEconCraftingRecipeDefinition *CPlayerInventory::GetRecipeDefByDefIndex( uint16 iDefIndex ) const
 {
-	if ( !m_pSOCache )
+	if ( !m_pSOCache && !m_bGotItemsFromSteamAtLeastOnce )
 		return NULL;
 
 	// check always-known recipes
@@ -2875,7 +2907,13 @@ bool CPlayerInventory::IsCraftReady( const CUtlVector< itemid_t >& vecCraftItems
 
 void CPlayerInventory::CraftIngredients( const CUtlVector< itemid_t >& vecCraftItems ) const
 {
-	/** Removed for partner depot **/
+	// Official build-730 client_panorama.dll: 0x106152B0. Resolve the recipe
+	// before submitting; the UI clears its selected ingredients as it closes.
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 )
+	int16 nRecipe = -1;
+	if ( IsCraftReady( vecCraftItems, nRecipe ) )
+		OfflineInventoryCraft( vecCraftItems.Base(), vecCraftItems.Count(), nRecipe );
+#endif
 }
 
 void CPlayerInventory::ClearItemCustomName( itemid_t iIndex )

@@ -54,17 +54,22 @@ struct OfflineInventoryCommand
 	uint64 itemID;
 	int team, slot;
 	bool gcEquip;
-	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false) {}
-	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true) {}
+	uint32 transaction;
+	uint64 reward;
+	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false), transaction(0), reward(0) {}
+	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true), transaction(0), reward(0) {}
 };
 
 typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint32, uint32 * );
+
+#include "offline_inventory_rewards.inc"
+#include "offline_inventory_patterns.inc"
 
 class COfflineInventory : public CAutoGameSystemPerFrame
 {
 public:
 	COfflineInventory() : CAutoGameSystemPerFrame( "OfflineInventory" ), m_pGC(NULL),
-		m_pO1(NULL), m_bReady(false), m_flBridgeReady(0), m_flHello(0), m_flCommand(0) {}
+		m_pO1(NULL), m_bReady(false), m_flBridgeReady(0), m_flHello(0), m_flCommand(0), m_unNextReward(0) {}
 
 	bool Queue( const char *command )
 	{
@@ -79,12 +84,120 @@ public:
 		return true;
 	}
 	bool Ready() const { return m_bReady; }
+	void PrintTransaction() const
+	{
+		Msg("[offline inventory] transaction=%u sent=%d unconfirmed=%d reward=%llu\n",
+			m_Transaction.Request(),m_Transaction.Sent(),m_Transaction.Uncertain(),m_Transaction.Reward());
+	}
+	bool OpenCrate( uint64 keyID, uint64 crateID )
+	{
+		if ( m_Transaction.Active() ) return RejectBusy();
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		if ( !inventory || !crateID || keyID==crateID || !inventory->GetInventoryItemByItemID(crateID)
+			|| (keyID && !inventory->GetInventoryItemByItemID(keyID)) ) return Reject(1007);
+		const CEconItemView *crate=inventory->GetInventoryItemByItemID(crateID);
+		if ( !crate->GetStaticData() || !(crate->GetStaticData()->GetCapabilities() & ITEM_CAP_DECODABLE) ) return Reject(1007);
+		if ( crate->GetOrigin()==kEconItemOrigin_PreviewItem ) return Reject(1007);
+		if ( keyID )
+		{
+			const CEconItemView *key=inventory->GetInventoryItemByItemID(keyID);
+			static CSchemaAttributeDefHandle escrowAttr("tool escrow until date"), useAfterAttr("use after date");
+			RTime32 useAfter=0;
+			if ( (escrowAttr && ::FindAttribute(key,escrowAttr))
+				|| (useAfterAttr && key->FindAttribute(useAfterAttr,&useAfter) && useAfter>RTime32(time(NULL))) ) return Reject(1007);
+			if ( !key->GetStaticData() || !key->GetStaticData()->GetEconTool()
+				|| V_stricmp(key->GetStaticData()->GetEconTool()->GetTypeName(),"decoder_ring")
+				|| !(key->GetStaticData()->GetEconTool()->GetCapabilities() & ITEM_CAP_DECODABLE)
+				|| !key->GetStaticData()->GetEconTool()->CanApplyTo(key,crate) )
+				return Reject(1007,"#StoreCheckout_ContainerOpening_NoMatch");
+			// IEconTool::CanApplyTo defaults to true. Match the actual key/crate
+			// restriction too, as the inventory context-menu compatibility filter does.
+			if ( crate->GetStaticData()->GetEconTool() )
+			{
+				const char *required=crate->GetStaticData()->GetEconTool()->GetUsageRestriction();
+				const char *provided=key->GetStaticData()->GetEconTool()->GetUsageRestriction();
+				if ( provided && !V_strcmp(provided,"any") ) provided=required;
+				if ( (provided==NULL)!=(required==NULL) || (provided && V_strcmp(provided,required)) )
+					return Reject(1007,"#StoreCheckout_ContainerOpening_NoMatch");
+			}
+			else if ( crate->GetStaticData()->GetAssociatedItemsDefIndexes().Find(key->GetItemIndex())
+				==crate->GetStaticData()->GetAssociatedItemsDefIndexes().InvalidIndex() )
+				return Reject(1007,"#StoreCheckout_ContainerOpening_NoMatch");
+		}
+		else
+		{
+			const CUtlVector<item_definition_index_t> &tools=crate->GetStaticData()->GetAssociatedItemsDefIndexes();
+			FOR_EACH_VEC(tools,i)
+			{
+				const CEconItemDefinition *tool=GetItemSchema()->GetItemDefinition(tools[i]);
+				if ( tool && tool->GetEconTool() && !V_stricmp(tool->GetEconTool()->GetTypeName(),"decoder_ring") )
+					return Reject(1007,"#StoreCheckout_ContainerOpening_NoMatch");
+			}
+		}
+		OfflineInventoryReward reward;
+		if ( !OfflineChooseCrateReward(crate,reward) ) return Reject(1007);
+		const uint64 rewardID=AllocateRewardID();
+		if ( !rewardID ) return Reject(1007);
+		// Match the backend's six-decimal save format before it publishes the SO.
+		CFmtStr command("SG|ut|decode|%llu|%llu|%llu|%llu|w%.6f|st%d",keyID,crateID,rewardID,reward.faux,reward.wear,int(reward.stattrak));
+		uint64 inputs[2]={crateID,keyID};
+		return QueueTransaction(1007,command,rewardID,inputs,keyID ? 2 : 1);
+	}
+	bool Craft( const uint64 *ids, int count, int16 recipe )
+	{
+		if ( m_Transaction.Active() ) return RejectBusy();
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		if ( !inventory || !ids || count<=0 || count>65535 || recipe<0 ) return Reject(1002);
+		for ( int i=0; i<count; ++i )
+		{
+			if ( !ids[i] || !inventory->GetInventoryItemByItemID(ids[i]) ) return Reject(1002);
+			for ( int j=0; j<i; ++j ) if ( ids[j]==ids[i] ) return Reject(1002);
+		}
+		OfflineInventoryReward reward;
+		if ( !OfflineChooseTradeUpReward(ids,count,recipe,reward) )
+		{
+			for ( int i=0; i<count; ++i ) Warning("[offline inventory] trade-up input[%d]=%llu\n",i,ids[i]);
+			return Reject(1002);
+		}
+		const uint64 rewardID=AllocateRewardID();
+		if ( !rewardID ) return Reject(1002);
+		CUtlString command(CFmtStr("SG|ut|tradeup|%llu|%llu|w%.6f|st%d",rewardID,reward.faux,reward.wear,int(reward.stattrak)));
+		for ( int i=0; i<count; ++i ) command += CFmtStr("|%llu",ids[i]);
+		return QueueTransaction(1002,command.Get(),rewardID,ids,count);
+	}
+	bool SetItemPosition( uint64 itemID, uint32 position )
+	{
+		if ( !m_bReady || !position || !CSInventoryManager()->GetLocalCSInventory()->GetInventoryItemByItemID(itemID) ) return false;
+		// This runtime has no GC 1001/1077 handlers. Its existing acknowledgement
+		// command persists positions and publishes the authoritative SO update.
+		const bool queued=Queue(CFmtStr("SG|ack|%llu|%u",itemID,position));
+		if ( queued ) m_UnclaimedCrateRewards.FindAndRemove(itemID);
+		return queued;
+	}
+	bool IsUnclaimedCrateReward( uint64 itemID ) const
+	{
+		return m_UnclaimedCrateRewards.Find(itemID)!=m_UnclaimedCrateRewards.InvalidIndex();
+	}
+	bool SetItemPositions( const CMsgSetItemPositions &positions )
+	{
+		const int count=positions.item_positions_size();
+		if ( !m_pO1 || !m_bReady || !count || count>128-m_Commands.Count() ) return false;
+		for ( int i=0; i<count; ++i )
+			if ( !positions.item_positions(i).position() || !CSInventoryManager()->GetLocalCSInventory()->GetInventoryItemByItemID(positions.item_positions(i).item_id()) ) return false;
+		for ( int i=0; i<count; ++i )
+			SetItemPosition(positions.item_positions(i).item_id(),positions.item_positions(i).position());
+		return true;
+	}
 
 	virtual void Update( float ) OVERRIDE
 	{
 		if ( !GetModuleHandleA("offline_steam_x64.dll") || !steamapicontext
 			|| !steamapicontext->SteamUser() || !steamapicontext->SteamClient()
-			|| !GetItemSchema() || GetItemSchema()->GetItemDefinitionCount() == 0 ) return;
+			|| !GetItemSchema() || GetItemSchema()->GetItemDefinitionCount() == 0 )
+		{
+			CheckTransactionTimeout();
+			return;
+		}
 		if ( !m_pGC )
 		{
 			m_pGC = static_cast<ISteamGameCoordinator *>( steamapicontext->SteamClient()->GetISteamGenericInterface(
@@ -116,16 +229,30 @@ public:
 			m_flHello = now + 5;
 		}
 		uint32 size;
-		for ( int i=0; i<64 && m_pGC->IsMessageAvailable(&size); ++i )
+		int messages=0;
+		for ( ; messages<64 && m_pGC->IsMessageAvailable(&size); ++messages )
 		{
 			if ( size < 8 || size > 4*1024*1024 ) { Warning("[offline inventory] invalid packet size\n"); break; }
 			CUtlVector<byte> packet; packet.SetCount(size);
 			uint32 type=0, received=0;
 			if ( m_pGC->RetrieveMessage(&type, packet.Base(), size, &received) != k_EGCResultOK || received < 8 ) break;
+			if ( !(type & 0x80000000u) )
+			{
+				// Public legacy payload excludes GCMsgHdr_t (16 bytes), leaving
+				// version + target/source jobs (18 bytes) before the typed body.
+				uint16 version=0;
+				if ( received>=18 ) V_memcpy(&version,packet.Base(),2);
+				if ( version==1 ) HandleLegacy(type,packet.Base()+18,received-18);
+				continue;
+			}
 			uint32 header=0; V_memcpy(&header, packet.Base()+4, 4);
 			if ( header > received-8 ) continue;
 			Handle(type & 0x7fffffffu, packet.Base()+8+header, received-8-header);
 		}
+		DeliverRewards();
+		// Drain already queued success/SO traffic before deciding a request
+		// timed out, including a backlog exceeding this frame's packet budget.
+		if ( messages<64 || !m_pGC->IsMessageAvailable(&size) ) CheckTransactionTimeout();
 		if ( m_Commands.Count() && now >= m_flCommand
 			&& ( !g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt", "MOD")
 				|| g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt", "MOD") == 0 ) )
@@ -157,11 +284,24 @@ public:
 				return;
 			}
 			const char *command = pending.text.Get();
-			if ( !V_strncmp(command, "SG|eq|", 6) && now < m_flBridgeReady ) return;
+			if ( (pending.transaction || !V_strncmp(command, "SG|eq|", 6)) && now < m_flBridgeReady ) return;
+			const uint32 transaction=pending.transaction;
+			const uint64 reward=pending.reward;
+			if ( transaction )
+			{
+				// Revalidate immediately before publishing: queued grants/equips can
+				// run before this command, and decoding does not validate ownership.
+				CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+				bool valid=m_Transaction.Request()==transaction && !m_Transaction.Sent() && !inventory->GetInventoryItemByItemID(reward);
+				const std::vector<uint64_t> &inputs=m_Transaction.Inputs();
+				for ( size_t i=0; i<inputs.size(); ++i ) valid=valid && inventory->GetInventoryItemByItemID(inputs[i]);
+				if ( !valid ) { FailTransaction(); return; }
+			}
 			uint32 written=0;
 			if ( m_pO1(1, command, V_strlen(command)+1, NULL, 0, &written) != 0 )
 			{
 				Warning("[offline inventory] command submission failed\n");
+				if ( transaction ) { FailTransaction(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
@@ -171,16 +311,160 @@ public:
 			if ( !MoveFileExA(m_szBridgeMailbox,m_szBackendMailbox,MOVEFILE_REPLACE_EXISTING) )
 			{
 				Warning("[offline inventory] mailbox handoff failed: %lu\n",GetLastError());
+				if ( transaction ) { FailTransaction(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
 			if ( !V_strcmp(command,"noop") ) m_flBridgeReady = now + 13;
 			m_Commands.Remove(0);
 			m_flCommand = now + 0.25;
+			if ( transaction )
+			{
+				m_Transaction.Submitted(now);
+				m_Transaction.SetReward(transaction,reward);
+				Msg("[offline inventory] transaction %u submitted via command bridge reward=%llu\n",transaction,reward);
+			}
 		}
 	}
 
 private:
+	bool RejectBusy()
+	{
+		Warning("[offline inventory] an inventory transaction is already pending\n");
+		return false; // Do not close or fail the operation already being displayed.
+	}
+	static bool Reject( uint32 request, const char *error=NULL )
+	{
+		if ( !error ) error=request==1002 ? "#SFUI_SteamConnectionErrorText" : "#StoreCheckout_ContainerOpening_TransientError";
+		Warning("[offline inventory] transaction %u failed: %s\n",request,error);
+#if defined( PANORAMA_ENABLE )
+		if ( request==1007 && panorama::UIEngine()->BAnyHandlerRegisteredForEvent(PanoramaComponent_Inventory_CrateOpenError::symbol) )
+			panorama::DispatchEvent(PanoramaComponent_Inventory_CrateOpenError(),NULL,error);
+		else if ( CCSGO_GlobalPopups *root=CCSGO_GlobalPopups::GetInstance() )
+		{
+			// The shipped 2019 scripts have no CrateOpenError listener. Use the
+			// existing popup implementation without changing packaged UI data.
+			CUI_PopupManager *manager=root->GetPopupManager();
+			if ( manager )
+			{
+				CUI_Popup_Generic *popup=new CUI_Popup_Generic(manager,NULL,NULL);
+				popup->SetDisplayOk(request==1002 ? "#CSGO_Recipe_TradeUp" : "",error,NULL);
+				manager->ShowPopup(popup);
+			}
+		}
+#endif
+		return false;
+	}
+	void FailTransaction( const char *error=NULL )
+	{
+		if ( !m_Transaction.Active() ) return;
+		const uint32 request=m_Transaction.Request();
+		FOR_EACH_VEC_BACK(m_Commands,i) if ( m_Commands[i].transaction==request ) m_Commands.Remove(i);
+		m_Transaction.Finish();
+		Reject(request,error);
+	}
+	void UncertainTransaction()
+	{
+		if ( !m_Transaction.MarkUncertain() ) return;
+		// A timeout is not proof that the backend did not consume the items.
+		// Retain this transaction for late replies; do not assign them to a
+		// subsequent request or automatically replay the consumption.
+		Warning("[offline inventory] transaction result unconfirmed; awaiting inventory synchronization\n");
+		Reject(m_Transaction.Request());
+	}
+	void CheckTransactionTimeout()
+	{
+		if ( !m_Transaction.Expired(Plat_FloatTime()) ) return;
+		if ( m_Transaction.Sent() ) UncertainTransaction();
+		else FailTransaction();
+	}
+	uint64 AllocateRewardID()
+	{
+		// Keep IDs above queued ordinary grants, including across a restart.
+		uint64 newest=MAX(m_unNextReward,1ull<<40);
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		for ( int i=0; i<inventory->GetItemCount(); ++i ) newest=MAX(newest,inventory->GetItem(i)->GetItemID());
+		if ( newest>=0xefffffffffffff7full ) return 0;
+		return m_unNextReward=newest+129; // At most 128 ordinary grants can precede us.
+	}
+	bool QueueTransaction( uint32 type, const char *command, uint64 reward, const uint64 *ids, int count )
+	{
+		if ( !m_pO1 || !m_bReady || m_Commands.Count()>=128 ) return Reject(type);
+		// Do not let the popup expire while a consuming command waits for the
+		// backend boot guard. Inventory reads and loadout readiness stay separate.
+		if ( m_flBridgeReady<=0 || Plat_FloatTime()<m_flBridgeReady )
+		{
+			Warning("[offline inventory] command bridge is still initializing; transaction not queued\n");
+			return Reject(type);
+		}
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		std::vector<uint64_t> inputs, existing;
+		for ( int i=0; i<count; ++i ) inputs.push_back(ids[i]);
+		for ( int i=0; i<inventory->GetItemCount(); ++i ) existing.push_back(inventory->GetItem(i)->GetItemID());
+		if ( !m_Transaction.Begin(type,inputs,existing,Plat_FloatTime()) ) return RejectBusy();
+		OfflineInventoryCommand pending(command); pending.transaction=type; pending.reward=reward;
+		m_Commands.AddToTail(pending);
+		return true;
+	}
+	void DeliverRewards()
+	{
+		if ( !m_Transaction.Active() ) return;
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		if ( !inventory ) return;
+		bool consumed=true;
+		const std::vector<uint64_t> &inputs=m_Transaction.Inputs();
+		for ( size_t i=0; i<inputs.size(); ++i )
+			if ( inventory->GetInventoryItemByItemID(inputs[i]) ) consumed=false;
+		if ( consumed && m_Transaction.UnlockAccepted() && !m_Transaction.Reward() )
+		{
+			std::vector<uint64_t> candidates;
+			for ( int i=0; i<inventory->GetItemCount(); ++i )
+			{
+				const CEconItemView *item=inventory->GetItem(i);
+				if ( (item->GetInventoryPosition() & 0x3fffffffu)==UNACK_ITEM_FOUND_IN_CRATE ) candidates.push_back(item->GetItemID());
+			}
+			const uint64 id=m_Transaction.FindUnlockFallback(candidates);
+			if ( id ) m_Transaction.SetReward(1007,id);
+		}
+		const uint64 reward=m_Transaction.Reward();
+		if ( !m_Transaction.Ready(reward && inventory->GetInventoryItemByItemID(reward),consumed) ) return;
+		const uint32 request=m_Transaction.Request();
+		Msg("[offline inventory] transaction %u completed reward=%llu\n",request,reward);
+		if ( request==1007 && !IsUnclaimedCrateReward(reward) )
+			m_UnclaimedCrateRewards.AddToTail(reward);
+		m_Transaction.Finish(); // Clear before UI callbacks can submit another request.
+		NotifyOfflineInventoryUI();
+#if defined( PANORAMA_ENABLE )
+		char id[32]; V_snprintf(id,sizeof(id),"%llu",reward);
+		if ( request==1007 )
+			panorama::DispatchEvent(PanoramaComponent_Inventory_ItemCustomizationNotification(),NULL,1007,"crate_unlock",(const char *)id);
+		else if ( panorama::UIEngine()->BAnyHandlerRegisteredForEvent(PanoramaComponent_Inventory_CrateOpened::symbol) )
+			panorama::DispatchEvent(PanoramaComponent_Inventory_CrateOpened(),NULL,(const char *)id);
+		else
+		{
+			// 2019 mainmenu.js exposes this existing two-string event; its
+			// acknowledgement popup commits the item position on confirmation.
+			panorama::UIEngine()->DispatchEvent(new panorama::CUIEvent2<const char *, const char *>(
+				panorama::CPanoramaSymbol("ShowAcknowledgePopup"),NULL,"",(const char *)id));
+		}
+#endif
+	}
+	void HandleLegacy( uint32 type, const byte *body, uint32 size )
+	{
+		if ( type==1003 )
+		{
+			if ( m_Transaction.Request()!=1002 || !m_Transaction.Sent() ) return;
+			if ( m_Transaction.CraftResponse(body,size)==COfflineInventoryTransaction::CraftInvalid ) UncertainTransaction();
+		}
+		else if ( type==1008 )
+		{
+			const COfflineInventoryTransaction::UnlockReply reply=m_Transaction.UnlockResponse(body,size);
+			if ( reply==COfflineInventoryTransaction::NoMatch ) FailTransaction("#StoreCheckout_ContainerOpening_NoMatch");
+			else if ( reply==COfflineInventoryTransaction::LimitExceeded ) FailTransaction("#StoreCheckout_ContainerOpening_LimitExceeded");
+			else if ( reply==COfflineInventoryTransaction::Failed ) FailTransaction();
+			else if ( reply==COfflineInventoryTransaction::Malformed ) UncertainTransaction();
+		}
+	}
 	char m_szBridgeMailbox[MAX_PATH], m_szBackendMailbox[MAX_PATH];
 	bool OwnerMatches( const OfflineProtoField &field )
 	{
@@ -200,6 +484,8 @@ private:
 			if ( remove ) { inventory->RemoveLocalEconItem(item.id()); return true; }
 			for ( int i=0; i<item.equipped_state_size(); ++i )
 				if ( item.equipped_state(i).new_class() >= LOADOUT_COUNT || item.equipped_state(i).new_slot() >= LOADOUT_POSITION_COUNT ) return false;
+			OfflineNormalizeWeaponRarity(item);
+			OfflineApplyInventoryPattern(item);
 			return inventory->ApplyLocalEconItem(item);
 		}
 		if ( type == CEconDefaultEquippedDefinitionInstanceClient::k_nTypeID && !remove )
@@ -217,6 +503,21 @@ private:
 	{
 		CUtlVector<OfflineProtoField> fields;
 		if ( !OfflineFields(data,size,fields) ) return;
+		if ( type==1090 )
+		{
+			// Official CMsgGCItemCustomizationNotification descriptor:
+			// repeated uint64 item_id=1; optional uint32 request=2.
+			uint32 request=0; uint64 first=0;
+			FOR_EACH_VEC(fields,i) if ( fields[i].number==2 ) request=uint32(fields[i].value);
+			FOR_EACH_VEC(fields,i) if ( fields[i].number==1 )
+			{
+				if ( !fields[i].data ) first=fields[i].value;
+				else { const byte *at=fields[i].data; if ( !OfflineVarint(at,at+fields[i].size,first) ) return; }
+				break;
+			}
+			if ( request==1007 ) m_Transaction.SetReward(request,first);
+			return;
+		}
 		if ( type == 4004 )
 		{
 			FOR_EACH_VEC(fields,i) if ( fields[i].number==3 && fields[i].data ) Handle(24,fields[i].data,fields[i].size);
@@ -279,13 +580,25 @@ private:
 	OfflineO1 m_pO1;
 	bool m_bReady;
 	double m_flBridgeReady, m_flHello, m_flCommand;
+	uint64 m_unNextReward;
 	CUtlVector<OfflineInventoryCommand> m_Commands;
+	CUtlVector<uint64> m_UnclaimedCrateRewards;
+	COfflineInventoryTransaction m_Transaction;
 };
 COfflineInventory g_OfflineInventory;
 }
 
 extern void NotifyMyPersonaInventoryUpdatedToUI();
-void COfflineInventory::NotifyOfflineInventoryUI() { NotifyMyPersonaInventoryUpdatedToUI(); }
+void COfflineInventory::NotifyOfflineInventoryUI()
+{
+	// The adapter applies SOs directly, bypassing the usual pickup-panel refresh.
+	// Single-item acknowledgement looks up this existing manager-owned list.
+	CSInventoryManager()->RebuildUnacknowledgedItemList();
+#if defined( PANORAMA_ENABLE )
+	if ( CUiComponent_Inventory::GetInstance() ) CUiComponent_Inventory::GetInstance()->InvalidateInventoryQuery();
+#endif
+	NotifyMyPersonaInventoryUpdatedToUI();
+}
 
 bool OfflineInventoryReadyForLoadout()
 {
@@ -300,17 +613,25 @@ bool OfflineInventoryEquip( uint64 itemID, int team, int slot )
 	return g_OfflineInventory.Queue(CFmtStr("SG|eq|%llu|%d|%d",itemID,team,slot));
 }
 
+bool OfflineInventoryOpenCrate( uint64 keyID, uint64 crateID ) { return g_OfflineInventory.OpenCrate(keyID,crateID); }
+bool OfflineInventoryCraft( const uint64 *ids, int count, int16 recipe ) { return g_OfflineInventory.Craft(ids,count,recipe); }
+bool OfflineInventorySetItemPosition( uint64 itemID, uint32 position ) { return g_OfflineInventory.SetItemPosition(itemID,position); }
+bool OfflineInventorySetItemPositions( const CMsgSetItemPositions &positions ) { return g_OfflineInventory.SetItemPositions(positions); }
+bool OfflineInventoryIsUnclaimedCrateReward( uint64 itemID ) { return g_OfflineInventory.IsUnclaimedCrateReward(itemID); }
+
 CON_COMMAND( csgo2019_inventory_status, "Print offline inventory and equipped item IDs." )
 {
 	CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 	Msg("[offline inventory] subscribed=%d items=%d\n",g_OfflineInventory.Ready(),inventory->GetItemCount());
+	g_OfflineInventory.PrintTransaction();
 	for ( int i=0; i<inventory->GetItemCount(); ++i )
 	{
 		CEconItemView *view=inventory->GetItem(i);
 		CEconItem *item=inventory->GetSOCDataForItem(view->GetItemID());
-		Msg("[offline inventory] id=%llu def=%d paint=%d viewpaint=%d soc=%d t=%d ct=%d\n",view->GetItemID(),view->GetItemIndex(),
+		Msg("[offline inventory] id=%llu def=%d paint=%d viewpaint=%d soc=%d t=%d ct=%d quality=%d rarity=%d wear=%.9g\n",view->GetItemID(),view->GetItemIndex(),
 			item ? item->GetCustomPaintKitIndex() : 0,view->GetCustomPaintKitIndex(),view->GetSOCData()!=NULL,
-			view->GetEquippedPositionForClass(2),view->GetEquippedPositionForClass(3));
+			view->GetEquippedPositionForClass(2),view->GetEquippedPositionForClass(3),
+			item ? item->GetQuality() : -1,item ? item->GetRarity() : -1,item ? item->GetCustomPaintKitWear(-1) : -1);
 	}
 }
 

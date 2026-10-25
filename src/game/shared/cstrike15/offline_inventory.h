@@ -3,5 +3,13 @@
 #ifdef CLIENT_DLL
 bool OfflineInventoryReadyForLoadout();
 bool OfflineInventoryEquip( uint64 itemID, int team, int slot );
+bool OfflineInventoryOpenCrate( uint64 toolID, uint64 crateID );
+bool OfflineInventoryCraft( const uint64 *itemIDs, int count, int16 recipe );
+#ifdef _WIN64
+class CMsgSetItemPositions;
+bool OfflineInventorySetItemPosition( uint64 itemID, uint32 position );
+bool OfflineInventorySetItemPositions( const CMsgSetItemPositions &positions );
+bool OfflineInventoryIsUnclaimedCrateReward( uint64 itemID );
+#endif
 #endif
 #endif
