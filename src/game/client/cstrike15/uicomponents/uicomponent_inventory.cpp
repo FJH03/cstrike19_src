@@ -2602,13 +2602,16 @@ void CUiComponent_Inventory::GetRawDefinitionKey( const v8::FunctionCallbackInfo
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szResult ) );
 }
 
+static void Helper_KeyValuesToJSON( KeyValues *pKV, CUtlString &out );
+
 void CUiComponent_Inventory::GetInventoryStructureJSON( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// JS does JSON.parse() on the result and reads "nametoken" out of it.
+	// Return the complete metadata: the original UI uses nameprefix when a
+	// generated equipment tier has no explicit nametoken.
 	v8::Isolate *pIsolate = args.GetIsolate();
 	v8::HandleScope handleScope( pIsolate );
 
-	const char *szNameToken = "";
+	CPlayerInventory::CClientInventoryViewTier *pNode = NULL;
 	char szCategory[ 128 ] = { 0 };
 	char szSubCategory[ 128 ] = { 0 };
 	char szGroup[ 128 ] = { 0 };
@@ -2629,22 +2632,16 @@ void CUiComponent_Inventory::GetInventoryStructureJSON( const v8::FunctionCallba
 			V_strncpy( szGroup, *szArg2 ? *szArg2 : "", sizeof( szGroup ) );
 		}
 
-		CPlayerInventory::CClientInventoryViewTier *pNode = szCategory[ 0 ] ? pRoot->Find( szCategory ) : NULL;
+		pNode = szCategory[ 0 ] ? pRoot->Find( szCategory ) : NULL;
 		if ( pNode && szSubCategory[ 0 ] )
 			pNode = pNode->Find( szSubCategory );
 		if ( pNode && szGroup[ 0 ] )
 			pNode = pNode->Find( szGroup );
-
-		if ( pNode )
-		{
-			const char *szToken = pNode->m_kvMetaData.GetString( "nametoken", NULL );
-			szNameToken = ( szToken && *szToken ) ? szToken : pNode->GetName();
-		}
 	}
 
-	char szJSON[ 512 ];
-	V_snprintf( szJSON, sizeof( szJSON ), "{\"nametoken\":\"%s\"}", szNameToken ? szNameToken : "" );
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szJSON ) );
+	CUtlString szJSON;
+	Helper_KeyValuesToJSON( pNode ? &pNode->m_kvMetaData : NULL, szJSON );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szJSON.Get() ) );
 }
 
 void CUiComponent_Inventory::GetCategories( const v8::FunctionCallbackInfo< v8::Value > &args )

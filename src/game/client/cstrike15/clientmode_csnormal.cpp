@@ -2172,6 +2172,13 @@ int	ClientModeCSNormal::KeyInput( int down, ButtonCode_t keynum, const char *psz
 	ScreenshotTaggingKeyInput( down, keynum, pszCurrentBinding );
 
 #ifdef PANORAMA_ENABLE
+	// Route the configured binding to the scoreboard/spray menu. Consume only
+	// presses accepted by a visible UI handler.
+	if ( down && pszCurrentBinding
+		&& ContainsBinding( pszCurrentBinding, cl_scoreboard_mouse_enable_binding.GetString(), true )
+		&& panorama::DispatchEvent( OnMouseEnableBinding(), NULL ) )
+		return 0;
+
 	CCSGO_HudRosettaSelector *pRosetta = GET_HUDELEMENT( CCSGO_HudRosettaSelector );
 	if ( pRosetta && pRosetta->Visible() && pRosetta->KeyInput( down, keynum, pszCurrentBinding ) )
 		return 0;

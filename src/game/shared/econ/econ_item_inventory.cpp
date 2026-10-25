@@ -1468,6 +1468,27 @@ static void Helper_AttachLocalItemsToInventoryView( CPlayerInventory::CClientInv
 		s_bLocalItemsAttached = true;
 }
 
+static void Helper_AttachOwnedItemToInventoryView( CPlayerInventory::CClientInventoryViewTier *pRoot, const CEconItemView *pItem )
+{
+	const CEconItemDefinition *pDef = pItem ? pItem->GetItemDefinition() : NULL;
+	KeyValues *pKV = pDef ? pDef->GetRawDefinition() : NULL;
+	if ( !pRoot || !pKV )
+		return;
+
+	// Inventory categories are schema fields, independent of equip slots.
+	// Cases/keys have no item_slot; music kits intentionally belong to two groups.
+	static const char *s_Groups[] = { "inv_group_equipment", "inv_graphic_art", "inv_container_and_tools", "inv_display_slot" };
+	for ( int i = 0; i < ARRAYSIZE( s_Groups ); ++i )
+	{
+		const char *szLeaf = pKV->GetString( s_Groups[ i ], "" );
+		if ( !*szLeaf )
+			continue;
+		Helper_AttachInventoryItemToTier( pRoot, s_Groups[ i ], szLeaf, pItem );
+		Helper_AttachInventoryItemToTier( pRoot, s_Groups[ i ], "any", pItem );
+	}
+	Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItem );
+}
+
 void CPlayerInventory::CClientInventoryViewTier::InitClientInventoryView( void )
 {
 	if ( !m_pClientInventoryView )
@@ -2242,10 +2263,7 @@ void CPlayerInventory::FinishLocalInventoryUpdate()
 	for ( int i = 0; i < GetItemCount(); ++i )
 	{
 		CEconItemView *pItem = GetItem( i );
-		const char *slot = pItem->GetItemDefinition()->GetRawDefinition()->GetString( "item_slot" );
-		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", slot, pItem );
-		Helper_AttachInventoryItemToTier( pRoot, "inv_group_equipment", "any", pItem );
-		Helper_AttachInventoryItemToTier( pRoot, "any", "any", pItem );
+		Helper_AttachOwnedItemToInventoryView( pRoot, pItem );
 	}
 #endif
 	SendInventoryUpdateEvent();
