@@ -1370,7 +1370,6 @@ public:
 	void AttachWearableGibsFromPlayer( C_CSPlayer *pParentPlayer );
 	void DestroyAttachedWearableGibs( void );
 	C_BaseAnimating *GetAttachedWearableGib() const { return m_hWearableGib.Get(); }
-	virtual void UpdateOnRemove() OVERRIDE;
 	
 	int GetDeathPose( void ) { return m_iDeathPose; }
 

@@ -114,42 +114,49 @@ void CEconWearable::ClientThink()
 
 C_EconWearableGib *C_EconWearableGib::Create( CEconWearable *pWearable, C_BaseAnimating *pRagdoll )
 {
-	const model_t *pModel = pWearable ? pWearable->GetModel() : NULL;
-	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
-	if ( !pModel || !pRagdoll || !pItem || !pItem->IsValid() ) return NULL;
+	// Official client 730, 0x103835C0: attached items retain their model
+	// instance and materials; the ragdoll owns their lifetime, without a Think.
+	if ( !pWearable || !pRagdoll ) return NULL;
+	pWearable->UpdateParticleSystems();
+	const CEconItemView *pItem = pWearable->GetEconItemView();
+	if ( !pItem || pItem->GetDropType() >= 2 ) return NULL;
+	const model_t *pModel = pWearable->GetModel();
+	const char *szModel = pModel ? modelinfo->GetModelName( pModel ) : NULL;
+	if ( !szModel || !*szModel || *szModel == '?' ) return NULL;
 	C_EconWearableGib *pGib = new C_EconWearableGib;
 	pGib->GetAttributeContainer()->SetItem( pItem );
-	if ( !pGib->InitializeAsClientEntity( modelinfo->GetModelName(pModel), false ) )
+	if ( !pGib->InitializeAsClientEntity( szModel, false ) )
 	{
 		pGib->Release();
 		return NULL;
 	}
-	pGib->FollowEntity( pRagdoll );
-	pGib->SetLocalOrigin( vec3_origin );
-	pGib->SetLocalAngles( vec3_angle );
+	pWearable->SnatchModelInstance( pGib );
 	pGib->SetSkin( pWearable->GetSkin() );
-	pGib->AddEffects( EF_BONEMERGE_FASTCULL );
+	pGib->FollowEntity( pRagdoll, true );
 	pWearable->DuplicateCustomMaterialsToOther( pGib );
-	pGib->SetNextClientThink( CLIENT_THINK_ALWAYS );
+	pGib->AddEffects( EF_BONEMERGE_FASTCULL );
 	return pGib;
 }
 
-bool C_EconWearableGib::ShouldDraw()
+int C_EconWearableGib::DrawModel( int flags, const RenderableInstance_t &instance )
 {
-	C_BaseEntity *pParent = GetMoveParent();
-	return pParent && pParent->ShouldDraw() && BaseClass::ShouldDraw();
-}
-
-void C_EconWearableGib::ClientThink()
-{
-	C_BaseEntity *pParent = GetMoveParent();
-	if ( !pParent )
+	// Official client 730, 0x10648CD0: check the bone-merge parent at draw
+	// time. ShouldDraw must remain the inherited C_BaseEntity implementation.
+	if ( IsFollowingEntity() )
+		return C_BaseAnimating::DrawModel( flags, instance );
+	static double s_flLastWarning = 0.0;
+	const double flNow = Plat_FloatTime();
+	if ( flNow > s_flLastWarning + 15.0 )
 	{
-		Release();
-		return;
+		const CEconItemView *pItem = GetEconItemView();
+		const CEconItemDefinition *pDefinition = pItem && pItem->IsValid() ? pItem->GetStaticData() : NULL;
+		Warning( "C_EconWearableGib must never render without parent (%s) %s %s\n",
+			GetModel() ? modelinfo->GetModelName( GetModel() ) : "unknown",
+			pDefinition ? pDefinition->GetDefinitionName() : "unknown",
+			pDefinition ? pItem->GetCustomPaintKitDbgName() : "unknown" );
+		s_flLastWarning = flNow;
 	}
-	SetRenderMode( pParent->GetRenderMode() );
-	SetRenderAlpha( pParent->GetRenderAlpha() );
+	return 0;
 }
 #else
 LINK_ENTITY_TO_CLASS( wearable_item, CEconWearable );

@@ -702,12 +702,6 @@ void C_CSRagdoll::DestroyAttachedWearableGibs( void )
 	m_hWearableGib = NULL;
 }
 
-void C_CSRagdoll::UpdateOnRemove()
-{
-	DestroyAttachedWearableGibs();
-	BaseClass::UpdateOnRemove();
-}
-
 void C_CSRagdoll::GetRagdollInitBoneArrays( matrix3x4a_t *pDeltaBones0, matrix3x4a_t *pDeltaBones1, matrix3x4a_t *pCurrentBones, float boneDt )
 {
 	// otherwise use the death pose to set up the ragdoll

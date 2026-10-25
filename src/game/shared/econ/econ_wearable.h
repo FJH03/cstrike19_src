@@ -31,13 +31,12 @@ public:
 
 #ifdef CLIENT_DLL
 // Independent item/material snapshot, bone-merged to the dead player.
-class C_EconWearableGib : public CBaseAttributableItem
+class C_EconWearableGib : public CEconEntity
 {
 public:
-	DECLARE_CLASS( C_EconWearableGib, CBaseAttributableItem );
+	DECLARE_CLASS( C_EconWearableGib, CEconEntity );
 	static C_EconWearableGib *Create( CEconWearable *pWearable, C_BaseAnimating *pRagdoll );
-	virtual bool ShouldDraw() OVERRIDE;
-	virtual void ClientThink() OVERRIDE;
+	virtual int DrawModel( int flags, const RenderableInstance_t &instance ) OVERRIDE;
 };
 #endif
 

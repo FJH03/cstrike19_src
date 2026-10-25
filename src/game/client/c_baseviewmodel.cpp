@@ -1246,10 +1246,11 @@ CON_COMMAND( csgo2019_inventory_wearable_status, "Print wearable models, bodygro
 		bool bGibReady=false;
 		for ( int j=0; j<pGib->GetCustomMaterialCount(); ++j )
 			if ( ICustomMaterial *pMaterial=pGib->GetCustomMaterial(j) ) bGibReady |= pMaterial->IsValid();
-		Msg("[offline wearable ragdoll] entity=%d parent=%d id=%llu paint=%d model=%s materials=%d ready=%d draw=%d\n",
+		Msg("[offline wearable ragdoll] entity=%d parent=%d id=%llu paint=%d model=%s materials=%d ready=%d draw=%d registered=%d visible=%d parent_draw=%d\n",
 			pGib->entindex(),pRagdoll->entindex(),pSnapshot->GetItemID(),pSnapshot->GetCustomPaintKitIndex(),
 			pGib->GetModel() ? modelinfo->GetModelName(pGib->GetModel()) : "",
-			pGib->GetCustomMaterialCount(),bGibReady,pGib->ShouldDraw());
+			pGib->GetCustomMaterialCount(),bGibReady,pGib->ShouldDraw(),
+			pGib->GetRenderHandle()!=INVALID_CLIENT_RENDER_HANDLE,pGib->IsVisibleToAnyPlayer(),pRagdoll->ShouldDraw());
 	}
 }
 
