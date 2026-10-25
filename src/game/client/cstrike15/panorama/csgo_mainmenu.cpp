@@ -17,6 +17,7 @@
 #include "cs_gamerules.h"
 #include "clientmode_csnormal.h"
 #include "c_cs_playerresource.h"
+#include "player_avatar_identity.h"
 
 #include "uicomponents/uicomponent_settings.h"
 #include "uicomponents/uicomponent_inventory.h"
@@ -77,6 +78,45 @@ void DispatchPendingMyPersonaInventoryUpdate();
 // Static data members
 //-----------------------------------------------------------------------------
 /*static*/ CCSGO_MainMenu *CCSGO_MainMenu::s_pMainMenu = NULL;
+
+CON_COMMAND( csgo2019_avatar_ui_status, "Check connected human avatar identities through the actual Panorama bindings." )
+{
+	CCSGO_MainMenu *pMenu = CCSGO_MainMenu::GetInstance();
+	if ( !pMenu || !engine || !engine->IsConnected() )
+	{
+		Warning( "[avatar ui] Join a game before checking player avatars.\n" );
+		return;
+	}
+	CUtlString expected;
+	int nHumans = 0;
+	for ( int i = 1; i <= MAX_PLAYERS; ++i )
+	{
+		player_info_t info;
+		const uint64 xuid = PlayerAvatar_GetDisplayXuid( i );
+		if ( !xuid || !engine->GetPlayerInfo( i, &info ) ) continue;
+		expected += CFmtStr( "%d:'%llu',", i, xuid );
+		++nHumans;
+		Msg( "[avatar ui] player=%d userid=%d steamid=%llu display=%llu name=%s\n",
+			i, info.userID, info.xuid, xuid, info.name );
+	}
+	CFmtStrN<16384> script;
+	script.Format( R"JS((function () {
+    try {
+        var expected = {%s}, data = GameStateAPI.GetPlayerDataJSO(), seen = {}, found = {};
+        for (var team in data) for (var index in data[team]) {
+            if (expected[index] === undefined) continue;
+            var xuid = data[team][index];
+            if (String(xuid) !== expected[index]) throw new Error('player identity mismatch: ' + index);
+            if (seen[xuid]) throw new Error('duplicate human identity: ' + xuid);
+            seen[xuid] = true; found[index] = true;
+            $.Msg('[avatar ui] name=' + GameStateAPI.GetPlayerName(xuid) + ' xuid=' + xuid);
+        }
+        for (var index in expected) if (!found[index]) throw new Error('missing human: ' + index);
+        $.Msg('[avatar ui] PASS humans=%d local=' + GameStateAPI.GetLocalPlayerXuid());
+    } catch (e) { $.Msg('[avatar ui] FAIL ' + e); }
+})())JS", expected.String(), nHumans );
+	UIEngine()->RunScript( pMenu->UIPanel(), script.Get(), "csgo2019_avatar_ui_status", 0, 0, false, false );
+}
 
 // Exercise the actual V8 bindings in a loaded menu without touching backend actions.
 // Run from the console (or +csgo_ui_smoke); results are written to console.log.

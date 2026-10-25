@@ -228,9 +228,15 @@ void CCSGO_HudSpecPlayer::UpdateSpectatedPlayer( void )
 			bDoingOverwatch = pPlayback->m_bAnonymousPlayerIdentity;
 		}
 
-		//static const CPanoramaSymbol k_symDynamicAvatar( "DynamicAvatar" );
-		//static const CPanoramaSymbol k_symDefaultAvatarCT( "DefaultAvatarCT" );
-		//static const CPanoramaSymbol k_symDefaultAvatarT( "DefaultAvatarT" );
+		// Bind by connection identity even if a new user reuses the same slot.
+		const bool bShowDynamicAvatar = !bDoingOverwatch && !pCSPR->IsFakePlayer( m_nTargetID );
+		if ( m_pPlayerAvatar.Get() )
+		{
+			m_pPlayerAvatar->SetPlayerIndex( bShowDynamicAvatar ? m_nTargetID : 0 );
+			m_pPlayerAvatar->SetVisible( bShowDynamicAvatar );
+		}
+		if ( m_pPlayerAvatarDefault.Get() )
+			m_pPlayerAvatarDefault->SetVisible( !bShowDynamicAvatar );
 
 		if ( m_nTargetID != m_iLastTargetID )
 		{
@@ -247,35 +253,14 @@ void CCSGO_HudSpecPlayer::UpdateSpectatedPlayer( void )
 				SetDialogVariable( "spec_player_name", szPlayerNameUTF8 );
 			}
 		
-// 			CSteamID steamID;
-// 			bool bShowDynamicAvatar = ( pCSPR->IsFakePlayer( m_nTargetID ) == false && pSpectatorTarget->GetSteamID( &steamID ) );
-// 			if( bDoingOverwatch == false && bShowDynamicAvatar )
-// 			{
-// 				if ( m_pPlayerAvatar.Get() )
-// 				{
-// 					m_pPlayerAvatar->SetSteamID( steamID );
-// 					m_pPlayerAvatar->SetVisible(true);
-// 				}
-// 			}
-// 			else
-// 			{
-// 				if ( m_pPlayerAvatar.Get() )
-// 				{
-// 					m_pPlayerAvatar->SetVisible(false);
-// 				}
-// 
-// 				if ( m_pPlayerAvatarDefault )
-// 				{
-// 					if ( nTeam == TEAM_CT )
-// 					{
-// 						m_pPlayerAvatarDefault->SetImage( "file://{images}/hud/teamcounter/teamcounter_alivebgCT.png" );
-// 					}
-// 					else if ( nTeam == TEAM_TERRORIST )
-// 					{
-// 						m_pPlayerAvatarDefault->SetImage( "file://{images}/hud/teamcounter/teamcounter_alivebgT.png" );
-// 					}
-// 				}
-// 			}
+			if ( !bShowDynamicAvatar && m_pPlayerAvatarDefault.Get() )
+			{
+				const int nAvatarTeam = pCSPR->GetTeam( m_nTargetID );
+				if ( nAvatarTeam == TEAM_CT )
+					m_pPlayerAvatarDefault->SetImage( "file://{images}/hud/teamcounter/teamcounter_alivebgCT.png" );
+				else if ( nAvatarTeam == TEAM_TERRORIST )
+					m_pPlayerAvatarDefault->SetImage( "file://{images}/hud/teamcounter/teamcounter_alivebgT.png" );
+			}
 
 			// Add color to avatar panel
 			if ( CPanel2D* pAvatarColor = m_pPlayerAvatarColor.Get() )

@@ -727,7 +727,7 @@ void CCSGO_HudFreezePanel::OnShowFreezePanelGameEvent( IGameEvent *pEvent )
 
 	PopulateDamageInfo( nHitsTaken, nDamTaken, nHitsGiven, nDamGiven );
 
-	PopulateAvatarInfo( CSteamID( xuidKiller ), nKillerTeam, flKillerHealth );
+	PopulateAvatarInfo( CSteamID( xuidKiller ), pKiller ? m_iKillerIndex : iVictimIndex, nKillerTeam, flKillerHealth );
 
 	PopulateFreezeFrameBorder( pLocalPlayer );
 
@@ -952,7 +952,7 @@ void CCSGO_HudFreezePanel::PopulateDamageInfo( int nHitsTaken, int nDamageTaken,
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void CCSGO_HudFreezePanel::PopulateAvatarInfo( const CSteamID &steamID, int nTeam, float flHealth )
+void CCSGO_HudFreezePanel::PopulateAvatarInfo( const CSteamID &steamID, int nPlayerIndex, int nTeam, float flHealth )
 {
 	static const panorama::CPanoramaSymbol k_symAvatarHidden( "FreezePanel__Avatar--Hidden" );
 	static const panorama::CPanoramaSymbol k_symHealthHidden( "FreezePanel__AvatarHealthBar--Hidden" );
@@ -961,7 +961,7 @@ void CCSGO_HudFreezePanel::PopulateAvatarInfo( const CSteamID &steamID, int nTea
 
 	if ( steamID.IsValid() )
 	{
-		m_pAvatarPanel->SetSteamID( steamID ); m_pAvatarSSPanel->SetSteamID( steamID );
+		m_pAvatarPanel->SetPlayerIndex( nPlayerIndex ); m_pAvatarSSPanel->SetPlayerIndex( nPlayerIndex );
 
 		m_pAvatarPanel->RemoveClass( k_symAvatarHidden ); m_pAvatarSSPanel->RemoveClass( k_symAvatarHidden );
 		m_pAvatarDefaultTerroristPanel->AddClass( k_symAvatarHidden ); m_pAvatarDefaultTerroristSSPanel->AddClass( k_symAvatarHidden );

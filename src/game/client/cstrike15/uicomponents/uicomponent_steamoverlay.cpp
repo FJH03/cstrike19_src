@@ -13,6 +13,7 @@
 #include "vgui_controls/Controls.h"
 
 #include "uicomponent_steamoverlay.h"
+#include "player_avatar_identity.h"
 #include "panorama/csgo_panorama_script_bindings.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -53,7 +54,7 @@ static bool GetOverlayUser( const v8::FunctionCallbackInfo< v8::Value > &args, c
 	}
 
 	v8::String::Utf8Value xuid( args[0] );
-	steamID = CSteamID( *xuid ? V_atoui64( *xuid ) : 0 );
+	steamID = CSteamID( PlayerAvatar_ResolveSteamID( *xuid ? V_atoui64( *xuid ) : 0 ) );
 	return steamID.IsValid() && steamID.BIndividualAccount() && steamID.ConvertToUint64() != 0;
 }
 

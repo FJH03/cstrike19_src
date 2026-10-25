@@ -24,6 +24,7 @@
 #endif
 #include "gametypes.h"
 #include "cs_gamerules.h"
+#include "player_avatar_identity.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -1265,6 +1266,7 @@ void CCSGO_HudTeamCounter::InvokeAvatarSlotUpdate( sAvatarInitData &avatarData, 
 		return;
 
 	avatarData.m_nSlot = slotNumber;
+	avatarData.m_nPlayerIndex = ms->nPlayerIdx;
 
 	avatarData.m_XUID = ms->nXUID;
 
@@ -2142,13 +2144,12 @@ void CCSGO_HudTeamCounter::UpdateAvatarSlot( sAvatarInitData &avatarData )
 	}
 
 	// avatar image
+	pAvatarPanelData->m_pDynamicAvatar->SetPlayerIndex( avatarData.m_nPlayerIndex );
 	if ( avatarData.m_XUID != 0 )
 	{
 		// If this is a new XUID, we need to load the new avatar image now
 		if (pAvatarPanelData->m_savedXUID != avatarData.m_XUID )
 		{
-			pAvatarPanelData->m_pDynamicAvatar->SetSteamID( avatarData.m_XUID );
-
 			// disable default background image
 			pAvatarPanelData->m_pAvatarBG->SetHasClass( k_symAvatarBGHidden, true );
 		}
@@ -2373,7 +2374,8 @@ void CCSGO_HudTeamCounter::UpdateMiniScoreboard( void )
 					bShowHealth = true;
 			}
 
-			XUID playerXuid = g_PR->GetXuid( playerIndex );
+			const uint64 displayXuid = PlayerAvatar_GetDisplayXuid( playerIndex );
+			XUID playerXuid = displayXuid ? displayXuid : g_PR->GetXuid( playerIndex );
 
 			bool bDead = false;
 

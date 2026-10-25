@@ -33,7 +33,7 @@
 
 extern IServerGameDLL	*serverGameDLL;
 
-ConVar	sv_reliableavatardata( "sv_reliableavatardata", "0", FCVAR_REPLICATED | FCVAR_RELEASE, "When enabled player avatars are exchanged via gameserver (0: off, 1: players, 2: server)" );
+ConVar	sv_reliableavatardata( "sv_reliableavatardata", "1", FCVAR_REPLICATED | FCVAR_RELEASE, "When enabled player avatars are exchanged via gameserver (0: off, 1: players, 2: server)" );
 ConVar	sv_duplicate_playernames_ok( "sv_duplicate_playernames_ok", "0", FCVAR_REPLICATED | FCVAR_RELEASE, "When enabled player names won't have the (#) in front of their names its the same as another player." );
 
 
@@ -43,6 +43,7 @@ ConVar	sv_duplicate_playernames_ok( "sv_duplicate_playernames_ok", "0", FCVAR_RE
 
 CBaseClient::CBaseClient()
 {
+	m_nAvatarKey = 0;
 	// init all pointers
 	m_NetChannel = NULL;
 	m_ConVars = NULL;
@@ -270,6 +271,12 @@ void CBaseClient::SetSignonState( int nState )
 
 void CBaseClient::Clear()
 {
+	// Invalidate the old connection before its player slot can be reused.
+	if ( m_nAvatarKey && m_Server && GetServer() == &sv && IsHumanPlayer() )
+	{
+		m_msgAvatarData.clear_rgb();
+		OnPlayerAvatarDataChanged();
+	}
 	// Throw away any residual garbage in the channel.
 	if ( m_NetChannel )
 	{
@@ -321,6 +328,7 @@ void CBaseClient::Clear()
 	m_ClientPlatform = CROSSPLAYPLATFORM_THISPLATFORM;
 
 	m_msgAvatarData.Clear();
+	m_nAvatarKey = 0;
 
 	Q_memset( m_nCustomFiles, 0, sizeof(m_nCustomFiles) );
 	m_bFixupOperatorMode = false;
@@ -397,15 +405,20 @@ bool CBaseClient::ProcessSignonStateMsg(int state, int spawncount)
 											// Force load known avatars for the users when they fully connect
 											if ( ( GetServer() == &sv ) &&
 												( sv_reliableavatardata.GetInt() == 2 ) &&
-												!this->IsFakeClient() && !this->IsHLTV() &&
+												IsHumanPlayer() && m_nAvatarKey &&
 												m_SteamID.IsValid() )
 											{
 												//
 												// Try to load the avatar data for this player
 												//
 												CUtlBuffer bufAvatarData;
+												CUtlBuffer bufAvatarDataUser;
 												CUtlBuffer bufAvatarDataDefault;
 												CUtlBuffer *pbufUseRgb = NULL;
+												m_msgAvatarData.clear_rgb();
+												if ( g_pFullFileSystem->ReadFile( CFmtStr( "avatars/user_%d.rgb", GetUserID() ), "MOD", bufAvatarDataUser ) &&
+													bufAvatarDataUser.TellPut() == 64 * 64 * 3 )
+													pbufUseRgb = &bufAvatarDataUser;
 												if ( !pbufUseRgb &&
 													g_pFullFileSystem->ReadFile( CFmtStr( "avatars/%llu.rgb", m_SteamID.ConvertToUint64() ), "MOD", bufAvatarData ) &&
 													( bufAvatarData.TellPut() == 64*64*3 ) )
@@ -419,30 +432,24 @@ bool CBaseClient::ProcessSignonStateMsg(int state, int spawncount)
 												{
 													m_msgAvatarData.set_rgb( pbufUseRgb->Base(), pbufUseRgb->TellPut() );
 													m_msgAvatarData.set_accountid( m_SteamID.GetAccountID() );
-
-													OnPlayerAvatarDataChanged();
-
-													// Since we are forcing this avatar inform the user about it
-													if ( pMyNetChannel )
-														pMyNetChannel->EnqueueVeryLargeAsyncTransfer( m_msgAvatarData );
 												}
 											}
+											// Publish a binding even when the player has no custom image.
+											m_msgAvatarData.set_accountid( m_SteamID.GetAccountID() );
+											OnPlayerAvatarDataChanged();
 
 											// Also broadcast to this user all avatars that we have from other players!
-											if ( ( GetServer() == &sv ) && pMyNetChannel )
+											if ( GetServer() == &sv && pMyNetChannel && sv_reliableavatardata.GetBool() )
 											{
 												// Broadcast to this user avatars of all other users who already uploaded their avatars
 												for ( int iClient = 0; iClient < sv.GetClientCount(); ++iClient )
 												{
 													CBaseClient *pClient = dynamic_cast< CBaseClient * >( sv.GetClient( iClient ) );
-													if ( !pClient->IsConnected() )
+													if ( !pClient || !pClient->IsHumanPlayer() || !pClient->m_nAvatarKey )
 														continue;
 
 													// In debug build we can set to echo my own avatar back to client
 													if ( pClient == this )
-														continue;
-
-													if ( pClient->m_msgAvatarData.rgb().size() != 64 * 64 * 3 )
 														continue;
 
 													pMyNetChannel->EnqueueVeryLargeAsyncTransfer( pClient->m_msgAvatarData );
@@ -681,6 +688,13 @@ void CBaseClient::Connect( const char *szName, int nUserID, INetChannel *pNetCha
 	Clear();
 
 	m_UserID = nUserID;
+	static uint32 s_nNextAvatarKey = 0;
+	if ( !++s_nNextAvatarKey ) ++s_nNextAvatarKey;
+	m_nAvatarKey = s_nNextAvatarKey;
+	m_msgAvatarData.set_avatar_key( m_nAvatarKey );
+	m_msgAvatarData.set_playerindex( GetPlayerSlot() + 1 );
+	m_msgAvatarData.set_userid( GetUserID() );
+	m_msgAvatarData.set_accountid( m_SteamID.GetAccountID() );
 
 	m_ConVars = new KeyValues("userinfo");
 	if ( pVecCvars )
@@ -722,6 +736,11 @@ void CBaseClient::Connect( const char *szName, int nUserID, INetChannel *pNetCha
 //-----------------------------------------------------------------------------
 void CBaseClient::PerformDisconnection( const char *pReason )
 {
+	if ( m_nAvatarKey && GetServer() == &sv && IsHumanPlayer() )
+	{
+		m_msgAvatarData.clear_rgb();
+		OnPlayerAvatarDataChanged();
+	}
 #if !defined( DEDICATED ) && defined( ENABLE_RPT )
 	SV_NotifyRPTOfDisconnect( m_nClientSlot );
 #endif
@@ -1090,10 +1109,15 @@ bool CBaseClient::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 	if ( sv_reliableavatardata.GetInt() != 1 )
 		return true;
 
-	if ( ( GetServer() == &sv ) && ( msg.rgb().size() == 64*64*3 ) )
+	if ( GetServer() == &sv && IsHumanPlayer() && m_nAvatarKey &&
+		( msg.rgb().empty() || msg.rgb().size() == 64*64*3 ) )
 	{
 		m_msgAvatarData.CopyFrom( msg );
+		// Never accept client-supplied bindings, even for an empty/default image.
 		m_msgAvatarData.set_accountid( m_SteamID.GetAccountID() );
+		m_msgAvatarData.set_avatar_key( m_nAvatarKey );
+		m_msgAvatarData.set_playerindex( GetPlayerSlot() + 1 );
+		m_msgAvatarData.set_userid( GetUserID() );
 
 		OnPlayerAvatarDataChanged();
 	}
@@ -1102,15 +1126,13 @@ bool CBaseClient::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 
 void CBaseClient::OnPlayerAvatarDataChanged()
 {
+	if ( GetServer() != &sv || !m_nAvatarKey || !IsHumanPlayer() || !sv_reliableavatardata.GetBool() )
+		return;
 	// Broadcast this user's avatar to all other users who already got other updates
 	for ( int iClient = 0; iClient < sv.GetClientCount(); ++iClient )
 	{
 		CBaseClient *pClient = dynamic_cast< CBaseClient * >( sv.GetClient( iClient ) );
 		if ( !pClient->IsActive() )
-			continue;
-
-		// In debug build we can set to echo my own avatar back to client
-		if ( pClient == this )
 			continue;
 
 		// If this is a GOTV thunk then forward them the raw data

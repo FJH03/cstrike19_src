@@ -24,6 +24,7 @@
 #include "dangerzone_controller.h"
 
 #include "localpersona.h"
+#include "cstrike15/player_avatar_identity.h"
 
 #if defined ( PANORAMA_ENABLE )
 #include "panorama/hud/csgo_hudvoicestatus.h"
@@ -95,8 +96,8 @@ CUiComponent_GameState::~CUiComponent_GameState()
 
 static XUID GetXuidFromXuidString( const char * szXuid )
 {
-	
-	XUID xuid = ConvertToUint64( szXuid ); // validates the Steam ID as well
+	const uint64 value = szXuid ? V_atoui64( szXuid ) : 0;
+	XUID xuid = PlayerAvatar_IsDisplayXuid( value ) ? PlayerAvatar_ResolveSteamID( value ) : ConvertToUint64( szXuid );
 
 	return xuid;
 
@@ -110,7 +111,8 @@ XUID CUiComponent_GameState::GetPlayerXuidFromEntIndex( int nEntIndex )
 		return 0;
 
 
-	return GetExtraState()->GetXuid( nEntIndex );
+	const uint64 displayXuid = PlayerAvatar_GetDisplayXuid( nEntIndex );
+	return displayXuid ? displayXuid : GetExtraState()->GetXuid( nEntIndex );
 }
 
 
@@ -515,6 +517,8 @@ int CUiComponent_GameState::GetPlayerIndex( char const* szXuid )
 	// NOTE: Don't use GetXuidFromXuidString() here since it validates the steamid,
 	//       and we want to get the correct player index for bots/overwatch
 	uint64 xuid = Q_atoi64( szXuid );
+	if ( PlayerAvatar_IsDisplayXuid( xuid ) )
+		return PlayerAvatar_GetPlayerIndex( xuid );
 	for ( int i = 1; i <= MAX_PLAYERS; i++ )
 	{
 		if ( GetExtraState()->GetXuid( i ) == xuid )
@@ -608,6 +612,13 @@ char const * CUiComponent_GameState::GetPlayerXuidFromUserID( int nUserID )
 char const * CUiComponent_GameState::GetLocalPlayerXuid()
 {
 	static CFmtStr s_strLocalId;
+	static CFmtStr s_strDisplayId;
+	const uint64 displayXuid = PlayerAvatar_GetDisplayXuid( engine->GetLocalPlayer() );
+	if ( displayXuid )
+	{
+		s_strDisplayId.Format( "%llu", displayXuid );
+		return s_strDisplayId.Get();
+	}
 
 	C_CSPlayer *pLocalPlayer = C_CSPlayer::GetLocalCSPlayer();
 
@@ -1062,7 +1073,7 @@ bool CUiComponent_GameState::IsReportCategoryEnabledForSelectedPlayer( char cons
 
 void CUiComponent_GameState::SubmitPlayerReport( char const* szXuid, const char * szCategory )
 {
-	CSteamID steamId( ( uint64 )Q_atoi64( szXuid ) );
+	CSteamID steamId( GetXuidFromXuidString( szXuid ) );
 
 	if ( !steamId.IsValid() || !steamId.BIndividualAccount() )
 		return;
@@ -1249,7 +1260,7 @@ GC_REG_CLIENT_JOB( ClientJob_EMsgGCCStrike15_v2_ClientReportResponse, k_EMsgGCCS
 
 bool CUiComponent_GameState::QueryServersForCommendation( char const* szXuid )
 {
-	CSteamID steamId( ( uint64 )Q_atoi64( szXuid ) );
+	CSteamID steamId( GetXuidFromXuidString( szXuid ) );
 	if ( !steamId.IsValid() || !steamId.BIndividualAccount() )
 		return true;
 
@@ -1321,7 +1332,7 @@ void CUiComponent_GameState::GetMyCommendationsJSOForUser( const v8::FunctionCal
 
 void CUiComponent_GameState::SubmitCommendation( char const* szXuid, const char * szCommendations )
 {
-	CSteamID steamId( ( uint64 )Q_atoi64( szXuid ) );
+	CSteamID steamId( GetXuidFromXuidString( szXuid ) );
 
 	if ( !steamId.IsValid() || !steamId.BIndividualAccount() )
 		return;
@@ -1382,7 +1393,7 @@ int CUiComponent_GameState::GetPlayerCompetitiveRanking( char const* szXuid )
 	int nPlayerIndex = GetPlayerIndex( szXuid );
 	bool bCompetitiveInformationVisible = false;
 
-	XUID xuid = ConvertToUint64( szXuid );
+	XUID xuid = GetXuidFromXuidString( szXuid );
 	if ( m_bServerRankRevealAll )
 	{
 		bCompetitiveInformationVisible = true; // End of match reveal
@@ -1519,7 +1530,7 @@ char const * CUiComponent_GameState::GetPlayerColor( char const* szXuid )
 
 char const * CUiComponent_GameState::GetPlayerDisplayFlairItem( char const* szXuid )
 {
-// 	XUID xuid = ConvertToUint64( szXuid );
+// 	XUID xuid = GetXuidFromXuidString( szXuid );
 // 
 // 	extern const CEconItemView * Helper_FlairItem_GetFlairIDForPlayer( XUID xuid, itemid_t *pullFauxItemID = NULL );
 // 	itemid_t ullDisplayFlairItemID = 0;

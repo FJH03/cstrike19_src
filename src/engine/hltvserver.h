@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -379,7 +379,7 @@ public:
 	CUtlVector<CFrameCacheEntry_s>	m_FrameCache;
 	CThreadFastMutex				m_FrameMutex; // locks frame cache and m_pOldestDeltaFrame list
 
-	typedef CUtlMap< uint32, CNETMsg_PlayerAvatarData_t *, int, CDefLess< uint32 > > PlayerAvatarDataMap_t;
+	typedef CUtlMap< uint64, CNETMsg_PlayerAvatarData_t *, int, CDefLess< uint64 > > PlayerAvatarDataMap_t;
 	PlayerAvatarDataMap_t m_mapPlayerAvatarData;
 
 	// demoplayer stuff:

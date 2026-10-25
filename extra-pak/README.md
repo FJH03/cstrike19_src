@@ -56,3 +56,10 @@ python tools\make_x64_add_zip.py
 - `gameinfo/gameinfo.txt`：与当前自编引擎/文件系统配套，部署到安装目录 `csgo/gameinfo.txt`。
 - Mod 放 `csgo/custom/<名称>/materials、models、sound…` 或 `csgo/custom/<名称>.vpk`；启动时按名称升序挂载，先匹配的优先。服务器资源写入 `csgo/download`，搜索优先级最低。
 - 已覆盖 VPK v2；预编译 vpklib 的旧 VPK v1 内嵌正文读取存在偏移问题，未改该库。挂载回归入口：`tools/test_filesystem_mounts.ps1`。
+
+## 真人头像
+
+- 大厅控制台输入 `csgo2019_avatar` 选择本地 PNG/JPG/BMP；也可输入 `csgo2019_avatar "D:/Pictures/avatar.png"`，局内指定路径可立即换图。支持 8 MiB 以内、边长不超过 4096 的图片，统一缩放为 64×64。
+- `csgo2019_avatar default` 恢复默认头像，`steam` 恢复离线 Steam DLL 的头像来源，`reload` 重读当前图片。路径保存在客户端 `cl_avatarfile` 配置中。
+- 服务器默认 `sv_reliableavatardata 1`，只同步真人头像，BOT 保留默认图；相同离线 SteamID 的玩家也各自显示。客户端和服务器需配套更新自编引擎及客户端模块。
+- 手动诊断：`csgo2019_avatar_status` 检查传输与图片 CRC，`csgo2019_avatar_ui_status` 检查玩家显示绑定。

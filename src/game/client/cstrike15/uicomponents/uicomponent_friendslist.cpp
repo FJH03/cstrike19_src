@@ -26,6 +26,7 @@
 
 #include "clientsteamcontext.h"
 #include "localpersona.h"
+#include "cstrike15/player_avatar_identity.h"
 
 #include "steam/steam_api.h"
 
@@ -63,7 +64,7 @@ static XUID XuidFromString( const char *szXuid )
 
 static XUID IndividualXuidFromString( const char *szXuid )
 {
-	CSteamID steamID( XuidFromString( szXuid ) );
+	CSteamID steamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) );
 	return steamID.IsValid() && steamID.BIndividualAccount() ? steamID.ConvertToUint64() : 0;
 }
 
@@ -219,6 +220,11 @@ void CUiComponent_FriendsList::OnEvent( KeyValues *pEvent )
 
 const char *CUiComponent_FriendsList::GetPlayerNameInternal( XUID xuid )
 {
+	if ( PlayerAvatar_IsDisplayXuid( xuid ) )
+	{
+		const int playerIndex = PlayerAvatar_GetPlayerIndex( xuid );
+		return playerIndex && GetCSResources() ? GetCSResources()->GetPlayerName( playerIndex ) : "";
+	}
 	const char *szName = NULL;
 
 	// Preserve the offline local persona only for an explicit local XUID.
@@ -311,7 +317,7 @@ const char *CUiComponent_FriendsList::GetFriendStatusBucket( const char *szXuid 
 	if ( !steamapicontext || !steamapicontext->SteamFriends() )
 		return "Offline";
 
-	CSteamID steamID( XuidFromString( szXuid ) );
+	CSteamID steamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) );
 	if ( !steamID.IsValid() )
 		return "Offline";
 
@@ -326,7 +332,7 @@ const char *CUiComponent_FriendsList::GetFriendRelationship( const char *szXuid 
 	if ( !steamapicontext || !steamapicontext->SteamFriends() )
 		return "none";
 
-	CSteamID steamID( XuidFromString( szXuid ) );
+	CSteamID steamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) );
 	if ( !steamID.IsValid() )
 		return "none";
 
@@ -347,7 +353,7 @@ const char *CUiComponent_FriendsList::GetFriendStatus( const char *szXuid )
 	if ( !steamapicontext || !steamapicontext->SteamFriends() )
 		return "";
 
-	CSteamID steamID( XuidFromString( szXuid ) );
+	CSteamID steamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) );
 	if ( !steamID.IsValid() )
 		return "";
 
@@ -365,7 +371,7 @@ const char *CUiComponent_FriendsList::GetFriendStatus( const char *szXuid )
 			   : "#FriendsList_Online_Label";
 }
 
-bool CUiComponent_FriendsList::IsFriendPlayingCSGO( const char *szXuid )					{ return Helper_IsFriendPlayingCSGO( CSteamID( XuidFromString( szXuid ) ) ); }
+bool CUiComponent_FriendsList::IsFriendPlayingCSGO( const char *szXuid )					{ return Helper_IsFriendPlayingCSGO( CSteamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) ) ); }
 bool CUiComponent_FriendsList::IsFriendJoinable( const char *szXuid )
 {
 	IPlayerFriend *pFriend = FindPlayerFriend( szXuid );
@@ -548,8 +554,11 @@ static int FindLiveOverlayPlayer( const char *szXuid )
 {
 	if ( !engine->IsInGame() || !GetCSResources() )
 		return 0;
+	const uint64 displayXuid = XuidFromString( szXuid );
+	if ( PlayerAvatar_IsDisplayXuid( displayXuid ) )
+		return PlayerAvatar_GetPlayerIndex( displayXuid );
 
-	CSteamID steamID( XuidFromString( szXuid ) );
+	CSteamID steamID( PlayerAvatar_ResolveSteamID( XuidFromString( szXuid ) ) );
 	XUID xuid = steamID.IsValid() && steamID.BIndividualAccount() ? steamID.ConvertToUint64() : 0;
 	for ( int iPlayer = 1; iPlayer <= MAX_PLAYERS; ++iPlayer )
 	{

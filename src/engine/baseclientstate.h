@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -555,6 +555,7 @@ public:
 
 	typedef CUtlMap< uint32, CNETMsg_PlayerAvatarData_t *, int, CDefLess< uint32 > > PlayerAvatarDataMap_t;
 	PlayerAvatarDataMap_t m_mapPlayerAvatarData;
+	PlayerAvatarDataMap_t m_mapConnectionAvatarData;
 	CNETMsg_PlayerAvatarData_t * AllocOwnPlayerAvatarData() const;
 	
 	bool m_bRestrictServerCommands;	// If true, then the server is only allowed to execute commands marked with FCVAR_SERVER_CAN_EXECUTE on the client.

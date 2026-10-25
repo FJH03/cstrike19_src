@@ -2904,6 +2904,10 @@ void ClientDLL_Init( void )
 		{
 			Sys_Error("Client.dll Init() in library client failed.");
 		}
+		#if defined( PANORAMA_ENABLE )
+		extern void EngineAvatar_UpdateLocalProvider();
+		EngineAvatar_UpdateLocalProvider();
+		#endif
 
 		if ( g_ClientFactory )
 		{

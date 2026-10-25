@@ -16,6 +16,7 @@
 #include "vgui/ILocalize.h"
 #include "cstrike15/gameui/gameui_interface.h"
 #include "c_cs_playerresource.h"
+#include "player_avatar_identity.h"
 #include "cdll_client_int.h"
 #include <algorithm>
 #include <time.h>
@@ -1685,7 +1686,9 @@ void CUiComponent_Inventory::GetMusicIDForPlayer( const v8::FunctionCallbackInfo
 	if ( args.Length() && args[ 0 ]->IsString() )
 	{
 		v8::String::Utf8Value szXuid( args[ 0 ] );
-		CSteamID steamID( *szXuid ? Q_atoui64( *szXuid ) : 0 );
+		const uint64 nRequestedXuid = *szXuid ? Q_atoui64( *szXuid ) : 0;
+		const int nAvatarPlayer = PlayerAvatar_GetPlayerIndex( nRequestedXuid );
+		CSteamID steamID( PlayerAvatar_ResolveSteamID( nRequestedXuid ) );
 		const XUID nXuid = steamID.IsValid() && ( steamID.BIndividualAccount() || steamID.GetEAccountType() == k_EAccountTypeAnonUser ) ? steamID.ConvertToUint64() : 0;
 		if ( g_PR )
 		{
@@ -1694,10 +1697,18 @@ void CUiComponent_Inventory::GetMusicIDForPlayer( const v8::FunctionCallbackInfo
 				C_CS_PlayerResource *pCSResource = dynamic_cast< C_CS_PlayerResource * >( g_PR );
 				if ( pCSResource )
 				{
-					for ( int i = 1; i <= MAX_PLAYERS; ++i )
+					if ( PlayerAvatar_IsDisplayXuid( nRequestedXuid ) )
 					{
-						if ( g_PR->IsConnected( i ) && g_PR->GetXuid( i ) == nXuid )
-							nMusicID = pCSResource->GetMusicID( i );
+						if ( nAvatarPlayer && g_PR->IsConnected( nAvatarPlayer ) )
+							nMusicID = pCSResource->GetMusicID( nAvatarPlayer );
+					}
+					else
+					{
+						for ( int i = 1; i <= MAX_PLAYERS; ++i )
+						{
+							if ( g_PR->IsConnected( i ) && g_PR->GetXuid( i ) == nXuid )
+								nMusicID = pCSResource->GetMusicID( i );
+						}
 					}
 				}
 			}

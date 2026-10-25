@@ -8,6 +8,7 @@
 #include "clientsteamcontext.h"
 #include "panorama/uijsregistration.h"
 #include "gameui_util.h"
+#include "cstrike15/player_avatar_identity.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -44,6 +45,7 @@ CCSGO_AvatarImage::CCSGO_AvatarImage(panorama::CPanel2D *pParent, const char *pc
 	m_pAvatarLoaded = nullptr;
 	m_bAvatarPreloaded = false;
 	m_bNotifyAvatarLoaded = false;
+	m_bMemoryAvatarLoaded = false;
 
 	RegisterForReadyEvents(true);
 
@@ -64,7 +66,7 @@ CCSGO_AvatarImage::~CCSGO_AvatarImage()
 	SAFE_RELEASE( m_pAvatarLoaded )
 	
 	// Remove from avatar image mgr
-	if ( m_steamID.IsValid() )
+	if ( m_steamID.IsValid() || PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) )
 	{
 		g_AvatarImageMgr.RemoveAvatarImagePanel( m_steamID, this );
 	}
@@ -76,6 +78,11 @@ CCSGO_AvatarImage::~CCSGO_AvatarImage()
 CCSGO_AvatarImage::ImageDataInMemory_t::ImageDataInMemory_t( const CSteamID &steamID )
 {
 	V_memset( this, 0, sizeof( *this ) );
+	if ( PlayerAvatar_IsDisplayXuid( steamID.ConvertToUint64() ) )
+	{
+		g_AvatarImageMgr.GetPlayerImageBits( steamID.ConvertToUint64(), &pRGBA, &nWidth, &nHeight );
+		return;
+	}
 
 	if ( steamID.IsValid() && steamID.BIndividualAccount() )
 	{
@@ -113,16 +120,17 @@ bool CCSGO_AvatarImage::SetSteamID(const CSteamID &steamID)
 		return false;
 	}
 
-	Assert( steamID == CSteamID() || steamID.IsValid() );
+	Assert( steamID == CSteamID() || steamID.IsValid() || PlayerAvatar_IsDisplayXuid( steamID.ConvertToUint64() ) );
 
-	if ( m_steamID.IsValid() )
+	if ( m_steamID.IsValid() || PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) )
 	{
 		g_AvatarImageMgr.RemoveAvatarImagePanel( m_steamID, this );
 	}
 
 	m_steamID = steamID;
 
-	g_AvatarImageMgr.AddAvatarImagePanel( m_steamID, this );
+	if ( m_steamID.IsValid() || PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) )
+		g_AvatarImageMgr.AddAvatarImagePanel( m_steamID, this );
 
 	// Explicitly clear the avatar image so that you don't see stale avatars
 	// for controls that are re-used between different users.
@@ -155,6 +163,13 @@ bool CCSGO_AvatarImage::SetSteamID(const CSteamID &steamID)
 bool CCSGO_AvatarImage::SetAccountID(uint32 unAccountID)
 {
 	return SetSteamID(CSteamID(unAccountID, ClientSteamContext().GetConnectedUniverse(), k_EAccountTypeIndividual));
+}
+
+bool CCSGO_AvatarImage::SetPlayerIndex( int playerIndex )
+{
+	if ( m_defaultImageURL.IsEmpty() )
+		m_defaultImageURL = "file://{images}/icons/ui/player.svg";
+	return SetSteamID( CSteamID( PlayerAvatar_GetDisplayXuid( playerIndex ) ) );
 }
 
 void CCSGO_AvatarImage::SetDefaultImage( const char *pchImageURL )
@@ -239,7 +254,9 @@ CUtlString CCSGO_AvatarImage::JSGetSteamID() const
 
 void CCSGO_AvatarImage::JSSetSteamID( CUtlString steamID )
 {
-	XUID xuid = ConvertToUint64( steamID.String() );
+	uint64 xuid = V_atoui64( steamID.String() );
+	if ( !PlayerAvatar_IsDisplayXuid( xuid ) )
+		xuid = ConvertToUint64( steamID.String() );
 	SetSteamID( CSteamID( xuid ) );
 }
 
@@ -257,7 +274,7 @@ void CCSGO_AvatarImage::JSSetAccountID( CUtlString accountID )
 
 void CCSGO_AvatarImage::Paint()
 {
-	if ( !m_pAvatarLoaded && !BIsTransparent() && BIsVisible() )
+	if ( !m_pAvatarLoaded && !m_bMemoryAvatarLoaded && !BIsTransparent() && BIsVisible() )
 		LoadAvatarInternal();
 	else if (!m_bAvatarPreloaded)
 		PreloadAvatarInSteam();
@@ -271,6 +288,7 @@ void CCSGO_AvatarImage::Paint()
 void CCSGO_AvatarImage::ClearAvatar()
 {
 	SAFE_RELEASE( m_pAvatarLoaded );
+	m_bMemoryAvatarLoaded = false;
 	m_bAvatarPreloaded = false;
 }
 
@@ -295,7 +313,7 @@ void CCSGO_AvatarImage::OnLayoutTraverse(float flFinalWidth, float flFinalHeight
 	BaseClass::OnLayoutTraverse(flFinalWidth, flFinalHeight);
 
 	// If we have an avatar loaded, but it's the wrong size, then load the right size
-	if ( m_pAvatarLoaded )
+	if ( m_pAvatarLoaded && !m_bMemoryAvatarLoaded )
 	{
 		panorama::IImageSource *pAvatarImage = GetSteamImage();
 		if ( pAvatarImage != m_pAvatarLoaded )
@@ -330,7 +348,8 @@ void CCSGO_AvatarImage::PreloadAvatarInSteam()
 //-----------------------------------------------------------------------------
 panorama::IImageSource *CCSGO_AvatarImage::GetSteamImage()
 {
-	if (!m_steamID.IsValid())
+	if ( PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) ||
+		g_AvatarImageMgr.HasLocalImageOverride( m_steamID ) || !m_steamID.IsValid() )
 		return nullptr;
 
 	// Try to figure out the actual size we're going to be shown at and pick the appropriate steam 
@@ -377,7 +396,7 @@ panorama::IImageSource *CCSGO_AvatarImage::GetSteamImage()
 //-----------------------------------------------------------------------------
 void CCSGO_AvatarImage::ReloadImages()
 {
-	if ( !m_pAvatarLoaded )
+	if ( !m_pAvatarLoaded && !m_bMemoryAvatarLoaded )
 	{
 		LoadAvatarInternal();
 	}
@@ -391,10 +410,23 @@ void CCSGO_AvatarImage::UnloadImages()
 {
 	m_pAvatarImage->Clear();
 	SAFE_RELEASE( m_pAvatarLoaded );
+	m_bMemoryAvatarLoaded = false;
 }
 
 bool Helper_ShouldBlockAvatar( const CSteamID& steamID )
 {
+	if ( PlayerAvatar_IsDisplayXuid( steamID.ConvertToUint64() ) )
+	{
+		const int playerIndex = PlayerAvatar_GetPlayerIndex( steamID.ConvertToUint64() );
+		if ( playerIndex && playerIndex == engine->GetLocalPlayer() )
+			return false;
+		if ( !playerIndex || cl_hide_avatar_images.GetInt() == 1 )
+			return true;
+		if ( cl_hide_avatar_images.GetInt() == 2 )
+			return !steamapicontext || !steamapicontext->SteamFriends() ||
+				steamapicontext->SteamFriends()->GetFriendRelationship( CSteamID( PlayerAvatar_ResolveSteamID( steamID.ConvertToUint64() ) ) ) != k_EFriendRelationshipFriend;
+		return false;
+	}
 	// Never hide local player avatar
 	if ( steamID == ClientSteamContext().GetLocalPlayerSteamID() )
 		return false;
@@ -420,8 +452,12 @@ bool Helper_ShouldBlockAvatar( const CSteamID& steamID )
 //-----------------------------------------------------------------------------
 void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMemory )
 {
+	ClearAvatar();
+	m_pAvatarImage->Clear();
 	if ( Helper_ShouldBlockAvatar( m_steamID ) )
 	{
+		m_bMemoryAvatarLoaded = PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) &&
+			PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64() ) != 0;
 		// Just use a default if we're hiding avatar images
 		if ( m_defaultImageURL.IsEmpty() )
 			m_pAvatarImage->SetImageJS( "file://{images}/icons/ui/pro_player.svg" );
@@ -461,6 +497,7 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 		bufRGBA.SeekPut(CUtlBuffer::SEEK_HEAD, unBytes);	// The image loader uses the put position to work out size
 
 		m_pAvatarImage->SetImage(bufRGBA, 64, 64, NULL);
+		m_bMemoryAvatarLoaded = true;
 
 		bUseDefaultAvatarImage = false;
 	}
@@ -470,9 +507,9 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 		bUseDefaultAvatarImage = false;
 	}
 
-	if ( bUseDefaultAvatarImage && !m_defaultImageURL.IsEmpty() )
+	if ( bUseDefaultAvatarImage )
 	{
-		m_pAvatarImage->SetImageJS( m_defaultImageURL );
+		m_pAvatarImage->SetImageJS( m_defaultImageURL.IsEmpty() ? "file://{images}/icons/ui/player.svg" : m_defaultImageURL.String() );
 	}
 
 	m_bAvatarPreloaded = true;
@@ -481,6 +518,9 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 		pAvatarImage->AddRef();
 	SAFE_RELEASE( m_pAvatarLoaded );
 	m_pAvatarLoaded = pAvatarImage;
+	if ( !pAvatarImage && ( PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64() ) ||
+		g_AvatarImageMgr.HasLocalImageOverride( m_steamID ) ) )
+		m_bMemoryAvatarLoaded = true;
 }
 
 				
@@ -538,6 +578,9 @@ bool SteamIDLessFunc( const CSteamID& left, const CSteamID& right )
 //-----------------------------------------------------------------------------
 CCSGO_AvatarImageMgr::CCSGO_AvatarImageMgr():
 	m_mapIdsToImages( 0, 0, SteamIDLessFunc ),
+	m_mapPlayerImages( 0, 0, DefLessFunc( uint64 ) ),
+	m_nLocalOverrideAccountID( 0 ),
+	m_pfnLocalOverride( NULL ),
 	m_bSteamCallbacksConfigured( false )
 {}
 
@@ -611,6 +654,8 @@ void CCSGO_AvatarImageMgr::SetImageBitsProvider( uint32 accountID, AvatarImageBi
 //-----------------------------------------------------------------------------
 AvatarImageBitsProvider CCSGO_AvatarImageMgr::GetImageBitsProvider( CSteamID steamID )
 {
+	if ( HasLocalImageOverride( steamID ) )
+		return m_pfnLocalOverride;
 	AvatarImageBitsProvider pRetVal = nullptr;
 
 	int nMapEntryIdx = m_mapIdsToImages.Find( steamID );
@@ -623,10 +668,68 @@ AvatarImageBitsProvider CCSGO_AvatarImageMgr::GetImageBitsProvider( CSteamID ste
 }
 
 //-----------------------------------------------------------------------------
+// Connection identities are separate from account IDs used by Steam/econ.
+// Bindings may arrive before player_info, so retain them until the UI can
+// validate the slot and user ID. A null provider is an authoritative default.
+void CCSGO_AvatarImageMgr::SetPlayerImageBitsProvider( int playerIndex, int userID, uint32 avatarKey, AvatarImageBitsProvider pfnBitsProvider )
+{
+	const uint64 displayXuid = PlayerAvatar_MakeDisplayXuid( playerIndex, userID );
+	for ( int i = m_mapPlayerImages.FirstInorder(); i != m_mapPlayerImages.InvalidIndex(); )
+	{
+		const int next = m_mapPlayerImages.NextInorder( i );
+		const uint64 oldXuid = m_mapPlayerImages.Key( i );
+		if ( int( oldXuid & 0xFF ) == playerIndex && oldXuid != displayXuid )
+		{
+			m_mapPlayerImages.RemoveAt( i );
+			const int imageIndex = m_mapIdsToImages.Find( CSteamID( oldXuid ) );
+			if ( imageIndex != m_mapIdsToImages.InvalidIndex() )
+				ReloadAvatarImagePanels( *m_mapIdsToImages[imageIndex] );
+		}
+		i = next;
+	}
+	if ( !displayXuid ) return;
+	PlayerImageData_t data = { avatarKey, pfnBitsProvider };
+	m_mapPlayerImages.InsertOrReplace( displayXuid, data );
+	const int imageIndex = m_mapIdsToImages.Find( CSteamID( displayXuid ) );
+	if ( imageIndex != m_mapIdsToImages.InvalidIndex() )
+		ReloadAvatarImagePanels( *m_mapIdsToImages[imageIndex] );
+}
+
+bool CCSGO_AvatarImageMgr::GetPlayerImageBits( uint64 displayXuid, unsigned char **ppRGBA, uint32 *pWidth, uint32 *pHeight )
+{
+	*ppRGBA = NULL; *pWidth = *pHeight = 0;
+	if ( !PlayerAvatar_GetPlayerIndex( displayXuid ) ) return false;
+	const int i = m_mapPlayerImages.Find( displayXuid );
+	if ( i == m_mapPlayerImages.InvalidIndex() ) return false;
+	const PlayerImageData_t &data = m_mapPlayerImages[i];
+	if ( data.m_pfnBitsProvider && data.m_pfnBitsProvider( data.m_nAvatarKey, ppRGBA, pWidth, pHeight ) &&
+		*ppRGBA && *pWidth == 64 && *pHeight == 64 )
+		return true;
+	free( *ppRGBA ); *ppRGBA = NULL; *pWidth = *pHeight = 0;
+	return false;
+}
+
+bool CCSGO_AvatarImageMgr::HasLocalImageOverride( const CSteamID &steamID ) const
+{
+	return m_pfnLocalOverride && !PlayerAvatar_IsDisplayXuid( steamID.ConvertToUint64() ) &&
+		steamID.IsValid() && steamID.GetAccountID() == m_nLocalOverrideAccountID;
+}
+
+void CCSGO_AvatarImageMgr::SetLocalImageBitsProvider( uint32 accountID, AvatarImageBitsProvider pfnBitsProvider )
+{
+	m_nLocalOverrideAccountID = accountID;
+	m_pfnLocalOverride = pfnBitsProvider;
+	const CSteamID steamID( accountID, ClientSteamContext().GetConnectedUniverse(), k_EAccountTypeIndividual );
+	const int imageIndex = m_mapIdsToImages.Find( steamID );
+	if ( imageIndex != m_mapIdsToImages.InvalidIndex() )
+		ReloadAvatarImagePanels( *m_mapIdsToImages[imageIndex] );
+}
+
 // CCSGO_AvatarImageMgr::Cleanup
 //-----------------------------------------------------------------------------
 void CCSGO_AvatarImageMgr::Cleanup()
 {
+	m_mapPlayerImages.RemoveAll();
 	for ( int nMapEntryIdx = m_mapIdsToImages.FirstInorder(); nMapEntryIdx != m_mapIdsToImages.InvalidIndex(); /* advance inside */ )
 	{
 		CSGO_AvatarImageMgrSteamIDData_t *pSteamIDData = m_mapIdsToImages[nMapEntryIdx];
@@ -635,7 +738,7 @@ void CCSGO_AvatarImageMgr::Cleanup()
 		{
 			// There is at least one avatar image panel referencing the steamIDData
 			// so only delete the custom bits provider and reload all associated
-			if ( pSteamIDData->m_pfnImageBitsProvider )
+			if ( pSteamIDData->m_pfnImageBitsProvider || PlayerAvatar_IsDisplayXuid( m_mapIdsToImages.Key( nMapEntryIdx ).ConvertToUint64() ) )
 			{
 				pSteamIDData->m_pfnImageBitsProvider = nullptr;
 				ReloadAvatarImagePanels( *pSteamIDData );

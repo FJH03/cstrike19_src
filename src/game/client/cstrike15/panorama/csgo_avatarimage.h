@@ -22,6 +22,7 @@ public:
 	virtual ~CCSGO_AvatarImage();
 
 	virtual bool SetSteamID(const CSteamID &steamID);
+	bool SetPlayerIndex( int playerIndex );
 	const CSteamID &GetSteamID() const { return m_steamID; }
 
 	// Convenience methods for using just an account id
@@ -80,6 +81,7 @@ private:
 	panorama::IImageSource *m_pAvatarLoaded;
 	bool m_bAvatarPreloaded;
 	bool m_bNotifyAvatarLoaded;
+	bool m_bMemoryAvatarLoaded;
 	panorama::CImagePanel *m_pAvatarImage;
 	CUtlString m_defaultImageURL;
 };
@@ -123,6 +125,10 @@ public:
 
 	virtual void SetImageBitsProvider( uint32 accountID, AvatarImageBitsProvider pfnBitsProvider ) OVERRIDE;
 	virtual void Cleanup() OVERRIDE;
+	virtual void SetPlayerImageBitsProvider( int playerIndex, int userID, uint32 avatarKey, AvatarImageBitsProvider pfnBitsProvider ) OVERRIDE;
+	virtual void SetLocalImageBitsProvider( uint32 accountID, AvatarImageBitsProvider pfnBitsProvider ) OVERRIDE;
+	bool GetPlayerImageBits( uint64 displayXuid, unsigned char **ppRGBA, uint32 *pWidth, uint32 *pHeight );
+	bool HasLocalImageOverride( const CSteamID &steamID ) const;
 	
 	// Custom bits provider
 	AvatarImageBitsProvider GetImageBitsProvider( CSteamID steamID );
@@ -144,6 +150,14 @@ private:
 	void ReloadAvatarImagePanels( const CSGO_AvatarImageMgrSteamIDData_t &steamIDData ) const;
 
 	CUtlMap< CSteamID, CSGO_AvatarImageMgrSteamIDData_t*, unsigned short > m_mapIdsToImages;
+	struct PlayerImageData_t
+	{
+		uint32 m_nAvatarKey;
+		AvatarImageBitsProvider m_pfnBitsProvider;
+	};
+	CUtlMap< uint64, PlayerImageData_t, unsigned short > m_mapPlayerImages;
+	uint32 m_nLocalOverrideAccountID;
+	AvatarImageBitsProvider m_pfnLocalOverride;
 	
 	bool m_bSteamCallbacksConfigured;
 	void EnsureSteamCallbacksConfigured();

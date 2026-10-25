@@ -21,6 +21,7 @@
 #include "clientmode_csnormal.h"
 #include "panorama/csgo_endofmatch.h"
 #include "panorama/csgo_scoreboard.h"
+#include "player_avatar_identity.h"
 
 // To get team counter panel instance as it has some spectator related logic in it...
 #include "hud.h"
@@ -980,7 +981,8 @@ void CCSGO_HudSpectator::UpdatePlayerPanels( void )
 
 				bool bIsCT = ( TeamId == TEAM_CT );
 
-				XUID playerXuid = g_PR->GetXuid( playerIndex );
+				const uint64 displayXuid = PlayerAvatar_GetDisplayXuid( playerIndex );
+				XUID playerXuid = displayXuid ? displayXuid : g_PR->GetXuid( playerIndex );
 
 				bool bDead = false;
 
@@ -1769,6 +1771,7 @@ void CCSGO_HudSpectator::InvokePlayerSlotUpdate( sAvatarInitData &avatarData, co
 	avatarData.m_nHealth = ms->nHealth;
 	avatarData.m_nLevel = 0;
 	avatarData.m_nSlot = idx;
+	avatarData.m_nPlayerIndex = ms->nPlayerIdx;
 	avatarData.m_XUID = ms->nXUID;
 	avatarData.m_nFlags = Flags;
 
@@ -2112,13 +2115,12 @@ void CCSGO_HudSpectator::UpdateAvatar( sAvatarInitData &avatarData, const Player
 	pAvatarPanelData->m_pBot->SetVisible( ms->bPlayerBot );
 
 	// avatar image
+	pAvatarPanelData->m_pDynamicAvatar->SetPlayerIndex( avatarData.m_nPlayerIndex );
 	if ( avatarData.m_XUID != 0 )
 	{
 		// If this is a new XUID, we need to load the new avatar image now
 		if ( pAvatarPanelData->m_savedXUID != avatarData.m_XUID )
 		{
-			pAvatarPanelData->m_pDynamicAvatar->SetSteamID( avatarData.m_XUID );
-
 			// disable default background image
 			pAvatarPanelData->m_pAvatarBG->SetHasClass( k_symAvatarBGHidden, true );
 		}

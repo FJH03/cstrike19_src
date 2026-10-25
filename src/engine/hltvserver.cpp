@@ -2715,7 +2715,10 @@ void CHLTVServer::UpdateStats( void )
 
 bool CHLTVServer::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 {
-	PlayerAvatarDataMap_t::IndexType_t idxData = m_mapPlayerAvatarData.Find( msg.accountid() );
+	if ( msg.rgb().size() != 64 * 64 * 3 && ( !msg.has_avatar_key() || !msg.rgb().empty() ) )
+		return false;
+	const uint64 avatarID = msg.has_avatar_key() ? ( 0x100000000ull | msg.avatar_key() ) : msg.accountid();
+	PlayerAvatarDataMap_t::IndexType_t idxData = m_mapPlayerAvatarData.Find( avatarID );
 	if ( idxData != m_mapPlayerAvatarData.InvalidIndex() )
 	{
 		delete m_mapPlayerAvatarData.Element( idxData );
@@ -2724,7 +2727,8 @@ bool CHLTVServer::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 
 	CNETMsg_PlayerAvatarData_t *pHtlvDataCopy = new CNETMsg_PlayerAvatarData_t;
 	pHtlvDataCopy->CopyFrom( msg );
-	m_mapPlayerAvatarData.Insert( pHtlvDataCopy->accountid(), pHtlvDataCopy );
+	if ( !msg.rgb().empty() )
+		m_mapPlayerAvatarData.Insert( avatarID, pHtlvDataCopy );
 
 	// Enqueue this message for all fully connected clients immediately
 	for ( int iClient = 0; iClient < GetClientCount(); ++iClient )
@@ -2743,6 +2747,7 @@ bool CHLTVServer::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 	{
 		m_DemoRecorder.RecordPlayerAvatar( pHtlvDataCopy );
 	}
+	if ( msg.rgb().empty() ) delete pHtlvDataCopy;
 
 	return true;
 }

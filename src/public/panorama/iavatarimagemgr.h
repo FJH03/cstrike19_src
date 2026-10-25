@@ -20,6 +20,10 @@ class IAvatarImageMgr
 public:
 	virtual void SetImageBitsProvider( uint32 accountID, AvatarImageBitsProvider pfnBitsProvider ) = 0;
 	virtual void Cleanup() = 0;
+	// Server-assigned avatar identity. A null provider selects the default;
+	// consumers must match userid before applying a reused player slot.
+	virtual void SetPlayerImageBitsProvider( int playerindex, int userid, uint32 avatarKey, AvatarImageBitsProvider pfnBitsProvider ) = 0;
+	virtual void SetLocalImageBitsProvider( uint32 accountID, AvatarImageBitsProvider pfnBitsProvider ) = 0;
 
 };
 

@@ -247,7 +247,7 @@ void CCSGO_VoiceNotice::ShowVoiceNotice(const char *pchVoiceText, ActiveSpeaker&
 	
 	if( bShowDynamicAvatar )
 	{
-		m_pAvatarImage->SetSteamID(CSteamID(xuid));
+		m_pAvatarImage->SetPlayerIndex( activeSpeaker.playerId );
 		SwitchClass( "AvatarType", k_symDynamicAvatar );
 	}
 	else if(activeSpeaker.nTeamNum == 2) // Terrorist

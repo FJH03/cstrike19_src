@@ -35,7 +35,7 @@
 // There is an important difference between the signed int types (sint32 and sint64)
 // and the "standard" int types (int32 and int64) when it comes to encoding negative
 // numbers.  If you use int32 or int64 as the type for a negative number, the
-// resulting varint is always ten bytes long – it is, effectively, treated like a
+// resulting varint is always ten bytes long Â– it is, effectively, treated like a
 // very large unsigned integer.  If you use one of the signed types, the resulting
 // varint uses ZigZag encoding, which is much more efficient.
 
@@ -196,6 +196,11 @@ message CNETMsg_PlayerAvatarData
 	// WARNING-WARNING-WARNING
 	optional uint32 accountid = 1;
 	optional bytes rgb = 2;
+	// Connection identity is independent of the offline Steam account. Empty
+	// RGB selects the default avatar for this connection (also on disconnect).
+	optional int32 playerindex = 3;
+	optional int32 userid = 4;
+	optional uint32 avatar_key = 5;
 }
 
 

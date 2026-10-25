@@ -79,7 +79,7 @@ private:
 	void PopulateDominationInfo( DominationIconType iconType, const char* szlocalizationToken, const wchar_t *wszWeaponHTML, const wchar_t *wszOtherPlayerName );
 	void PopulateDamageInfo( int nHitsTaken, int nDamageTaken, int nHitsGiven, int nDamageGiven );	// set nDamageTaken/nDamageGiven if you do not 
 																									// wish to display the damage taken/given
-	void PopulateAvatarInfo( const CSteamID &steamID, int nTeam, float flHealth );	// flHealth: value [0.0f, 1.0f], negative numbers to hide health bar
+	void PopulateAvatarInfo( const CSteamID &steamID, int nPlayerIndex, int nTeam, float flHealth );	// flHealth: value [0.0f, 1.0f], negative numbers to hide health bar
 	void PopulateFreezeFrameBorder( const C_CSPlayer *pLocalPlayer );
 
 	const char *GetFilesafePlayerName( const char *pszOldName );

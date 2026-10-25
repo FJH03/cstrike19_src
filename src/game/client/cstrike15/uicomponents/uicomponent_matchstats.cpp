@@ -25,6 +25,7 @@
 
 #include "c_cs_player.h"
 #include "c_cs_playerresource.h"
+#include "player_avatar_identity.h"
 #include "cs_gamerules.h"
 #include "hud_element_helper.h"
 #include "panorama/hud/csgo_hudwinpanel.h"
@@ -778,7 +779,8 @@ void CUiComponent_MatchStats::GetPlayerXuid( const v8::FunctionCallbackInfo< v8:
 	// Official build-730 client_panorama.dll: 0x1056D8F0.
 	const int nPlayer = args.Length() ? args[ 0 ]->Int32Value() : 0;
 	char szXuid[ 32 ];
-	V_snprintf( szXuid, sizeof( szXuid ), "%llu", g_PR ? g_PR->GetXuid( nPlayer ) : 0ULL );
+	const uint64 nDisplayXuid = PlayerAvatar_GetDisplayXuid( nPlayer );
+	V_snprintf( szXuid, sizeof( szXuid ), "%llu", nDisplayXuid ? nDisplayXuid : ( g_PR ? g_PR->GetXuid( nPlayer ) : 0ULL ) );
 	ReturnString( args, szXuid );
 }
 
@@ -788,7 +790,10 @@ void CUiComponent_MatchStats::GetMVPXuid( const v8::FunctionCallbackInfo< v8::Va
 	static char s_szXuid[ 32 ] = "";
 	CCSGO_HudWinPanel *pWinPanel = GET_HUDELEMENT( CCSGO_HudWinPanel );
 	if ( pWinPanel && g_PR )
-		V_snprintf( s_szXuid, sizeof( s_szXuid ), "%llu", g_PR->GetXuid( pWinPanel->m_iMVP ) );
+	{
+		const uint64 nDisplayXuid = PlayerAvatar_GetDisplayXuid( pWinPanel->m_iMVP );
+		V_snprintf( s_szXuid, sizeof( s_szXuid ), "%llu", nDisplayXuid ? nDisplayXuid : g_PR->GetXuid( pWinPanel->m_iMVP ) );
+	}
 	ReturnString( args, s_szXuid );
 }
 
@@ -798,7 +803,13 @@ void CUiComponent_MatchStats::GetPlayerIndexForXUID( const v8::FunctionCallbackI
 	if ( !args.Length() || !args[ 0 ]->IsString() )
 		return;
 	v8::String::Utf8Value szXuid( args[ 0 ] );
-	CSteamID steamID( ( uint64 )Q_atoi64( *szXuid ? *szXuid : "" ) );
+	const uint64 nRequestedXuid = ( uint64 )Q_atoi64( *szXuid ? *szXuid : "" );
+	if ( PlayerAvatar_IsDisplayXuid( nRequestedXuid ) )
+	{
+		ReturnInt( args, PlayerAvatar_GetPlayerIndex( nRequestedXuid ) );
+		return;
+	}
+	CSteamID steamID( nRequestedXuid );
 	const XUID nXuid = steamID.IsValid() && steamID.BIndividualAccount() ? steamID.ConvertToUint64() : 0;
 	if ( g_PR && engine->IsConnected() )
 	{

@@ -408,12 +408,7 @@ void CCSGO_BuyMenu::CreateTeamEquipmentPanels(void)
 		}
 
 
-		if( !pTeammate->IsBot() )
-		{
-			CSteamID steamID;
-			if(	pTeammate->GetSteamID( &steamID ) )
-				pAvatar->SetSteamID( steamID );
-		}
+		pAvatar->SetPlayerIndex( pTeammate->entindex() );
 
 		Helper_RefreshTeammateEquipment( pEquipPanel, pTeammate, ( pTeammate == pLocalPlayer ) );
 	}

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -272,6 +272,7 @@ public:
 	char			m_Name[MAX_PLAYER_NAME_LENGTH];			// for printing to other people
 	char			m_GUID[SIGNED_GUID_LEN + 1]; // the clients CD key
 	CNETMsg_PlayerAvatarData_t m_msgAvatarData;	// Client avatar
+	uint32 m_nAvatarKey;	// Server connection identity, never a Steam account ID.
 
 	CSteamID		m_SteamID;			// This is valid when the client is authenticated
 	

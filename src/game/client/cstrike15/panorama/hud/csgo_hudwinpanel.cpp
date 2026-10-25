@@ -602,9 +602,9 @@ void CCSGO_HudWinPanel::ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int3
 				pszDefaultAvatartImage = "avatar-TERRORIST";
 			}
 			m_pMVPAvatarPanel->SetDefaultImage( CFmtStr( "file://{images}/icons/scoreboard/%s.png", pszDefaultAvatartImage ) );
-			m_pMVPAvatarPanel->SetSteamID( xuidPlayer );
+			m_pMVPAvatarPanel->SetPlayerIndex( pPlayer->entindex() );
 			m_pMVPSurvivalAvatarPanel->SetDefaultImage( CFmtStr( "file://{images}/icons/scoreboard/%s.png", pszDefaultAvatartImage ) );
-			m_pMVPSurvivalAvatarPanel->SetSteamID( xuidPlayer );
+			m_pMVPSurvivalAvatarPanel->SetPlayerIndex( pPlayer->entindex() );
 
 			//
 			// Gun Game runner up avatars
@@ -648,7 +648,7 @@ void CCSGO_HudWinPanel::ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int3
 					}
 					m_pMVPAvatar2ndPanel->SetDefaultImage( CFmtStr( "file://{images}/icons/scoreboard/%s.png", pszDefaultAvatartImage ) );
 				}
-				m_pMVPAvatar2ndPanel->SetSteamID( g_PR->GetXuid( nSecond ) );
+				m_pMVPAvatar2ndPanel->SetPlayerIndex( nSecond );
 
 				CBasePlayer* pBasePlayer2 = UTIL_PlayerByIndex( nThird );
 				C_CSPlayer* pPlayer2 = ToCSPlayer( pBasePlayer2 );
@@ -662,7 +662,7 @@ void CCSGO_HudWinPanel::ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int3
 					m_pMVPAvatar3rdPanel->SetDefaultImage( CFmtStr( "file://{images}/icons/scoreboard/%s.png", pszDefaultAvatartImage ) );
 				}
 				
-				m_pMVPAvatar3rdPanel->SetSteamID( g_PR->GetXuid( nThird ) );
+				m_pMVPAvatar3rdPanel->SetPlayerIndex( nThird );
 
 				m_pMVPGunGameAvatarsPanel->TriggerClass( k_symMVPGunGameAvatarsScrollAnim );
 			}

@@ -1570,6 +1570,11 @@ void CL_RegisterResources( void )
 }
 
 #ifndef DEDICATED
+void EngineAvatar_UploadLocal();
+#if defined( PANORAMA_ENABLE )
+extern void EngineAvatar_UpdateLocalProvider();
+#endif
+
 class CEngineReliableAvatarCallback_t
 {
 public:
@@ -1600,6 +1605,14 @@ void CEngineReliableAvatarCallback_t::Steam_OnPersonaStateChanged( PersonaStateC
 }
 void CEngineReliableAvatarCallback_t::UploadMyOwnAvatarToGameServer()
 {
+	EngineAvatar_UploadLocal();
+}
+
+void EngineAvatar_UploadLocal()
+{
+#if defined( PANORAMA_ENABLE )
+	EngineAvatar_UpdateLocalProvider();
+#endif
 	if ( GetBaseLocalClient().IsActive() )
 	{
 		// Kick off upload for our own avatar data now
@@ -1608,6 +1621,29 @@ void CEngineReliableAvatarCallback_t::UploadMyOwnAvatarToGameServer()
 			GetBaseLocalClient().m_NetChannel->EnqueueVeryLargeAsyncTransfer( *pMsgMyAvatarData );
 			delete pMsgMyAvatarData;
 		}
+	}
+}
+
+CON_COMMAND( csgo2019_avatar_status, "Print connection avatar bindings and RGB checksums." )
+{
+	const CBaseClientState &client = GetBaseLocalClient();
+	ConVarRef file( "cl_avatarfile" );
+	Msg( "[avatar] source=%s connected=%d images=%d\n", file.IsValid() ? file.GetString() : "steam",
+		client.IsConnected(), client.m_mapConnectionAvatarData.Count() );
+	for ( int idx = client.m_mapConnectionAvatarData.FirstInorder();
+		idx != client.m_mapConnectionAvatarData.InvalidIndex(); idx = client.m_mapConnectionAvatarData.NextInorder( idx ) )
+	{
+		const CNETMsg_PlayerAvatarData &msg = *client.m_mapConnectionAvatarData[idx];
+		player_info_t info;
+		Q_memset( &info, 0, sizeof( info ) );
+		const bool bInfo = engineClient->GetPlayerInfo( msg.playerindex(), &info );
+		CRC32_t crc;
+		CRC32_Init( &crc );
+		CRC32_ProcessBuffer( &crc, msg.rgb().data(), msg.rgb().size() );
+		CRC32_Final( &crc );
+		Msg( "[avatar player] slot=%d userid=%d key=%u steamid=%llu bytes=%u crc=%08x current=%d\n",
+			msg.playerindex(), msg.userid(), msg.avatar_key(), bInfo ? info.xuid : 0ull,
+			(uint32)msg.rgb().size(), (uint32)crc, bInfo && info.userID == msg.userid() && !info.fakeplayer );
 	}
 }
 #endif

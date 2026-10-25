@@ -48,6 +48,14 @@
 #include "csgo_limits.h"
 #include "csgo_limits.inl"
 
+#ifndef DEDICATED
+extern void EngineAvatar_UploadLocal();
+#include "local_avatar_client.inc"
+#if defined( PANORAMA_ENABLE )
+void EngineAvatar_UpdateLocalProvider();
+#endif
+#endif
+
 #if defined( _PS3 )
 		#include <sysutil/sysutil_userinfo.h>
 #endif
@@ -634,6 +642,10 @@ void CBaseClientState::Clear( void )
 #endif 
 	
 	m_mapPlayerAvatarData.PurgeAndDeleteElements();
+	m_mapConnectionAvatarData.PurgeAndDeleteElements();
+#if !defined( DEDICATED ) && defined( PANORAMA_ENABLE )
+	EngineAvatar_UpdateLocalProvider();
+#endif
 }
 
 void CBaseClientState::FileReceived( const char * fileName, unsigned int transferID, bool bIsReplayDemoFile )
@@ -2518,6 +2530,58 @@ public:
 
 #if ( !defined ( DEDICATED ) && defined ( PANORAMA_ENABLE ) )
 
+bool AvatarImageLocalBitsProvider( uint64, unsigned char **ppRGBA, uint32 *pWidth, uint32 *pHeight )
+{
+	CUtlVector< byte > rgb;
+	bool bOverride = false;
+	if ( !LocalAvatar_LoadRGB( rgb, bOverride ) || !bOverride || rgb.Count() != 64 * 64 * 3 )
+		return false;
+	unsigned char *pRGBA = (unsigned char *)malloc( 64 * 64 * 4 );
+	if ( !pRGBA ) return false;
+	for ( int i = 0; i < 64 * 64; ++i )
+	{
+		memcpy( pRGBA + i * 4, rgb.Base() + i * 3, 3 );
+		pRGBA[i * 4 + 3] = 0xFF;
+	}
+	*ppRGBA = pRGBA;
+	*pWidth = *pHeight = 64;
+	return true;
+}
+
+void EngineAvatar_UpdateLocalProvider()
+{
+	IAvatarImageMgr *pMgr = g_ClientDLL ? g_ClientDLL->GetAvatarImageMgr() : NULL;
+	if ( !pMgr ) return;
+	ISteamUser *pUser = Steam3Client().SteamUser();
+	if ( !pUser ) return;
+	CUtlVector< byte > rgb;
+	bool bOverride = false;
+	LocalAvatar_LoadRGB( rgb, bOverride );
+	pMgr->SetLocalImageBitsProvider( pUser->GetSteamID().GetAccountID(),
+		bOverride ? AvatarImageLocalBitsProvider : NULL );
+}
+
+bool AvatarImageConnectionBitsProvider( uint64 avatarKey, unsigned char **ppRGBA, uint32 *pWidth, uint32 *pHeight )
+{
+	if ( !avatarKey || avatarKey > 0xFFFFFFFFull || !GetBaseLocalClient().IsConnected() )
+		return false;
+	const CBaseClientState::PlayerAvatarDataMap_t &data = GetBaseLocalClient().m_mapConnectionAvatarData;
+	const int idx = data.Find( (uint32)avatarKey );
+	if ( idx == data.InvalidIndex() || data[idx]->rgb().size() != 64 * 64 * 3 )
+		return false;
+	unsigned char *pRGBA = (unsigned char *)malloc( 64 * 64 * 4 );
+	if ( !pRGBA ) return false;
+	const unsigned char *pRGB = (const unsigned char *)data[idx]->rgb().data();
+	for ( int i = 0; i < 64 * 64; ++i )
+	{
+		memcpy( pRGBA + i * 4, pRGB + i * 3, 3 );
+		pRGBA[i * 4 + 3] = 0xFF;
+	}
+	*ppRGBA = pRGBA;
+	*pWidth = *pHeight = 64;
+	return true;
+}
+
 bool AvatarImageNETMsgBitsProvider( uint64 xuid, unsigned char **ppRGBA, uint32 *pWidth, uint32 *pHeight )
 {
 	CSteamID steamID( xuid );
@@ -2534,6 +2598,7 @@ bool AvatarImageNETMsgBitsProvider( uint64 xuid, unsigned char **ppRGBA, uint32 
 		return false;
 
 	const CNETMsg_PlayerAvatarData& msg = *data.Element( idxData );
+	if ( msg.rgb().size() != 64 * 64 * 3 ) return false;
 	const char *pRGB = msg.rgb().data();
 
 	// Unpack into RGBA. This image is always expected to be of dimensions 64 x 64. See
@@ -2563,6 +2628,31 @@ bool AvatarImageNETMsgBitsProvider( uint64 xuid, unsigned char **ppRGBA, uint32 
 
 bool CBaseClientState::NETMsg_PlayerAvatarData( const CNETMsg_PlayerAvatarData& msg )
 {
+	if ( msg.has_avatar_key() )
+	{
+		if ( !msg.avatar_key() || msg.playerindex() <= 0 || msg.playerindex() > ABSOLUTE_PLAYER_LIMIT ||
+			msg.userid() <= 0 || ( !msg.rgb().empty() && msg.rgb().size() != 64 * 64 * 3 ) )
+			return false;
+		int idx = m_mapConnectionAvatarData.Find( msg.avatar_key() );
+		if ( idx != m_mapConnectionAvatarData.InvalidIndex() )
+		{
+			delete m_mapConnectionAvatarData[idx];
+			m_mapConnectionAvatarData.RemoveAt( idx );
+		}
+		if ( !msg.rgb().empty() )
+		{
+			CNETMsg_PlayerAvatarData_t *pCopy = new CNETMsg_PlayerAvatarData_t;
+			pCopy->CopyFrom( msg );
+			m_mapConnectionAvatarData.Insert( msg.avatar_key(), pCopy );
+		}
+#if !defined( DEDICATED ) && defined( PANORAMA_ENABLE )
+		if ( IAvatarImageMgr *pMgr = g_ClientDLL ? g_ClientDLL->GetAvatarImageMgr() : NULL )
+			pMgr->SetPlayerImageBitsProvider( msg.playerindex(), msg.userid(), msg.avatar_key(),
+				msg.rgb().empty() ? NULL : AvatarImageConnectionBitsProvider );
+#endif
+		return true;
+	}
+	if ( msg.rgb().size() != 64 * 64 * 3 ) return false;
 	PlayerAvatarDataMap_t::IndexType_t idxData = m_mapPlayerAvatarData.Find( msg.accountid() );
 	if ( idxData != m_mapPlayerAvatarData.InvalidIndex() )
 	{
@@ -2597,9 +2687,19 @@ CNETMsg_PlayerAvatarData_t * CBaseClientState::AllocOwnPlayerAvatarData() const
 	if ( ( this == &GetBaseLocalClient() )
 		&& !GetBaseLocalClient().ishltv
 		&& m_NetChannel && IsConnected()
-		&& sv_reliableavatardata.GetBool() )
+		&& sv_reliableavatardata.GetInt() == 1 )
 	{
 		CSteamID steamID = Steam3Client().SteamUser()->GetSteamID();
+		CUtlVector< byte > localRGB;
+		bool bOverride = false;
+		if ( LocalAvatar_LoadRGB( localRGB, bOverride ) && bOverride )
+		{
+			CNETMsg_PlayerAvatarData_t *pMsg = new CNETMsg_PlayerAvatarData_t;
+			pMsg->set_accountid( steamID.GetAccountID() );
+			if ( localRGB.Count() == 64 * 64 * 3 )
+				pMsg->set_rgb( localRGB.Base(), localRGB.Count() );
+			return pMsg;
+		}
 		int iAvatar = Steam3Client().SteamFriends()->GetMediumFriendAvatar( steamID );
 		if ( ( iAvatar != -1 ) && ( iAvatar != 0 ) )
 		{
@@ -2610,7 +2710,8 @@ CNETMsg_PlayerAvatarData_t * CBaseClientState::AllocOwnPlayerAvatarData() const
 				memAvatarData.SetCount( 64 * 64 * 4 );
 				memset( memAvatarData.Base(), 0xFF, memAvatarData.Count() );
 
-				Steam3Client().SteamUtils()->GetImageRGBA( iAvatar, memAvatarData.Base(), memAvatarData.Count() );
+				if ( !Steam3Client().SteamUtils()->GetImageRGBA( iAvatar, memAvatarData.Base(), memAvatarData.Count() ) )
+					return new CNETMsg_PlayerAvatarData_t;
 				// trim alpha for size
 				for ( int y = 0; y < 64; ++y ) for ( int x = 0; x < 64; ++x )
 				{
@@ -2628,10 +2729,13 @@ CNETMsg_PlayerAvatarData_t * CBaseClientState::AllocOwnPlayerAvatarData() const
 			if ( !s_bReentrantGuard )
 			{	// Allow one retry here
 				s_bReentrantGuard = true;
-				return AllocOwnPlayerAvatarData();
+				CNETMsg_PlayerAvatarData_t *pRetry = AllocOwnPlayerAvatarData();
 				s_bReentrantGuard = false;
+				return pRetry;
 			}
 		}
+		// Explicitly clear an old avatar when the local source has none.
+		return new CNETMsg_PlayerAvatarData_t;
 	}
 #endif
 	return NULL;

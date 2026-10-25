@@ -126,6 +126,7 @@ struct TeamCounterMiniStatus_t
 struct sAvatarInitData
 {
 	int m_nSlot;
+	int m_nPlayerIndex;
 	XUID m_XUID;
 	int m_nFlags;
 	const char *m_pszPlayerName;
