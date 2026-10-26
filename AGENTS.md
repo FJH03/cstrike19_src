@@ -54,3 +54,13 @@
 ## 追加要求（2026-10-12）
 
 - `offline_inventory_x64.dll` 与 `offline_steam_x64.dll` 同等作为外部闭源预编译运行库：仓库副本只放 `extra-pak\CSGO-2019-Libs-x64-add.zip`，重打包保留，部署从 ZIP 解到安装目录 `bin\x64`；`game\` 只放自编产物，不保留这两件 DLL。
+
+## 追加要求（2026-10-25）
+
+- 正式客户端及文档、脚本中的客户端启动 / 冒烟 / 调试命令统一加入 `-d3d9ex`。当前 x64 冒烟命令：`cd /d E:\csgo_2019` → `csgo_win64.exe -insecure -novid -d3d9ex`（进图追加 `+map de_dust2`）。
+
+## 追加要求（2026-10-26）
+
+- 子代理统一使用 Sol，推理强度 ultra（当前 GPT-6.1 Sol）。
+- 客户端测试使用原生劫持、调试器及真实接口，不使用 computer-use。
+- 库存文件可以纳入版本管理，仓库快照放在 `extra-pak/userdata/`。

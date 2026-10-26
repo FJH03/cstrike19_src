@@ -185,7 +185,7 @@ tools\build_x64.cmd all
 ```bat
 cd /d E:\csgo_2019
 rem 客户端
-start "" csgo_win64.exe -console -insecure -worldwide
+start "" csgo_win64.exe -console -insecure -worldwide -d3d9ex
 rem 专服
 start "" srcds_x64.exe -console -game csgo -usercon -insecure +sv_lan 0 +map de_dust2
 ```
@@ -284,7 +284,7 @@ WER 全内存 dump + cdbX64 用法见 §13.4。
   cdbX64.exe -z <dump> -y "%REPO_ROOT%\game\bin\x64;%REPO_ROOT%\game\csgo\bin\x64" ^
       -c ".ecxr; r; kb; q"
   rem 直接跑并抓首次 AV
-  cdbX64.exe -o -y <sym> -c "g; .ecxr; r; u @rip L10; kb; q" <exe> -insecure -novid -console
+  cdbX64.exe -o -y <sym> -c "g; .ecxr; r; u @rip L10; kb; q" <exe> -insecure -novid -console -d3d9ex
   ```
   （别乱用 `.reload /f`，系统符号会拉很久）
 - **弹窗内容**：UI Automation 读（本项目多次用，例如"Engine Error"文本、insecure 弹窗）；
@@ -432,7 +432,7 @@ src\vphysics_jolt\                  VPhysics-Jolt + Jolt（见 §11）
 8. v8 三件套：从 add zip 的 `game/bin/x64/v8*.dll` 解到 `game\bin\x64`
    （重编走 `tools\build_v8_x64.cmd`，很慢）。
 9. `tools\verify_build_x64.ps1` 确认产物齐全。
-10. `tools\deploy_x64.ps1` 部署（末尾带 SHA256 校验）→ 冒烟 `csgo_win64.exe -insecure -novid`。
+10. `tools\deploy_x64.ps1` 部署（末尾带 SHA256 校验）→ 冒烟 `csgo_win64.exe -insecure -novid -d3d9ex`。
 
 预期失败白名单（工具类，不参与部署）：`hammer_dll` / `hammer_launcher` / `mxtoolkitwin32` /
 `FileSystemOpenDialog` / `shadercompile_dll` / `vrad_dll` / `vvis_dll`（缺 `vmpi.lib` /

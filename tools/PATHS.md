@@ -25,6 +25,7 @@
 | 变量 / 参数 | 用途 | 默认 | 用在哪 |
 |---|---|---|---|
 | `GAME_DST`（或 `-Dst`） | 游戏安装目录 | `E:\csgo_2019` | `tools\deploy_x64.ps1`、`tools\run_csgo_windowed.cmd`（也接受第一个参数） |
+| 发行目录 | 本地发布包 | `E:\csgo-2019-win64` | 启动脚本、发布文件与初始库存 |
 | `-Zip` | 预编译运行库包 | `extra-pak\CSGO-2019-Libs-x64-add.zip` | `tools\deploy_x64.ps1` |
 
 ## 3. 输入件 / 参考资料（不参与构建，恢复与对照时用）

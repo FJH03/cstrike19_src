@@ -1,4 +1,4 @@
-//====== Copyright © 1996-2005, Valve Corporation, All rights reserved. =======
+//====== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. =======
 //
 // Purpose: 
 //
@@ -455,6 +455,9 @@ public:
 	void					GenerateInventoryImage( ImageReadyCallback_t pImageReadyCallback );
 	bool					CanGenerateInventoryImageRgba( void ) const;
 	void					ClearInventoryImageRgba( void );
+#if defined( NO_STEAM_GAMECOORDINATOR )
+	void					InvalidateOfflineAppearance();
+#endif
 	bool					LoadCachedInventoryImage( void );
 	void					SaveInventoryImage( CUtlBuffer &rawImageRgba );
 	const char*				GenerateCachedInventoryImageName();

@@ -3015,6 +3015,29 @@ bool CEconItemView::CanGenerateInventoryImageRgba() const
 	return false;
 }
 
+#if defined( NO_STEAM_GAMECOORDINATOR )
+void CEconItemView::InvalidateOfflineAppearance()
+{
+	// The caller compares the old and new SO before updating it. Equipment,
+	// position and counter updates must not discard unchanged weapon materials.
+	if ( filesystem && m_hAsyncControl )
+	{
+		filesystem->AsyncAbort( m_hAsyncControl );
+		filesystem->AsyncRelease( m_hAsyncControl );
+	}
+	m_hAsyncControl = NULL;
+	m_asyncFixupState = AFS_Init;
+	g_InventoryItemUpdateManager.RemoveItemViewFromFixupList( this );
+	Cleanup();
+	ClearCustomMaterials();
+	m_inventoryImageRgba.Purge();
+	m_bInventoryImageTriedCache = false;
+	// Keep callbacks for this item ID; satisfy them with its new appearance.
+	if ( m_bInventoryImageRgbaRequested )
+		InventoryManager()->InsertMaterialGenerationJob( this );
+}
+#endif
+
 void CEconItemView::ClearInventoryImageRgba()
 {
 	m_inventoryImageRgba.Purge();
@@ -3169,6 +3192,18 @@ const char* CEconItemView::GenerateCachedInventoryImageName()
 		CRC32_Init( &crc );
 		CRC32_ProcessBuffer( &crc, appearance, sizeof( appearance ) );
 		CRC32_ProcessBuffer( &crc, &flWear, sizeof( flWear ) );
+		const int nStickerSlots = GetNumSupportedStickerSlots();
+		CRC32_ProcessBuffer( &crc, &nStickerSlots, sizeof( nStickerSlots ) );
+		for ( int nSlot = 0; nSlot < nStickerSlots; ++nSlot )
+		{
+			const uint32 nKit = GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 );
+			const float sticker[] = {
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f ),
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Scale, 1.0f ),
+				GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Rotation, 0.0f ) };
+			CRC32_ProcessBuffer( &crc, &nKit, sizeof( nKit ) );
+			CRC32_ProcessBuffer( &crc, sticker, sizeof( sticker ) );
+		}
 		CRC32_Final( &crc );
 		V_snprintf( m_szCurrentLoadCachedFileName, sizeof( m_szCurrentLoadCachedFileName ), ECON_ITEM_GENERATED_ICON_DIR "%X-%X-%X-%X.iic", ECON_ITEM_ICON_CACHE_VERSION, nItemIdHigh, nItemIdLow, crc );
 #else

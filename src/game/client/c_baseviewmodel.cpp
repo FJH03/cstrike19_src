@@ -1424,7 +1424,9 @@ bool C_BaseViewModel::ViewmodelStickersAreValid( CSWeaponID nWeaponID )
 	// returns true if all viewmodel sticker handles are non-null and appropriate for the given weapon id
 	for ( int i=0; i < m_hStickerModelAddons.Count(); ++i )
 	{
-		if ( !m_hStickerModelAddons[i] || !m_hStickerModelAddons[i].Get() || !m_hStickerModelAddons[i]->GetMoveParent() )
+		if ( !m_hStickerModelAddons[i] || !m_hStickerModelAddons[i].Get() ||
+			m_hStickerModelAddons[i]->GetStickerWeaponID() != nWeaponID ||
+			!m_hStickerModelAddons[i]->GetMoveParent() )
 		{
 			return false;
 		}
@@ -1434,7 +1436,42 @@ bool C_BaseViewModel::ViewmodelStickersAreValid( CSWeaponID nWeaponID )
 
 void C_BaseViewModel::AddViewmodelStickers( CEconItemView *pItem, CSWeaponID nWeaponID )
 {
-	/* Removed for partner depot */
+	// Official client 730, 0x101EF150: each occupied slot is a bonemerged
+	// model with its generated first-person sticker material as an override.
+	if ( ViewmodelStickersAreValid( nWeaponID ) )
+		return;
+
+	RemoveViewmodelStickers();
+	if ( !pItem || pItem->GetItemID() == 0 )
+		return;
+
+	for ( int i = 0; i < pItem->GetNumSupportedStickerSlots(); ++i )
+	{
+		IMaterial *pStickerMaterial = pItem->GetStickerIMaterialBySlotIndex( i, false );
+		if ( !pStickerMaterial )
+			continue;
+
+		C_ViewmodelAttachmentModel *pStickerEnt = new class C_ViewmodelAttachmentModel;
+		if ( !pStickerEnt )
+			continue;
+		if ( !pStickerEnt->InitializeAsClientEntity( pItem->GetStickerSlotModelBySlotIndex( i ), true ) )
+		{
+			pStickerEnt->Remove();
+			continue;
+		}
+
+		m_hStickerModelAddons[ m_hStickerModelAddons.AddToTail() ] = pStickerEnt;
+		pStickerEnt->SetLocalOrigin( vec3_origin );
+		pStickerEnt->SetParent( this );
+		pStickerEnt->UpdatePartitionListEntry();
+		pStickerEnt->CollisionProp()->MarkPartitionHandleDirty();
+		pStickerEnt->UpdateVisibility();
+		pStickerEnt->SetViewmodel( this );
+		pStickerEnt->SetUseParentLightingOrigin( true );
+		pStickerEnt->AddEffects( EF_NOSHADOW | EF_NOSHADOWDEPTH );
+		pStickerEnt->SetStickerWeaponID( nWeaponID );
+		pStickerEnt->SetStickerMaterial( pStickerMaterial );
+	}
 }
 
 void C_BaseViewModel::RemoveViewmodelArmModels( void )

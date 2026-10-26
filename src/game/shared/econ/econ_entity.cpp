@@ -1013,9 +1013,21 @@ int C_ViewmodelAttachmentModel::InternalDrawModel( int flags, const RenderableIn
 	C_BaseViewModel *pViewmodel = m_hViewmodel;
 	if ( pViewmodel && pViewmodel->ShouldFlipModel() )
 		pRenderContext->CullMode( MATERIAL_CULLMODE_CW );
+
+	// Official client 730, 0x10604270: isolate the sticker override to this
+	// attachment so subsequent arms, StatTrak and label models keep theirs.
+	const bool bStickerMaterialOverride = m_StickerMaterialOverride.IsValid() &&
+		!m_StickerMaterialOverride->IsErrorMaterial();
+	if ( bStickerMaterialOverride )
+		modelrender->ForcedMaterialOverride( m_StickerMaterialOverride );
 #endif
 
 	int r = BaseClass::InternalDrawModel( flags, instance );
+
+#if defined( CSTRIKE15 )
+	if ( bStickerMaterialOverride )
+		modelrender->ForcedMaterialOverride( NULL );
+#endif
 
 #if defined(TF_CLIENT_DLL) || defined( CSTRIKE15 )
 	pRenderContext->CullMode( MATERIAL_CULLMODE_CCW );

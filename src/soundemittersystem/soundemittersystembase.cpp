@@ -279,6 +279,14 @@ bool CSoundEmitterSystemBase::LoadGameSoundManifest()
 	}
 	manifest->deleteThis();
 
+	// Load local additions without replacing the shipped sound manifest.
+	const char *pSupplement = "scripts/game_sounds_csgo2019.txt";
+	if ( g_pFullFileSystem->FileExists( pSupplement, "GAME" ) )
+	{
+		AccumulateFileNameAndTimestampIntoChecksum( &crc, pSupplement );
+		AddSoundsFromFile( pSupplement, true, false );
+	}
+
 	CRC32_Final( &crc );
 
 	m_uManifestPlusScriptChecksum = ( unsigned int )crc;

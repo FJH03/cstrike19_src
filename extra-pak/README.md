@@ -60,6 +60,18 @@ python tools\make_x64_add_zip.py
 - Mod 放 `csgo/custom/<名称>/materials、models、sound…` 或 `csgo/custom/<名称>.vpk`；启动时按名称升序挂载，先匹配的优先。服务器资源写入 `csgo/download`，搜索优先级最低。
 - 已覆盖 VPK v2；预编译 vpklib 的旧 VPK v1 内嵌正文读取存在偏移问题，未改该库。挂载回归入口：`tools/test_filesystem_mounts.ps1`。
 
+## 手电筒音效
+
+- `csgo/scripts/game_sounds_csgo2019.txt`：由声音系统额外加载并预缓存，补充开关事件，保留官方声音清单。
+- `csgo/sound/csgo2019/items/flashlight1.wav`：本地 CS 起源 `cstrike_pak` 中的原版 `sound/items/flashlight1.wav`（2504 字节）；开关共用，沿用起源的声道、音量和衰减。
+
+## 离线贴纸
+
+- `userdata/13371337/730/local/stub_items.txt`：来自正式目录的库存快照，纳入版本管理；需要恢复时复制到安装目录相同路径，常规 DLL 部署不覆盖存档。
+- 库存支持贴纸预览、选择位置、应用及刮除；默认武器贴纸后生成可保存的库存物品，重新启动仍保留。
+- 控制台 `csgo2019_inventory_grant 1209 <贴纸 kit ID>` 发放贴纸，例如 `csgo2019_inventory_grant 1209 1`。应用会消耗一张贴纸，最后一次刮除需确认。
+- 客户端和服务器需配套更新；局内新购买或重生获得的武器同步贴纸，已持有的武器保留原快照。
+
 ## 真人头像
 
 - 大厅控制台输入 `csgo2019_avatar` 选择本地 PNG/JPG/BMP；也可输入 `csgo2019_avatar "D:/Pictures/avatar.png"`，局内指定路径可立即换图。支持 8 MiB 以内、边长不超过 4096 的图片，统一缩放为 64×64。

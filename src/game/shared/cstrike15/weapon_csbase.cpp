@@ -2363,6 +2363,13 @@ void CWeaponCSBase::PostDataUpdate( DataUpdateType_t type )
 
 	if( type == DATA_UPDATE_CREATED )
 	{
+		// Official client 730, 0x105DB270, initializes econ attributes here.
+		// Weapons own a separate container in this source; restore its sticker
+		// generation while retaining the existing custom paint material path.
+		CEconItemView *pItem = GetEconItemView();
+		if ( pItem && pItem->IsValid() && pItem->GetItemID() > 0 )
+			pItem->GenerateStickerMaterials();
+
 		m_nWeaponID = WeaponIdFromString( GetClassname() );
 	}
 }

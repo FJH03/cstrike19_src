@@ -1,0 +1,16 @@
+// Counter-Strike: Source flashlight parameters; both switches use the same click.
+"Player.FlashlightOn"
+{
+	"channel"	"CHAN_ITEM"
+	"volume"	"1"
+	"CompatibilityAttenuation"	"1.0"
+	"wave"		"csgo2019/items/flashlight1.wav"
+}
+
+"Player.FlashlightOff"
+{
+	"channel"	"CHAN_ITEM"
+	"volume"	"1"
+	"CompatibilityAttenuation"	"1.0"
+	"wave"		"csgo2019/items/flashlight1.wav"
+}

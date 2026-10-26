@@ -2,7 +2,7 @@
 rem ===========================================================================
 rem  窗口化启动自编译 CS:GO 2019（build 730, x64）
 rem  参考 <安装目录>\run csgo.bat：
-rem      start csgo_win64.exe -console -insecure -worldwide
+rem      start csgo_win64.exe -console -insecure -worldwide -d3d9ex
 rem  本脚本用于自动化测试：窗口化 + 无边框，便于截图与 computer-use 操作。
 rem
 rem  用法：
@@ -19,6 +19,6 @@ if not exist "%GAMEDIR%\csgo_win64.exe" (
 	exit /b 1
 )
 cd /d "%GAMEDIR%"
-start "" csgo_win64.exe -console -insecure -worldwide -windowed -noborder -w 1280 -h 720
+start "" csgo_win64.exe -console -insecure -worldwide -d3d9ex -windowed -noborder -w 1280 -h 720
 endlocal
 exit /b 0

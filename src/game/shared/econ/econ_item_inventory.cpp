@@ -2213,6 +2213,33 @@ int	CPlayerInventory::GetIndexForItem( CEconItemView *pItem )
 //-----------------------------------------------------------------------------
 // Purpose: Get the item object cache data for the specified item
 //-----------------------------------------------------------------------------
+#if defined( CSTRIKE_CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+static bool LocalEconItemAppearanceChanged( const CEconItem &previous, const CEconItem &next )
+{
+	if ( previous.GetDefinitionIndex() != next.GetDefinitionIndex()
+		|| previous.GetAccountID() != next.GetAccountID() || previous.GetQuality() != next.GetQuality()
+		|| previous.GetCustomPaintKitIndex() != next.GetCustomPaintKitIndex()
+		|| previous.GetCustomPaintKitSeed() != next.GetCustomPaintKitSeed()
+		|| previous.GetCustomPaintKitWear() != next.GetCustomPaintKitWear() ) return true;
+	static CSchemaAttributeDefHandle musicAttr( "music id" );
+	uint32 previousMusic = 0, nextMusic = 0;
+	previous.FindAttribute( musicAttr, &previousMusic );
+	next.FindAttribute( musicAttr, &nextMusic );
+	if ( previousMusic != nextMusic ) return true;
+	for ( int slot = 0; slot < g_nNumStickerAttrs; ++slot )
+	{
+		const uint32 kit = previous.GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 );
+		if ( kit != next.GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ) ) return true;
+		if ( !kit ) continue;
+		const float defaults[] = { 0.0f, 1.0f, 0.0f };
+		for ( int type = k_EStickerAttribute_Wear; type < k_EStickerAttribute_Count; ++type )
+			if ( previous.GetStickerAttributeBySlotIndexFloat( slot, EStickerAttributeType( type ), defaults[type-1] )
+				!= next.GetStickerAttributeBySlotIndexFloat( slot, EStickerAttributeType( type ), defaults[type-1] ) ) return true;
+	}
+	return false;
+}
+#endif
+
 bool CPlayerInventory::ApplyLocalEconItem( const CSOEconItem &item )
 {
 	if ( !item.id() || item.account_id() != GetSteamIDFromSOID( m_OwnerID ).GetAccountID()
@@ -2221,13 +2248,22 @@ bool CPlayerInventory::ApplyLocalEconItem( const CSOEconItem &item )
 	CEconItem *pData = NULL;
 	FOR_EACH_VEC( m_LocalEconItems, i )
 		if ( m_LocalEconItems[i]->GetItemID() == item.id() ) pData = m_LocalEconItems[i];
+	CEconItemView *pView = GetInventoryItemByItemID( item.id() );
+#if defined( CSTRIKE_CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+	if ( pView && pData )
+	{
+		CEconItem next;
+		next.DeserializeFromProtoBufItem( item );
+		if ( LocalEconItemAppearanceChanged( *pData, next ) )
+			pView->InvalidateOfflineAppearance();
+	}
+#endif
 	if ( !pData )
 	{
 		pData = new CEconItem;
 		m_LocalEconItems.AddToTail( pData );
 	}
 	pData->DeserializeFromProtoBufItem( item );
-	CEconItemView *pView = GetInventoryItemByItemID( item.id() );
 	if ( !pView ) return AddEconItem( pData, false, false, false );
 	if ( !FilloutItemFromEconItem( pView, pData ) ) return false;
 	ItemHasBeenUpdated( pView, false, false, k_EInventoryItemUpdated );

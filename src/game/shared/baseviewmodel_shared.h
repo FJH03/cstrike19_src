@@ -19,6 +19,7 @@
 
 #ifdef CSTRIKE15
 #include "cs_shareddefs.h"
+#include "cs_weapon_id.h"
 #endif
 
 class CBaseCombatWeapon;
@@ -42,7 +43,11 @@ class C_ViewmodelAttachmentModel : public C_BaseAnimating
 {
 	DECLARE_CLASS( C_ViewmodelAttachmentModel, C_BaseAnimating );
 public:
-	C_ViewmodelAttachmentModel() : m_bAlwaysFlip(false) {}
+	C_ViewmodelAttachmentModel() : m_bAlwaysFlip(false)
+#if defined( CSTRIKE15 )
+		, m_nStickerWeaponID(WEAPON_NONE)
+#endif
+	{}
 
 	bool InitializeAsClientEntity( const char *pszModelName, bool bRenderWithViewModels );
 
@@ -51,11 +56,20 @@ public:
 	C_EconEntity *GetAssociatedEconEntity() const;
 	virtual int InternalDrawModel( int flags, const RenderableInstance_t &instance );
 	virtual bool OnInternalDrawModel( ClientModelRenderInfo_t *pInfo ) OVERRIDE;
+#if defined( CSTRIKE15 )
+	void SetStickerWeaponID( CSWeaponID nWeaponID ) { m_nStickerWeaponID = nWeaponID; }
+	CSWeaponID GetStickerWeaponID() const { return m_nStickerWeaponID; }
+	void SetStickerMaterial( IMaterial *pMaterial ) { m_StickerMaterialOverride.Init( pMaterial ); }
+#endif
 
 private:
 	CHandle< C_BaseViewModel > m_hViewmodel;
 	CHandle< C_EconEntity > m_hAssociatedEconEntity;
 	bool m_bAlwaysFlip;
+#if defined( CSTRIKE15 )
+	CSWeaponID m_nStickerWeaponID;
+	CMaterialReference m_StickerMaterialOverride;
+#endif
 };
 
 #endif

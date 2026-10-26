@@ -22,6 +22,13 @@
 #include <algorithm>
 #include <time.h>
 
+#ifdef _WIN64
+#include "panorama/csgo_panorama.h"
+#include "panorama/ui_itempreview_panel.h"
+extern int g_HighlightedSticker;
+extern int g_PeelSticker;
+#endif
+
 // Cleared by the GameUI destructor; avoid using its static object during late shutdown.
 extern CGameUI *g_pGameUI;
 extern const char *g_Capabilities[];
@@ -281,6 +288,39 @@ namespace
 		const uint32 nStickerID = pItem->GetStickerAttributeBySlotIndexInt( nSlot, k_EStickerAttribute_ID, 0 );
 		return nStickerID ? GetItemSchema()->GetStickerKitDefinition( nStickerID ) : NULL;
 	}
+
+#ifdef _WIN64
+	bool HelperJS_GetStickerSlotArg( const v8::FunctionCallbackInfo< v8::Value > &args, int index, int &slot )
+	{
+		if ( args.Length() <= index ) return false;
+		if ( args[index]->IsString() )
+		{
+			v8::String::Utf8Value text( args[index] );
+			if ( !*text || text.length() != 1 || ( *text )[0] < '0' || ( *text )[0] > '4' ) return false;
+			slot = ( *text )[0] - '0';
+			return true;
+		}
+		if ( !args[index]->IsNumber() ) return false;
+		const double number = args[index]->NumberValue();
+		if ( !( number >= 0 && number <= 4 ) ) return false;
+		slot = int( number );
+		return number == slot;
+	}
+
+	itemid_t HelperJS_StickerPreviewItemID( const CEconItemView *item )
+	{
+		return item ? ( item->GetItemID() ? item->GetItemID() : item->GetFauxItemIDFromDefinitionIndex() ) : 0;
+	}
+
+	const CEconItemView *HelperJS_ActiveStickerPreviewItem( int slot )
+	{
+		CUI_ItemPreviewPanel *panel = CUI_ItemPreviewPanel::GetActivePreviewPanel();
+		const CEconItemView *item = panel ? panel->GetWeaponPreviewItemData() : NULL;
+		return item && item->IsValid() && item->GetStaticData() && slot >= 0 && slot < 5
+			&& slot < item->GetNumSupportedStickerSlots()
+			&& ( item->GetStaticData()->GetCapabilities() & ITEM_CAP_CAN_STICKER ) ? item : NULL;
+	}
+#endif
 
 	const CStickerKit *HelperJS_GetStickerByIndex( const CEconItemView *pItem, int nIndex )
 	{
@@ -587,7 +627,29 @@ CUiComponent_Inventory::CUiComponent_Inventory()
 	m_bInventoryQueryInitialized = false;
 	m_StatTrakSwapItems[ 0 ] = m_StatTrakSwapItems[ 1 ] = 0;
 	m_bMusicPreviewActive = false;
+#ifdef _WIN64
+	ResetStickerSelection();
+#endif
 }
+
+#ifdef _WIN64
+void CUiComponent_Inventory::ResetStickerSelection()
+{
+	m_StickerPreviewTool = m_StickerPreviewSubject = 0;
+	m_StickerPreviewSlot = -1;
+	m_pStickerPreviewPanel = NULL;
+	m_bStickerSlotConfirmed = false;
+}
+
+bool CUiComponent_Inventory::StickerSelectionMatches( itemid_t subject, int slot ) const
+{
+	const CEconItemView *item = HelperJS_ActiveStickerPreviewItem( slot );
+	return m_StickerPreviewTool && subject && subject == m_StickerPreviewSubject && slot == m_StickerPreviewSlot
+		&& CUI_ItemPreviewPanel::GetActivePreviewPanel() == m_pStickerPreviewPanel
+		&& HelperJS_StickerPreviewItemID( item ) == subject
+		&& item->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ) == 0;
+}
+#endif
 
 CUiComponent_Inventory::~CUiComponent_Inventory()
 {
@@ -1057,8 +1119,32 @@ void CUiComponent_Inventory::GetItemStickerImageByIndex( const v8::FunctionCallb
 
 void CUiComponent_Inventory::PreviewStickerInModelPanel( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+#ifdef _WIN64
+	// Official build 730: 0x10529F00 previews through the active model panel.
+	ResetStickerSelection();
+	int slot = -1;
+	if ( !HelperJS_GetStickerSlotArg( args, 1, slot ) ) return;
+	itemid_t toolID = 0;
+	if ( !HelperJS_GetTransactionItemID( args, 0, toolID ) ) return;
+	CCSPlayerInventory *inventory = CSInventoryManager()->GetLocalCSInventory();
+	const CEconItemView *tool = inventory ? inventory->GetInventoryItemByItemID( toolID ) : NULL;
+	const CEconItemView *subject = HelperJS_ActiveStickerPreviewItem( slot );
+	if ( !tool || !tool->IsStickerTool() || !subject
+		|| subject->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ) ) return;
+	const uint32 kitID = tool->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
+	if ( !kitID || kitID > 65535 || !GetItemSchema()->GetStickerKitDefinition( kitID ) ) return;
+	const itemid_t subjectID = HelperJS_StickerPreviewItemID( subject );
+	if ( !subjectID || subjectID == toolID ) return;
+	CUI_ItemPreviewPanel *panel = CUI_ItemPreviewPanel::GetActivePreviewPanel();
+	panel->ApplySticker( slot, kitID );
+	m_StickerPreviewTool = toolID;
+	m_StickerPreviewSubject = subjectID;
+	m_StickerPreviewSlot = slot;
+	m_pStickerPreviewPanel = panel;
+#else
 	// [TODO RE] placeholder return
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+#endif
 }
 
 void CUiComponent_Inventory::IsItemStickerAtExtremeWear( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1070,29 +1156,60 @@ void CUiComponent_Inventory::IsItemStickerAtExtremeWear( const v8::FunctionCallb
 	const int nSlot = args[ 1 ]->Int32Value();
 	if ( nSlot < 0 || nSlot >= pItem->GetNumSupportedStickerSlots() )
 		return;
+#ifdef _WIN64
+	int validatedSlot = -1;
+	if ( !HelperJS_GetStickerSlotArg( args, 1, validatedSlot ) || validatedSlot != nSlot ) return;
+#endif
 	const CStickerKit *pSticker = HelperJS_GetStickerBySlot( pItem, nSlot );
 	if ( !pSticker )
 		return;
 	const float flWear = pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f );
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), MAX( pSticker->flWearMin, flWear ) >= pSticker->flWearMax ) );
+	float flWearLimit = pSticker->flWearMax;
+#ifdef _WIN64
+	flWearLimit = OfflineInventoryStickerWearLimit( flWearLimit );
+#endif
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), MAX( pSticker->flWearMin, flWear ) >= flWearLimit ) );
 }
 
 void CUiComponent_Inventory::WearItemSticker( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+#ifdef _WIN64
+	// Official build 730: 0x10529CA0 does not depend on the active preview panel.
+	int slot = -1;
+	itemid_t itemID = 0;
+	if ( !HelperJS_GetTransactionItemID( args, 0, itemID ) ) return;
+	const CEconItemView *item = HelperJS_ResolveItemView( itemID );
+	if ( HelperJS_GetStickerSlotArg( args, 1, slot ) && item && slot < item->GetNumSupportedStickerSlots()
+		&& HelperJS_GetStickerBySlot( item, slot ) && OfflineInventoryWearSticker( itemID, slot ) )
+		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), true ) );
+#else
 	// [TODO RE] placeholder return
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+#endif
 }
 
 void CUiComponent_Inventory::HighlightStickerBySlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+#ifdef _WIN64
+	int slot = -1;
+	if ( HelperJS_GetStickerSlotArg( args, 0, slot ) && HelperJS_ActiveStickerPreviewItem( slot ) )
+		g_HighlightedSticker = slot;
+#else
 	// [TODO RE] placeholder return
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+#endif
 }
 
 void CUiComponent_Inventory::PeelEffectStickerBySlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+#ifdef _WIN64
+	int slot = -1;
+	if ( HelperJS_GetStickerSlotArg( args, 0, slot ) && HelperJS_ActiveStickerPreviewItem( slot ) )
+		g_PeelSticker = slot;
+#else
 	// [TODO RE] placeholder return
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+#endif
 }
 
 void CUiComponent_Inventory::IsItemUnusual( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1642,14 +1759,27 @@ void CUiComponent_Inventory::GetToolType( const v8::FunctionCallbackInfo< v8::Va
 void CUiComponent_Inventory::UseTool( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	// Official build 730: 0x1052F0F0 takes (tool ID, subject ID) as strings
-	// and delegates to the tool implementation. Only the local crate transaction
-	// has an implementation here; other tools must not report completion.
+	// and delegates to the tool implementation.
 	if ( args.Length() < 2 || !args[ 0 ]->IsString() || !args[ 1 ]->IsString() )
 		return;
 	itemid_t nToolID = 0, nCrateID = 0;
 	if ( !HelperJS_GetTransactionItemID( args, 0, nToolID, true ) ||
 		!HelperJS_GetTransactionItemID( args, 1, nCrateID ) ) return;
 	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+#ifdef _WIN64
+	const CEconItemView *pTool = pInventory ? pInventory->GetInventoryItemByItemID( nToolID ) : NULL;
+	if ( pTool && pTool->IsStickerTool() )
+	{
+		const int slot = m_StickerPreviewSlot;
+		const bool confirmed = m_bStickerSlotConfirmed && m_StickerPreviewTool == nToolID
+			&& StickerSelectionMatches( nCrateID, slot );
+		// The authorization belongs to one previewed tool/target/slot and one
+		// confirmation. The adapter handles ownership and asynchronous completion.
+		ResetStickerSelection();
+		if ( confirmed ) OfflineInventoryApplySticker( nToolID, nCrateID, slot );
+		return;
+	}
+#endif
 	const CEconItemView *pCrate = pInventory ? pInventory->GetInventoryItemByItemID( nCrateID ) : NULL;
 	const GameItemDefinition_t *pDefinition = pCrate ? pCrate->GetStaticData() : NULL;
 	if ( pDefinition && ( pDefinition->GetCapabilities() & ITEM_CAP_DECODABLE ) )
@@ -1664,8 +1794,17 @@ void CUiComponent_Inventory::SetStatTrakSwapToolItems( const v8::FunctionCallbac
 
 void CUiComponent_Inventory::SetStickerToolSlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
+#ifdef _WIN64
+	// Official build 730: 0x1052F5C0 confirms the subject and selected free slot.
+	int slot = -1;
+	itemid_t subject = 0;
+	m_bStickerSlotConfirmed = HelperJS_GetStickerSlotArg( args, 1, slot )
+		&& HelperJS_GetTransactionItemID( args, 0, subject ) && StickerSelectionMatches( subject, slot );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), m_bStickerSlotConfirmed ) );
+#else
 	// [TODO RE] placeholder return
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+#endif
 }
 
 void CUiComponent_Inventory::SetNameToolString( const v8::FunctionCallbackInfo< v8::Value > &args )
