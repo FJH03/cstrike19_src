@@ -67,7 +67,13 @@ $treeChecks = @(
     'src\lib\common\win64\video64.lib',
     'src\lib\public\x64\libz.lib',
     'src\lib\public\x64\gcsdk.lib',
-    'src\lib\public\x64\joltphysics_sse2.lib'
+    'src\lib\public\x64\joltphysics_sse2.lib',
+    'extra-pak\csgo\resource\csgo2019_killfeed_events.res',
+    'extra-pak\csgo\materials\panorama\images\icons\csgo2019_killfeed\noscope.svg',
+    'extra-pak\csgo\materials\panorama\images\icons\csgo2019_killfeed\smoke_kill.svg',
+    'extra-pak\csgo\materials\panorama\images\icons\csgo2019_killfeed\blind_kill.svg',
+    'extra-pak\csgo\materials\panorama\images\icons\csgo2019_killfeed\flashbang_assist.svg',
+    'extra-pak\csgo\materials\panorama\images\icons\csgo2019_killfeed\inair.svg'
 )
 
 $missing = New-Object System.Collections.Generic.List[string]
@@ -100,7 +106,13 @@ if ($Dst) {
                        'bin\x64\v8.dll', 'bin\x64\video.dll', 'bin\x64\vaudio_miles.dll',
                        'bin\x64\offline_steam_x64.dll', 'bin\x64\offline_inventory_x64.dll',
                        'bin\x64\avcodec-62.dll',
-                       'csgo\bin\x64\server.dll', 'csgo\bin\x64\client_panorama.dll')) {
+                       'csgo\bin\x64\server.dll', 'csgo\bin\x64\client_panorama.dll',
+                       'csgo\resource\csgo2019_killfeed_events.res',
+                       'csgo\materials\panorama\images\icons\csgo2019_killfeed\noscope.svg',
+                       'csgo\materials\panorama\images\icons\csgo2019_killfeed\smoke_kill.svg',
+                       'csgo\materials\panorama\images\icons\csgo2019_killfeed\blind_kill.svg',
+                       'csgo\materials\panorama\images\icons\csgo2019_killfeed\flashbang_assist.svg',
+                       'csgo\materials\panorama\images\icons\csgo2019_killfeed\inair.svg')) {
         if (-not (Test-Path (Join-Path $Dst $rel))) { $missing.Add("$Dst\$rel") }
     }
 }

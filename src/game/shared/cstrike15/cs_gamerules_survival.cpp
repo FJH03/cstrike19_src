@@ -3721,6 +3721,9 @@ void CSurvivalGameRules::OnPlayerKilled( CBasePlayer *pVictimBase, CBasePlayer *
 	if ( nVictimEnt < 1 || nVictimEnt > MAX_PLAYERS )
 		return;
 
+	pVictim->SetDeathFlags( pVictim->GetDeathFlags() & ~CS_DEATH_SQUAD_WIPE );
+	bool bHasLiveTeammate = false;
+
 	// calculate position for this player
 	int nLiveTeams = 0;
 	int nLiveOpponents = 0;
@@ -3741,6 +3744,7 @@ void CSurvivalGameRules::OnPlayerKilled( CBasePlayer *pVictimBase, CBasePlayer *
 		else if ( pEachPlayer->m_nSurvivalTeam == pVictim->m_nSurvivalTeam )
 		{
 			// nothing, current player's team doesn't count for score
+			bHasLiveTeammate = true;
 		}
 		else if ( sLiveTeams.Find( pEachPlayer->m_nSurvivalTeam ) == sLiveTeams.InvalidIndex() )
 		{
@@ -3801,6 +3805,10 @@ void CSurvivalGameRules::OnPlayerKilled( CBasePlayer *pVictimBase, CBasePlayer *
 
 		}
 	}
+
+	// 2023 also has a redeployment stage; 2019 only has the equivalent normal-play stage.
+	if ( !bHasLiveTeammate && m_spawnStage == SPAWN_STAGE_NONE )
+		pVictim->SetDeathFlags( pVictim->GetDeathFlags() | CS_DEATH_SQUAD_WIPE );
 
 	pVictim->m_hSurvivalAssassinationTarget = nullptr; // dead players lose their contract kill targets
 

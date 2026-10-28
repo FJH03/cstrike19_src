@@ -197,6 +197,8 @@ const float DecoyGrenadeRadius = CONSTANT_UNITS_GENERICGRENADERADIUS;
 
 #define CS_DEATH_DOMINATION				0x0001	// killer is dominating victim
 #define CS_DEATH_REVENGE				0x0002	// killer got revenge on victim
+#define CS_DEATH_SQUAD_WIPE			0x0004	// victim's survival squad was eliminated
+#define CS_DEATH_THROUGH_SMOKE		0x0008	// killing gunshot crossed a smoke cloud
 
 
 //--------------

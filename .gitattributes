@@ -1,0 +1,2 @@
+# Preserve the bytes of imported killfeed artwork, including its original whitespace.
+extra-pak/csgo/materials/panorama/images/icons/csgo2019_killfeed/*.svg -text -whitespace

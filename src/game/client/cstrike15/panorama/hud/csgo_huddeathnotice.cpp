@@ -19,6 +19,8 @@
 #include "c_cs_player.h"
 #include <engine/IEngineSound.h>
 #include "hltvreplaysystem.h"
+#include "panorama/controls/image.h"
+#include "panorama/iuipanelstyle.h"
 
 //#include "uicomponents/uicomponent_overwatch.h"
 
@@ -233,6 +235,22 @@ static const DeathNoticeEventWeaponRename sRenames[] = {
 	{ "molotov_projectile_impact", "inferno" },
 };
 
+static panorama::CImagePanel *UpdateDeathNoticeIcon( panorama::CPanel2D *pParent, const char *pchID, const char *pchFilename, bool bVisible )
+{
+	panorama::CImagePanel *pIcon = panorama::panel_cast< panorama::CImagePanel * >( pParent->FindChild( pchID ) );
+	if ( !pIcon )
+	{
+		pIcon = new panorama::CImagePanel( pParent, pchID );
+		pIcon->AddClass( "DeathNoticeIcon" );
+		pIcon->SetScaling( panorama::k_EImageScalingStretchBothToFitPreserveAspectRatio );
+		pIcon->SetAlignment( panorama::k_EImageHorizontalAlignmentCenter, panorama::k_EImageVerticalAlignmentCenter );
+		pIcon->SetImage( CFmtStr( "file://{images}/icons/csgo2019_killfeed/%s", pchFilename ).Get(), nullptr, false, 24, 24 );
+	}
+	// Notices are reused; collapse inactive icons so old events leave no gaps.
+	pIcon->SetVisible( bVisible );
+	return pIcon;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: "player_death" event handler
 //			Adding new death notice to the pending notices panel
@@ -249,6 +267,12 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 	bool bRevenge = false;
 	bool isVictim = false;
 	bool bPenetrated = false;
+	bool bInAir = false;
+	bool bNoScope = false;
+	bool bThroughSmoke = false;
+	bool bAttackerBlind = false;
+	bool bAssistedFlash = false;
+	bool bWipe = false;
 	bool isKiller = false;
 	int nVictimTeam = 0;
 	int nAtackerTeam = 0;
@@ -287,6 +311,14 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 	bRevenge = false;
 	isVictim = GetLocalPlayerIndex() == nVictim;
 	bPenetrated = ( event->GetInt( "penetrated" ) > 0 );
+	// CSSO 2.0 client.dll RVA 0x2BF490 reads this flag without other kill conditions.
+	bInAir = event->GetBool( "inair", false );
+	// 2023 official client_panorama.dll, OnPlayerDeath RVA 0x4C1E90.
+	bNoScope = event->GetInt( "noscope" ) > 0;
+	bThroughSmoke = event->GetInt( "thrusmoke" ) > 0;
+	bAttackerBlind = event->GetInt( "attackerblind" ) > 0;
+	bAssistedFlash = event->GetInt( "assistedflash" ) > 0;
+	bWipe = event->GetInt( "wipe" ) > 0;
 	isKiller = !isVictim && ( GetLocalPlayerIndex() == nAttacker || GetLocalPlayerIndex() == nAssister ); //Need to check isVictim because the player is both killer and victim in a suicide
 
 	wchar_t wszAttackerName[MAX_DECORATED_PLAYER_NAME_LENGTH];
@@ -465,9 +497,15 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 	static const panorama::CPanoramaSymbol k_symDeathNoticeFadedColor( "DeathNoticeFadedColor" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeTColor( "DeathNoticeTColor" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeRevenge( "DeathNoticeRevenge" );
+	static const panorama::CPanoramaSymbol k_symDeathNoticeWipe( "DeathNoticeWipe" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeDomination( "DeathNoticeDomination" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticePenetrate( "DeathNoticePenetrate" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeHeadShot( "DeathNoticeHeadShot" );
+	static const panorama::CPanoramaSymbol k_symDeathNoticeFlashbang( "DeathNoticeFlashbang" );
+	static const panorama::CPanoramaSymbol k_symInAir( "inair" );
+	static const panorama::CPanoramaSymbol k_symNoScope( "noscope" );
+	static const panorama::CPanoramaSymbol k_symThroughSmoke( "through-smoke" );
+	static const panorama::CPanoramaSymbol k_symAttackerBlind( "attacker-blind" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeSuicide( "DeathNoticeSuicide" );
 	static const panorama::CPanoramaSymbol k_symDeathNoticeAssist( "DeathNoticeAssist" );
 	static const panorama::CPanoramaSymbol k_symSpawnTime( "SpawnTime" );
@@ -517,16 +555,43 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 
 	panorama::CImagePanel *pWeaponIcon = panorama::panel_cast< panorama::CImagePanel * >( pDeathNotice->RequireChildInLayoutFile( "Weapon" ) );
 	pWeaponIcon->SetImageJS( szWeaponPath );
+
+	// Extend the 2019 snippet without replacing its packed layout or styles.
+	panorama::CPanel2D *pIconParent = pWeaponIcon->GetParent();
+	panorama::CImagePanel *pInAirIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019InAirIcon", "inair.svg", bInAir );
+	// Raise the wing above the weapon while keeping the notice's occupied height.
+	panorama::CUILength inAirLeft( 2.0f, panorama::CUILength::k_EUILengthLength );
+	panorama::CUILength inAirTop( -8.0f, panorama::CUILength::k_EUILengthLength );
+	panorama::CUILength inAirRight( -5.0f, panorama::CUILength::k_EUILengthLength );
+	panorama::CUILength inAirBottom( 6.0f, panorama::CUILength::k_EUILengthLength );
+	pInAirIcon->AccessStyle()->SetMargin( inAirLeft, inAirTop, inAirRight, inAirBottom );
+	pIconParent->MoveChildBefore( pInAirIcon, pWeaponIcon );
+	panorama::CImagePanel *pNoScopeIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019NoScopeIcon", "noscope.svg", bNoScope );
+	panorama::CImagePanel *pSmokeIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019ThroughSmokeIcon", "smoke_kill.svg", bThroughSmoke );
+	panorama::CImagePanel *pBlindIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019AttackerBlindIcon", "blind_kill.svg", bAttackerBlind );
+	pIconParent->MoveChildAfter( pNoScopeIcon, pWeaponIcon );
+	pIconParent->MoveChildAfter( pSmokeIcon, pNoScopeIcon );
+	pIconParent->MoveChildAfter( pBlindIcon, pSmokeIcon );
+
+	panorama::CPanel2D *pAssistParent = pAssisterLabel->GetParent();
+	panorama::CImagePanel *pFlashIcon = UpdateDeathNoticeIcon( pAssistParent, "CSGO2019FlashAssistIcon", "flashbang_assist.svg", bAssistedFlash && nAssister > 0 );
+	pAssistParent->MoveChildAfter( pFlashIcon, pAssisterLabel );
 	
 	// Change death notice style
 	pDeathNotice->SetHasClass( k_symDeathNoticeVictim, isVictim );
 	pDeathNotice->SetHasClass( k_symDeathNoticeKiller, isKiller );
 
 	// Show / hide icons
+	pDeathNotice->SetHasClass( k_symInAir, bInAir );
+	pDeathNotice->SetHasClass( k_symNoScope, bNoScope );
+	pDeathNotice->SetHasClass( k_symThroughSmoke, bThroughSmoke );
+	pDeathNotice->SetHasClass( k_symAttackerBlind, bAttackerBlind );
+	pDeathNotice->SetHasClass( k_symDeathNoticeWipe, bWipe );
 	pDeathNotice->SetHasClass( k_symDeathNoticeRevenge, bRevenge );
 	pDeathNotice->SetHasClass( k_symDeathNoticeDomination, bDominated );
 	pDeathNotice->SetHasClass( k_symDeathNoticePenetrate, bPenetrated );
 	pDeathNotice->SetHasClass( k_symDeathNoticeHeadShot, bHeadshot );
+	pDeathNotice->SetHasClass( k_symDeathNoticeFlashbang, bAssistedFlash );
 	pDeathNotice->SetHasClass( k_symDeathNoticeSuicide, bSuicide );
 	pDeathNotice->SetHasClass( k_symDeathNoticeAssist, ( nAssister > 0 ) );
 

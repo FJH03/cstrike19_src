@@ -66,6 +66,13 @@ python tools\make_x64_add_zip.py
 - `csgo/scripts/game_sounds_csgo2019.txt`：由声音系统额外加载并预缓存，补充开关事件，保留官方声音清单。
 - `csgo/sound/csgo2019/items/flashlight1.wav`：本地 CS 起源 `cstrike_pak` 中的原版 `sound/items/flashlight1.wav`（2504 字节）；开关共用，沿用起源的声道、音量和衰减。
 
+## Killfeed
+
+- 客户端、服务端配套更新；`csgo/resource/csgo2019_killfeed_events.res` 扩展死亡事件，不替换原事件包。
+- 新图标放在 `csgo/materials/panorama/images/icons/csgo2019_killfeed/`：`noscope.svg`（无镜）、`smoke_kill.svg`（穿烟）、`blind_kill.svg`（盲杀）、`flashbang_assist.svg`（闪光助攻）、`inair.svg`（空中击杀）。
+- 空中击杀按 CSSO 判定：枪械击杀且击杀者在生成死亡通知时未落地，可与无镜、爆头等标记同时显示。
+- 这些 SVG 从用户提供的本地 CSMOS VPK 复制，保留原文件；部署脚本同步独立文件，不修改官方 `code.pbin` 或 VPK。
+
 ## 离线贴纸
 
 - `userdata/13371337/730/local/stub_items.txt`：来自正式目录的库存快照，纳入版本管理；需要恢复时复制到安装目录相同路径，常规 DLL 部署不覆盖存档。

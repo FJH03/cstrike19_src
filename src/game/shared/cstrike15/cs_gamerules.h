@@ -894,10 +894,11 @@ public:
 	virtual void UpdateClientData( CBasePlayer *pl );
 	
 	virtual CCSPlayer* CheckAndAwardAssists( CCSPlayer* pCSVictim, CCSPlayer* pKiller );
+	CCSPlayer* CheckAndAwardFlashAssist( CCSPlayer* pCSVictim, CCSPlayer* pKiller );
 
 	// Death notices
 	virtual void		DeathNotice( CBasePlayer *pVictim, const CTakeDamageInfo &info );
-	IGameEvent * CreateWeaponKillGameEvent( char const *szEventName, const CTakeDamageInfo &info );
+	IGameEvent * CreateWeaponKillGameEvent( char const *szEventName, CBaseEntity *pVictim, const CTakeDamageInfo &info );
 
 	virtual void			InitDefaultAIRelationships( void );
 

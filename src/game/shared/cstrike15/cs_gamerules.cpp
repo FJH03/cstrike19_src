@@ -6271,13 +6271,64 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
         return NULL;
     }
 
+	// Official 2023 server.dll RVA 0x412820: damage assists take priority over this candidate.
+	CCSPlayer* CCSGameRules::CheckAndAwardFlashAssist( CCSPlayer* pCSVictim, CCSPlayer* pKiller )
+	{
+		CCSPlayer *pFlasher = pCSVictim->GetLastFlashbangAttacker();
+		if ( pFlasher == pKiller || pFlasher == pCSVictim )
+			return NULL;
+		if ( pFlasher && pFlasher->GetTeamNumber() == pCSVictim->GetTeamNumber() &&
+			pCSVictim->GetFlashBangEffectStrength() >= 0.3f )
+			return NULL;
+		return pCSVictim->IsBlind() ? pFlasher : NULL;
+	}
+
+	// Official 2023 server.dll RVA 0x476540. This is distinct from bot smoke visibility.
+	static bool KillFeedLineGoesThroughSmoke( const Vector &vecFrom, const Vector &vecTo )
+	{
+		if ( !TheBots || !CSGameRules() )
+			return false;
+
+		const Vector vecDelta = vecTo - vecFrom;
+		const float flLength = vecDelta.Length();
+		const Vector vecDirection = vecDelta * ( 1.0f / ( flLength + FLT_EPSILON ) );
+		FOR_EACH_LL( TheBots->m_activeGrenadeList, i )
+		{
+			const ActiveGrenade *pGrenade = TheBots->m_activeGrenadeList[ i ];
+			if ( !pGrenade->IsSmoke() || pGrenade->GetRadius() <= 0.0f )
+				continue;
+
+			const Vector vecCenter = pGrenade->GetDetonationPosition() + Vector( 0.0f, 0.0f, 60.0f );
+			const Vector vecOffset = vecFrom - vecCenter;
+			const float flRadius = pGrenade->GetRadius() - 60.0f;
+			const float flB = DotProduct( vecOffset, vecDirection );
+			const float flC = vecOffset.LengthSqr() - flRadius * flRadius;
+			const float flDiscriminant = flB * flB - flC;
+			if ( !( ( flC <= 0.0f || flB <= 0.0f ) && flDiscriminant >= 0.0f ) )
+				continue;
+
+			// The official helper returns at the first ray/sphere hit, including hits beyond the segment.
+			return -flB - sqrtf( flDiscriminant ) <= flLength;
+		}
+		return false;
+	}
+
+	static bool IsKillThroughSmoke( CCSPlayer *pVictim, CCSPlayer *pScorer, const CTakeDamageInfo &info )
+	{
+		CWeaponCSBase *pWeapon = dynamic_cast< CWeaponCSBase * >( info.GetWeapon() );
+		if ( !pVictim || !pScorer || !pWeapon || pWeapon->GetWeaponType() < WEAPONTYPE_PISTOL ||
+			pWeapon->GetWeaponType() > WEAPONTYPE_MACHINEGUN )
+			return false;
+		return KillFeedLineGoesThroughSmoke( pScorer->Weapon_ShootPosition(), info.GetDamagePosition() );
+	}
+
 	//-----------------------------------------------------------------------------
 	// Purpose: 
 	// Input  : *pVictim - 
 	//			*pKiller - 
 	//			*pInflictor - 
 	//-----------------------------------------------------------------------------
-	IGameEvent * CCSGameRules::CreateWeaponKillGameEvent( char const *szEventName, const CTakeDamageInfo &info )
+	IGameEvent * CCSGameRules::CreateWeaponKillGameEvent( char const *szEventName, CBaseEntity *pVictim, const CTakeDamageInfo &info )
 	{
 		IGameEvent * event = gameeventmanager->CreateEvent( szEventName );
 		if ( !event )
@@ -6404,6 +6455,35 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 
 		event->SetInt( "penetrated", info.GetObjectsPenetrated() );
 
+		CWeaponCSBase *pKillingWeapon = dynamic_cast< CWeaponCSBase * >( info.GetWeapon() );
+		if ( pKillingWeapon && pKillingWeapon->GetWeaponType() == WEAPONTYPE_SNIPER_RIFLE && !pKillingWeapon->IsZoomed() )
+			event->SetBool( "noscope", true );
+
+		CCSPlayer *pCSVictim = ToCSPlayer( pVictim );
+		if ( pCSVictim && ( pCSVictim->GetDeathFlags() & CS_DEATH_THROUGH_SMOKE ) )
+			event->SetBool( "thrusmoke", true );
+
+		CCSPlayer *pCSScorer = ToCSPlayer( pScorer );
+		if ( pCSScorer && pCSScorer->GetFlashBangEffectStrength() > 0.5f )
+			event->SetBool( "attackerblind", true );
+
+		// CSSO 2.0 DeathNotice: use the scorer's ground flag at death, for gun kills only.
+		if ( pCSVictim && !V_strcmp( szEventName, "player_death" ) )
+		{
+			CWeaponCSBase *pAirKillWeapon = NULL;
+			if ( pCSScorer && pInflictor )
+			{
+				if ( pInflictor == pScorer )
+					pAirKillWeapon = pKillingWeapon ? pKillingWeapon : pCSScorer->GetActiveCSWeapon();
+				else
+					pAirKillWeapon = dynamic_cast< CWeaponCSBase * >( pInflictor );
+			}
+			event->SetBool( "inair", pAirKillWeapon && pCSScorer &&
+				pAirKillWeapon->GetWeaponType() >= WEAPONTYPE_PISTOL &&
+				pAirKillWeapon->GetWeaponType() <= WEAPONTYPE_MACHINEGUN &&
+				!( pCSScorer->GetFlags() & FL_ONGROUND ) );
+		}
+
 		return event;
 	}
 
@@ -6421,11 +6501,13 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
         CBasePlayer *pScorer = GetDeathScorer( pKiller, pInflictor );
         CCSPlayer *pCSVictim = (CCSPlayer*)(pVictim);
         CCSPlayer *pAssiter = CheckAndAwardAssists( pCSVictim, (CCSPlayer *)pKiller );
+		CCSPlayer *pFlashAssister = pAssiter ? NULL : CheckAndAwardFlashAssist( pCSVictim, (CCSPlayer *)pKiller );
 
-        if ( IGameEvent * event = CreateWeaponKillGameEvent( "player_death", info ) )
+        if ( IGameEvent * event = CreateWeaponKillGameEvent( "player_death", pVictim, info ) )
         {
             event->SetInt("userid", pVictim->GetUserID() );
-            event->SetInt("assister", pAssiter ? pAssiter->GetUserID() : 0 );
+            event->SetInt("assister", pFlashAssister ? pFlashAssister->GetUserID() : ( pAssiter ? pAssiter->GetUserID() : 0 ) );
+			event->SetBool( "assistedflash", pFlashAssister != NULL );
 			if( !OnReplayPrompt( pVictim, pScorer ) )
 				event->SetBool( "noreplay", true ); // prevent UI display of "press to replay" message if HLTV data is unavailable
 
@@ -6449,6 +6531,10 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
             {
                 event->SetInt( "revenge", 1 );
             }
+			if ( pCSVictim->GetDeathFlags() & CS_DEATH_SQUAD_WIPE )
+				event->SetBool( "wipe", true );
+			if ( pScorer && pScorer != pVictim )
+				event->SetFloat( "distance", ( pScorer->EyePosition() - pVictim->EyePosition() ).Length() * 0.0254f );
             
             gameeventmanager->FireEvent( event );
         }
@@ -6483,6 +6569,8 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 
 		if ( IsPlayingSurvival() )
 		{
+			// Survival sets its own death flags; do not retain a previous life's smoke/wipe state.
+			ToCSPlayer( pVictim )->SetDeathFlags( 0 );
 			if ( bKillerIsBomb )
 			{
 				CPlantedC4* bomb = static_cast< CPlantedC4* >( pInflictor );
@@ -6538,6 +6626,8 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 				CCS_GameStats.CalculateOverkill( pCSScorer, pCSVictim );
 				CCS_GameStats.CalcDominationAndRevenge( pCSScorer, pCSVictim, &iDeathFlags );
 			}
+			if ( IsKillThroughSmoke( pCSVictim, pCSScorer, info ) )
+				iDeathFlags |= CS_DEATH_THROUGH_SMOKE;
 			pCSVictim->SetDeathFlags( iDeathFlags );
 		}
 

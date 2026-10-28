@@ -587,6 +587,7 @@ public:
 	float GetDefusedBombWithThisTimeRemaining() { return m_flDefusedBombWithThisTimeRemaining; }
 
 	bool IsBlindForAchievement();	// more stringent than IsBlind; more accurately represents when the player can see again
+	float GetFlashBangEffectStrength() const;
 
 	// [jpaquin] auto refill ammo
 	float m_flNextAutoBuyAmmoTime;

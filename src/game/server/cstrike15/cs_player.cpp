@@ -3461,7 +3461,7 @@ void CCSPlayer::Event_KilledOther( CBaseEntity *pVictim, const CTakeDamageInfo &
 		}
 		else if ( pCSAttacker && pVictim )
 		{
-			if ( IGameEvent *event = CSGameRules()->CreateWeaponKillGameEvent( "other_death", info ) )
+			if ( IGameEvent *event = CSGameRules()->CreateWeaponKillGameEvent( "other_death", pVictim, info ) )
 			{
 				event->SetInt("otherid", pVictim->entindex() );
 				if ( CPhysPropLootCrate *pPhysPropLootCrate = dynamic_cast< CPhysPropLootCrate * >( pVictim ) )
@@ -8044,6 +8044,22 @@ void CCSPlayer::Snowballed( float holdTime, float fadeTime, float startingAlpha,
 		m_PlayerAnimStateCSGO->m_flFlashedAmountEaseOutStart = gpGlobals->curtime + 0.25f;
 		m_PlayerAnimStateCSGO->m_flFlashedAmountEaseOutEnd = gpGlobals->curtime + 1.5f;
 	}
+}
+
+// Official 2023 server.dll RVA 0x472B00: perceptible flash strength for death notices.
+float CCSPlayer::GetFlashBangEffectStrength() const
+{
+	const float flNow = gpGlobals->curtime;
+	const float flEnd = m_blindStartTime + m_flFlashDuration;
+	if ( flNow > flEnd )
+		return 0.0f;
+
+	const float flElapsed = flNow - m_blindStartTime;
+	if ( flElapsed < 0.094444446f )
+		return clamp( flElapsed * 10.588235f, 0.0f, 1.0f );
+
+	const float flFade = clamp( ( flEnd - flNow ) * 0.33333334f, 0.0f, 1.0f );
+	return flFade * flFade;
 }
 
 // player blinded by a flashbang grenade
