@@ -1747,6 +1747,10 @@ void CCSPlayer::Spawn()
 	// to reinitialize itself.
 	State_Transition( m_iPlayerState );
 
+	// Base spawn clears flags; retain any existing match-wide freeze.
+	if ( CSGameRules()->ArePlayersFrozen() )
+		AddFlag( FL_FROZEN );
+
 	ClearFlashbangScreenFade();
 
 	m_flVelocityModifier = 1.0f;

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:
 //
@@ -66,15 +66,12 @@ void CPredictedViewModel::AddViewModelBob( CBasePlayer *owner, Vector& eyePositi
 {
 #ifdef CSTRIKE15
 #ifdef CLIENT_DLL
-	if ( cl_use_new_headbob.GetBool() == false )
-		return;
-
 	// if we are an off hand view model (index 1) and we have a model, add head bob.
 	// (Head bob for main hand model added by the weapon itself.)
 	if ( ViewModelIndex() == 1 && m_bShouldIgnoreOffsetAndAccuracy )
 	{
 		CalcViewModelBobHelper( owner, &m_BobState, 1 );
-		AddViewModelBobHelper( eyePosition, eyeAngles, &m_BobState );
+		AddViewModelBobHelper( owner, eyePosition, eyeAngles, &m_BobState );
 	}
 #endif
 #endif

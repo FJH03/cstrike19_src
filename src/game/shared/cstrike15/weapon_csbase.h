@@ -103,6 +103,7 @@ struct BobState_t
 		m_flLateralBob = 0;
 		m_flRawVerticalBob = 0;
 		m_flRawLateralBob = 0;
+		m_flWeaponLowering = 0;
 	}
 
 	float m_flBobTime;
@@ -112,11 +113,12 @@ struct BobState_t
 	float m_flLateralBob;
 	float m_flRawVerticalBob;
 	float m_flRawLateralBob;
+	float m_flWeaponLowering;
 };
 
 #ifdef CLIENT_DLL
 float CalcViewModelBobHelper( CBasePlayer *player, BobState_t *pBobState, int nVMIndex = 0 );
-void AddViewModelBobHelper( Vector &origin, QAngle &angles, BobState_t *pBobState );
+void AddViewModelBobHelper( CBasePlayer *owner, Vector &origin, QAngle &angles, BobState_t *pBobState );
 
 class CCSWeaponVisualsDataProcessor;
 #endif
@@ -462,6 +464,7 @@ private:
 	void CheckCustomMaterial( void );
 	bool m_bVisualsDataSet;
 	bool m_bOldFirstPersonSpectatedState;
+	float m_flWeaponLowering;
 #endif
 
 	CSWeaponID	m_nWeaponID;

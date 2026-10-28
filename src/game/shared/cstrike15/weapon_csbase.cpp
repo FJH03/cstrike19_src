@@ -479,6 +479,7 @@ CWeaponCSBase::CWeaponCSBase()
 	SetUseParentLightingOrigin( true );
 	m_iCrosshairTextureID = 0;
 	m_flGunAccuracyPosition = 0;
+	m_flWeaponLowering = 0.0f;
 
 	m_bVisualsDataSet = false;
 
@@ -3304,6 +3305,7 @@ static ConVar	cl_bobcycle( "cl_bobcycle","0.98", FCVAR_ARCHIVE, "the frequency a
 static ConVar	cl_bobup( "cl_bobup","0.5", FCVAR_CHEAT );
 
 ConVar	cl_use_new_headbob( "cl_use_new_headbob","1", FCVAR_CHEAT );
+ConVar	cl_use_new_viewmodel_bob( "cl_use_new_viewmodel_bob", "1", FCVAR_ARCHIVE );
 static ConVar	cl_bobamt_vert( "cl_bobamt_vert","0.25", FCVAR_ARCHIVE, "The amount the viewmodel moves up and down when running", true, 0.1, true, 2 );
 static ConVar	cl_bobamt_lat( "cl_bobamt_lat","0.4", FCVAR_ARCHIVE, "The amount the viewmodel moves side to side when running", true, 0.1, true, 2 );
 static ConVar	cl_bob_lower_amt( "cl_bob_lower_amt","21", FCVAR_ARCHIVE, "The amount the viewmodel lowers when running", true, 5, true, 30 );
@@ -3508,7 +3510,7 @@ float CalcViewModelBobHelper( CBasePlayer *player, BobState_t *pBobState, int nV
 //-----------------------------------------------------------------------------
 // Purpose: Helper function to add head bob
 //-----------------------------------------------------------------------------
-void AddViewModelBobHelper( Vector &origin, QAngle &angles, BobState_t *pBobState )
+static void AddViewModelBobTransform( Vector &origin, QAngle &angles, BobState_t *pBobState )
 {
 	if ( cl_use_new_headbob.GetBool() == false )
 		return;
@@ -3532,6 +3534,23 @@ void AddViewModelBobHelper( Vector &origin, QAngle &angles, BobState_t *pBobStat
 	angles[ YAW ]	-= pBobState->m_flLateralBob  * 0.3f;
 
 	VectorMA( origin, pBobState->m_flLateralBob * 0.2f, right, origin );
+}
+
+void AddViewModelBobHelper( CBasePlayer *owner, Vector &origin, QAngle &angles, BobState_t *pBobState )
+{
+	AddViewModelBobTransform( origin, angles, pBobState );
+	if ( !pBobState || !cl_use_new_viewmodel_bob.GetBool() )
+		return;
+
+	C_CSPlayer *pPlayer = ToCSPlayer( owner );
+	if ( !pPlayer )
+		return;
+
+	// CSSO client.dll RVA 0x307420: independent lowering state for the off hand.
+	const float flTarget = pPlayer->m_bIsDefusing || ( pPlayer->GetFlags() & FL_FROZEN ) ? 1.0f : 0.0f;
+	pBobState->m_flWeaponLowering = Approach( flTarget, pBobState->m_flWeaponLowering, gpGlobals->frametime * 5.0f );
+	angles[PITCH] += pBobState->m_flWeaponLowering * 10.0f;
+	origin.z += pBobState->m_flWeaponLowering * 2.0f;
 }
 
 //-----------------------------------------------------------------------------
@@ -3646,29 +3665,43 @@ void CWeaponCSBase::AddViewmodelBob( CBaseViewModel *viewmodel, Vector &origin, 
 		if ( pBobState )
 		{
 			CalcViewmodelBob();
-			::AddViewModelBobHelper( origin, angles, pBobState );
+			AddViewModelBobTransform( origin, angles, pBobState );
 		}
-		return;
+	}
+	else
+	{
+		Vector	forward, right;
+		AngleVectors( angles, &forward, &right, NULL );
+
+		CalcViewmodelBob();
+
+		// Apply bob, but scaled down to 40%
+		VectorMA( origin, g_verticalBob * 0.4f, forward, origin );
+
+		// Z bob a bit more
+		origin[2] += g_verticalBob * 0.1f;
+
+		// bob the angles
+		angles[ ROLL ]	+= g_verticalBob * 0.5f;
+		angles[ PITCH ]	-= g_verticalBob * 0.4f;
+
+		angles[ YAW ]	-= g_lateralBob  * 0.3f;
+
+		//	VectorMA( origin, g_lateralBob * 0.2f, right, origin );
 	}
 
-	Vector	forward, right;
-	AngleVectors( angles, &forward, &right, NULL );
+	if ( !cl_use_new_viewmodel_bob.GetBool() )
+		return;
 
-	CalcViewmodelBob();
+	C_CSPlayer *pPlayer = ToCSPlayer( GetOwner() );
+	if ( !pPlayer )
+		return;
 
-	// Apply bob, but scaled down to 40%
-	VectorMA( origin, g_verticalBob * 0.4f, forward, origin );
-
-	// Z bob a bit more
-	origin[2] += g_verticalBob * 0.1f;
-
-	// bob the angles
-	angles[ ROLL ]	+= g_verticalBob * 0.5f;
-	angles[ PITCH ]	-= g_verticalBob * 0.4f;
-
-	angles[ YAW ]	-= g_lateralBob  * 0.3f;
-
-	//	VectorMA( origin, g_lateralBob * 0.2f, right, origin );
+	// CSSO client.dll RVA 0x307190: both bob paths share the weapon's lowering state.
+	const float flTarget = pPlayer->m_bIsDefusing || ( pPlayer->GetFlags() & FL_FROZEN ) ? 1.0f : 0.0f;
+	m_flWeaponLowering = Approach( flTarget, m_flWeaponLowering, gpGlobals->frametime * 5.0f );
+	angles[PITCH] += m_flWeaponLowering * 10.0f;
+	origin.z += m_flWeaponLowering * 2.0f;
 }
 
 //-----------------------------------------------------------------------------

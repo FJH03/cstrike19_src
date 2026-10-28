@@ -4374,6 +4374,7 @@ ConVar closeonbuy(
 		m_fRoundStartTime = 0;
 		m_bAllowWeaponSwitch = true;
 		m_bFreezePeriod = true;
+		m_bPlayersFrozen = false;
 		m_bMatchWaitingForResume = false;
 
 
@@ -7577,6 +7578,7 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 
         if ( bDidEnd && IsPlayingGunGameProgressive() )
         {
+            m_bPlayersFrozen = true;
             for ( int i = 1; i <= MAX_PLAYERS; i++ )
             {
                 CCSPlayer *pPlayer = ToCSPlayer( UTIL_PlayerByIndex( i ) );
@@ -9615,6 +9617,7 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
                 pPlayer->RemoveFlag( FL_FROZEN );
             }
         }
+        m_bPlayersFrozen = false;
     }
 
 	loadout_positions_t CCSGameRules::PickRandomWeaponForDMBonus( void )
@@ -11724,6 +11727,7 @@ void ServerThinkReplayUploader()
 		}
 
 		//Clear various states from all players and freeze them in place
+		m_bPlayersFrozen = true;
 		for ( int i = 1; i <= MAX_PLAYERS; i++ )
 		{
 			CCSPlayer *pPlayer = ToCSPlayer( UTIL_PlayerByIndex( i ) );
@@ -11803,6 +11807,7 @@ void ServerThinkReplayUploader()
         //We use our own intermission steps here to bypass the match win panel (AKA scoreboard)
         BaseClass::GoToIntermission();
 
+        m_bPlayersFrozen = true;
         for ( int i = 1; i <= MAX_PLAYERS; i++ )
         {
             CCSPlayer *pPlayer = ToCSPlayer( UTIL_PlayerByIndex( i ) );
@@ -18217,6 +18222,7 @@ float CCSGameRules::SendPlayerItemDropsToClient()
 
 void CCSGameRules::FreezePlayers( void )
 {	
+    m_bPlayersFrozen = true;
     for ( int i = 1; i <= MAX_PLAYERS; i++ )
     {
         CCSPlayer *pPlayer = ToCSPlayer( UTIL_PlayerByIndex( i ) );

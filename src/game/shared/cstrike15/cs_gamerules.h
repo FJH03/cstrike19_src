@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: The TF Game rules object
 //
@@ -839,6 +839,7 @@ public:
 	void ClearGunGameData( void );	
 
 	void FreezePlayers( void );
+	bool ArePlayersFrozen( void ) const { return m_bPlayersFrozen; }
 
 	// Called at the end of GameFrame (i.e. after all game logic has run this frame)
 	virtual void EndGameFrame( void );
@@ -1178,6 +1179,7 @@ public:
 	CUtlVector< int > m_arrSelectedHostageSpawnIndices; // The indices of hostage spawn locations selected for the match
 
 	bool m_bFirstConnected;
+	bool m_bPlayersFrozen;	// Preserve match-wide FL_FROZEN across player spawns.
 	bool m_bCompleteReset;		// Set to TRUE to have the scores reset next time round restarts
 	bool m_bPickNewTeamsOnReset;
 	bool m_bScrambleTeamsOnRestart;
