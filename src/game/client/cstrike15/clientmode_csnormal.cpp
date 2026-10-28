@@ -92,6 +92,8 @@
 #include "hltvreplaysystem.h"
 #include "netmessages.h"
 #include "playerdecals_signature.h"
+#include "offline_inventory.h"
+#include "offline_inventory_kit_types.h"
 
 #include "dangerzone_controller.h"
 
@@ -339,6 +341,7 @@ extern CAchievementMgr g_AchievementMgrCS;
 // Player sprays data
 struct PlayerSprayClientRequestData_t
 {
+	itemid_t m_unItemID;
 	uint32 m_nEquipSlot;
 	uint32 m_nDefIdx;
 	uint32 m_unTintID;
@@ -346,6 +349,38 @@ struct PlayerSprayClientRequestData_t
 };
 static uint64 s_flLastDigitalSignatureTime = 0;
 static CUtlMap< int, PlayerSprayClientRequestData_t, int, CDefLess< int > > s_mapClientDigitalSignatureRequests;
+static bool s_bOfflineSprayPending = false;
+static PlayerDecalDigitalSignature s_OfflineSprayPending;
+
+void OfflineInventorySprayFailed( uint32 traceID )
+{
+	if ( s_bOfflineSprayPending && s_OfflineSprayPending.trace_id() == traceID )
+	{
+		s_bOfflineSprayPending = false;
+		s_OfflineSprayPending.Clear();
+	}
+}
+
+void OfflineInventorySprayCommitted( const PlayerDecalDigitalSignature &data )
+{
+	// The adapter calls this only after the backend's saved SO confirms the
+	// charge consumption (or last-charge deletion). Never recreate a request.
+	if ( !s_bOfflineSprayPending || data.SerializeAsString() != s_OfflineSprayPending.SerializeAsString() ) return;
+	s_bOfflineSprayPending = false;
+	s_OfflineSprayPending.Clear();
+	if ( !engine->IsInGame() || engine->IsPlayingDemo() || !C_CSPlayer::GetLocalCSPlayer()
+		|| !IsFinite( data.creationtime() ) || fabs( gpGlobals->curtime - data.creationtime() ) > 30
+		|| !BValidateClientPlayerDecalSignature( data ) ) return;
+	CCSUsrMsg_PlayerDecalDigitalSignature reply;
+	reply.mutable_data()->CopyFrom( data );
+	// The partner-depot verifier does not implement RSA. This is an explicitly
+	// unsigned local reply, bound to the server's saved trace, not a GC signature.
+	CSVCMsg_UserMessage_t um;
+	if ( BSerializeUserMessageToSVCMSG( um, CS_UM_PlayerDecalDigitalSignature, reply ) )
+	{
+		engine->SendMessageToServer( &um );
+	}
+}
 
 
 //--------------------------------------------------------------------------------------------------------
@@ -1263,6 +1298,8 @@ void ClientModeCSNormal::LevelShutdown( void )
 	// Shutdown outstanding player spray signature requests
 	s_mapClientDigitalSignatureRequests.Purge();
 	s_flLastDigitalSignatureTime = 0;
+	s_bOfflineSprayPending = false;
+	s_OfflineSprayPending.Clear();
 
 	// Shutdown decals system
 	extern void OnPlayerDecalsLevelShutdown();
@@ -2172,8 +2209,8 @@ int	ClientModeCSNormal::KeyInput( int down, ButtonCode_t keynum, const char *psz
 	ScreenshotTaggingKeyInput( down, keynum, pszCurrentBinding );
 
 #ifdef PANORAMA_ENABLE
-	// Route the configured binding to the scoreboard/spray menu. Consume only
-	// presses accepted by a visible UI handler.
+	// Official build 730: 0x103A7CE0 routes the configured binding to the
+	// scoreboard/spray menu. Only consume the press when a UI handler accepts it.
 	if ( down && pszCurrentBinding
 		&& ContainsBinding( pszCurrentBinding, cl_scoreboard_mouse_enable_binding.GetString(), true )
 		&& panorama::DispatchEvent( OnMouseEnableBinding(), NULL ) )
@@ -4092,6 +4129,9 @@ bool __MsgFunc_ScoreLeaderboardData( const CCSUsrMsg_ScoreLeaderboardData &msg )
 
 bool __MsgFunc_PlayerDecalDigitalSignature( const CCSUsrMsg_PlayerDecalDigitalSignature &msg )
 {
+	if ( !msg.has_data() || !msg.data().trace_id() || !steamapicontext || !steamapicontext->SteamUser()
+		|| s_bOfflineSprayPending || msg.data().signature().size()
+		|| !IsFinite( msg.data().creationtime() ) || !BValidateClientPlayerDecalSignature( msg.data() ) ) return true;
 	// Game server requests us to make a digital signature for the message that we requested
 	if ( s_flLastDigitalSignatureTime )
 	{
@@ -4117,6 +4157,9 @@ bool __MsgFunc_PlayerDecalDigitalSignature( const CCSUsrMsg_PlayerDecalDigitalSi
 	if ( data.m_nEquipSlot != msg.data().equipslot() ) return true;
 	if ( data.m_nDefIdx != msg.data().tx_defidx() ) return true;
 	if ( data.m_unTintID != msg.data().tint_id() ) return true;
+	for ( int axis = 0; axis < 3; ++axis )
+		if ( !IsFinite( msg.data().startpos( axis ) ) || !IsFinite( msg.data().endpos( axis ) )
+			|| !IsFinite( msg.data().right( axis ) ) || !IsFinite( msg.data().normal( axis ) ) ) return true;
 	if ( fabs( gpGlobals->curtime - data.m_flCreationTime ) > 10 ) return true;
 	if ( fabs( gpGlobals->curtime - msg.data().creationtime() ) > 10 ) return true;
 
@@ -4139,7 +4182,7 @@ bool __MsgFunc_PlayerDecalDigitalSignature( const CCSUsrMsg_PlayerDecalDigitalSi
 		return true;
 
 	const CEconItemView* pEconItem = pPlayerInv->GetItemInLoadout( 0, LOADOUT_POSITION_SPRAY0 + data.m_nEquipSlot );
-	if ( !pEconItem || !pEconItem->IsValid() )
+	if ( !pEconItem || !pEconItem->IsValid() || pEconItem->GetItemID() != data.m_unItemID )
 		return true;
 
 	uint32 unStickerKitID = pEconItem->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
@@ -4154,6 +4197,13 @@ bool __MsgFunc_PlayerDecalDigitalSignature( const CCSUsrMsg_PlayerDecalDigitalSi
 		unTintID = 0;
 	if ( unTintID != data.m_unTintID )
 		return true;
+	s_bOfflineSprayPending = true;
+	s_OfflineSprayPending.CopyFrom( msg.data() );
+	if ( !OfflineInventoryConsumeSpray( data.m_unItemID, msg.data() ) )
+	{
+		OfflineInventorySprayFailed( msg.data().trace_id() );
+		return true;
+	}
 
 	// Record our spray into OGS:
 	g_CSClientGameStats.AddClientCSGOGameEvent( k_CSClientCsgoGameEventType_SprayApplication, vecCheck, pLocalPlayer->EyeAngles(), ( uint64( unStickerKitID ) << 32 ) | uint64( unTintID ) );
@@ -4193,6 +4243,15 @@ GC_REG_CLIENT_JOB( ClientJob_EMsgGCCStrike15_v2_ClientPlayerDecalSign, k_EMsgGCC
 
 void PlayerDecalDataSendActionSprayToServer( int nSlot )
 {
+	if ( nSlot != 0 || s_bOfflineSprayPending || !engine->IsInGame() || engine->IsPlayingDemo()
+		|| !steamapicontext || !steamapicontext->SteamUser() || !OfflineInventoryCanSpray() ) return;
+	// Keep the first request until its server challenge arrives. Replacing its
+	// trace on a second click would lose the accepted spray and retain cooldown.
+	FOR_EACH_MAP( s_mapClientDigitalSignatureRequests, request )
+		if ( fabs( gpGlobals->curtime - s_mapClientDigitalSignatureRequests.Element( request ).m_flCreationTime ) <= 10 ) return;
+	C_CSPlayer *localPlayer = C_CSPlayer::GetLocalCSPlayer();
+	if ( !localPlayer || localPlayer->GetNextDecalTime() > gpGlobals->curtime
+		|| localPlayer->IsAbleToApplySpray( NULL, NULL, NULL ) ) return;
 	CCSPlayerInventory* pPlayerInv = CSInventoryManager()->GetLocalCSInventory();
 	if ( !pPlayerInv )
 		return;
@@ -4200,15 +4259,23 @@ void PlayerDecalDataSendActionSprayToServer( int nSlot )
 	const CEconItemView* pEconItem = pPlayerInv->GetItemInLoadout( 0, LOADOUT_POSITION_SPRAY0 + nSlot );
 	if ( !pEconItem || !pEconItem->IsValid() )
 		return;
+	static CSchemaItemDefHandle hSprayPaint( "spraypaint" );
+	static CSchemaAttributeDefHandle hCharges( "sprays remaining" );
+	uint32 charges = 0;
+	if ( !hSprayPaint || pEconItem->GetItemIndex() != hSprayPaint->GetDefinitionIndex() || !pEconItem->GetItemID()
+		|| !hCharges || !pEconItem->FindAttribute( hCharges, &charges ) || !charges ) return;
 
 	uint32 unStickerKitID = pEconItem->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
 	if ( !unStickerKitID )
 		return;
+	const CStickerKit *kit = unStickerKitID <= 65535 ? GetItemSchema()->GetStickerKitDefinition( unStickerKitID ) : NULL;
+	if ( !OfflineInventoryIsGraffitiKit( kit ) ) return;
 
 	static CSchemaAttributeDefHandle hAttrSprayTintID( "spray tint id" );
 
 	int nRandomKey = RandomInt( 2, INT_MAX/2 );
 	PlayerSprayClientRequestData_t data;
+	data.m_unItemID = pEconItem->GetItemID();
 	data.m_nEquipSlot = nSlot;
 	data.m_nDefIdx = unStickerKitID;
 	if ( !hAttrSprayTintID || !pEconItem->FindAttribute( hAttrSprayTintID, &data.m_unTintID ) )
@@ -4234,6 +4301,8 @@ void PlayerDecalDataSendActionSprayToServer( int nSlot )
 	if ( BSerializeUserMessageToSVCMSG( um, CS_UM_PlayerDecalDigitalSignature, msg ) )
 		engine->SendMessageToServer( &um );
 }
+
+
 
 void ClientModeCSFullscreen::Init( void )
 {

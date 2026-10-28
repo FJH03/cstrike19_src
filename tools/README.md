@@ -11,7 +11,7 @@
 | 检查输入 / 构建产物 | `check_x64_inputs.ps1`、`verify_build_x64.ps1` |
 | 部署 / 启动 | `deploy_x64.ps1`、`run_csgo_windowed.cmd` |
 | 运行库打包 | `make_x64_add_zip.py`；来源见 [x64_inputs.md](x64_inputs.md) |
-| 离线库存 | `install_offline_inventory.ps1`、`offline_inventory_catalog.py`、`fix_offline_stattrak.py` |
+| 离线库存 | `install_offline_inventory.ps1`、`offline_inventory_catalog.py`、`generate_offline_store_catalog.py`、`fix_offline_stattrak.py`、`fix_offline_graffiti_rarity.py` |
 | 手动诊断 | `capture_window.ps1`、`capture_debug_output.ps1` |
 | UI 事件注册 | `gen_uievent_shim.py` |
 

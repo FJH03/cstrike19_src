@@ -72,6 +72,7 @@ def make_catalog(schema_path, stattrak_per_definition=0):
 
     definitions = {int(key): resolve(value) for key, value in schema['items'].items() if key.isdigit()}
     paintkits = schema['paint_kits']
+    default_paint = paintkits.get('0', {})
     catalog = {}
 
     def add(definition, extra, kind, category, label, wear=0.01, stattrak=False):
@@ -97,8 +98,8 @@ def make_catalog(schema_path, stattrak_per_definition=0):
             category = 'knife' if item['item_class'] == 'weapon_knife' else 'weapon'
         else:
             continue
-        wear = max(float(kit.get('wear_remap_min', 0)),
-                   min(0.01, float(kit.get('wear_remap_max', 1))))
+        wear = max(float(kit.get('wear_remap_min', default_paint.get('wear_remap_min', 0))),
+                   min(0.01, float(kit.get('wear_remap_max', default_paint.get('wear_remap_max', 1)))))
         add(definition, paint, 1, category, item.get('name', '') + ' / ' + kit.get('name', ''), wear)
 
     for definition, item in definitions.items():

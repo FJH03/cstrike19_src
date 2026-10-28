@@ -1,13 +1,9 @@
 // Included inside offline_inventory_client.inc's anonymous namespace.
 // Selection follows the local csgo_gc case-opening implementation. Hidden pools
 // must be supplied locally; never turn a missing rare pool into a gun-only case.
-struct OfflineInventoryReward
-{
-	uint64 faux;
-	float wear;
-	bool stattrak;
-	OfflineInventoryReward() : faux(0), wear(0), stattrak(false) {}
-};
+#include "offline_inventory_reward_metadata.h"
+#include "offline_inventory_kit_types.h"
+#include "offline_inventory_store_catalog.h"
 
 struct OfflineRewardEntry
 {
@@ -21,21 +17,77 @@ static const CStickerKit *OfflineValidStickerKit( uint32 id )
 {
 	const CStickerKit *kit=id && id<=65535 ? GetItemSchema()->GetStickerKitDefinition(id) : NULL;
 	// Graffiti shares sticker_kits and material/image paths in the 2019 schema.
-	if ( !kit || !*kit->sMaterialPath.String() || !V_strnicmp(kit->sName.String(),"spray_",6) ) return NULL;
+	if ( !kit || !*kit->sMaterialPath.String() || OfflineInventoryIsGraffitiKit(kit) ) return NULL;
 	return kit;
+}
+
+static const CStickerKit *OfflineValidSprayKit( uint32 id )
+{
+	const CStickerKit *kit=id && id<=65535 ? GetItemSchema()->GetStickerKitDefinition(id) : NULL;
+	return OfflineInventoryIsGraffitiKit(kit) ? kit : NULL;
+}
+
+static bool OfflineRewardAttributeValue( OfflineInventoryReward &reward, const char *name, uint32 value )
+{
+	const CEconItemAttributeDefinition *attribute=GetItemSchema()->GetAttributeDefinitionByName(name);
+	if ( !attribute || !attribute->IsStoredAsInteger() || !attribute->GetAttributeType() ) return false;
+	const uint32 index=attribute->GetDefinitionIndex();
+	for ( size_t i=0; i<reward.attributes.size(); ++i )
+		if ( reward.attributes[i].index==index ) return reward.attributes[i].bits==value && !reward.attributes[i].floating;
+	reward.attributes.push_back(OfflineRewardAttribute(index,value));
+	return true;
+}
+
+static bool OfflineRewardRandomPaintSeed( OfflineInventoryReward &reward, const item_list_entry_t &item )
+{
+	if ( !item.m_nPaintKit ) return true;
+	if ( item.m_nStickerKit || item.m_nMusicKit
+		|| reward.faux!=CombinedItemIdMakeFromDefIndexAndPaint(item.m_nItemDef,item.m_nPaintKit) ) return false;
+	const CEconItemAttributeDefinition *definition=GetItemSchema()->GetAttributeDefinitionByName("set item texture seed");
+	if ( !definition || definition->GetDefinitionIndex()!=7 || !definition->IsStoredAsFloat() || !definition->GetAttributeType() ) return false;
+	for ( size_t i=0; i<reward.attributes.size(); ++i )
+		if ( reward.attributes[i].index==7 ) return OfflineRewardPaintSeedValid(reward.attributes[i]);
+	// Match the local GC's uniform integer range, stored as legacy float bits.
+	// The reservation is durable before the container/key command is published.
+	const float seed=float(RandomInt(0,1000)); uint32 bits=0;
+	V_memcpy(&bits,&seed,sizeof(bits));
+	reward.attributes.push_back(OfflineRewardAttribute(7,bits,true));
+	return OfflineRewardPaintSeedValid(reward.attributes.back());
+}
+
+static bool OfflineRewardCommodityPin( const CEconItemDefinition *definition )
+{
+	if ( !definition || !definition->GetRawDefinition() ) return false;
+	const char *itemClass=definition->GetItemClass();
+	KeyValues *raw=definition->GetRawDefinition();
+	return itemClass && !V_strcmp(itemClass,"collectible_item")
+		&& !V_strncmp(raw->GetString("name"),"Commodity Pin - ",16)
+		&& !V_strcmp(raw->GetString("item_slot"),"flair0")
+		&& !V_strcmp(raw->GetString("item_quality"),"unique");
 }
 
 static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual, OfflineRewardEntry &out )
 {
 	if ( item.m_nStickerKit )
 	{
-		const CStickerKit *kit=OfflineValidStickerKit(item.m_nStickerKit);
-		if ( unusual || item.m_bIsNestedList || item.m_nItemDef!=1209 || item.m_nPaintKit || item.m_nMusicKit
+		const CStickerKit *kit=item.m_nItemDef==1348 ? OfflineValidSprayKit(item.m_nStickerKit) : OfflineValidStickerKit(item.m_nStickerKit);
+		const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(item.m_nItemDef);
+		if ( unusual || item.m_bIsNestedList || (item.m_nItemDef!=1209 && item.m_nItemDef!=1348) || item.m_nPaintKit || item.m_nMusicKit
+			|| !definition || !definition->GetRawDefinition() || !definition->GetRawDefinition()->GetBool("enabled",true)
 			|| !kit || kit->nRarity<1 || kit->nRarity>7 ) return false;
 		out.item=item; out.rarity=kit->nRarity; out.unusual=false; out.minWear=out.maxWear=0;
 		return true;
 	}
-	if ( item.m_bIsNestedList || item.m_nMusicKit
+	if ( item.m_nMusicKit )
+	{
+		const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(item.m_nItemDef);
+		if ( unusual || item.m_bIsNestedList || item.m_nItemDef!=1314 || item.m_nPaintKit || item.m_nMusicKit>65535
+			|| !GetItemSchema()->GetMusicDefinition(item.m_nMusicKit) || !definition || !definition->GetRawDefinition()
+			|| !definition->GetRawDefinition()->GetBool("enabled",true) || definition->GetRarity()<1 || definition->GetRarity()>7 ) return false;
+		out.item=item; out.rarity=definition->GetRarity(); out.unusual=false; out.minWear=out.maxWear=0;
+		return true;
+	}
+	if ( item.m_bIsNestedList
 		|| item.m_nItemDef<=0 || item.m_nItemDef>65535 || item.m_nPaintKit<0 || item.m_nPaintKit>65535 ) return false;
 	const CEconItemDefinition *def=GetItemSchema()->GetItemDefinition(item.m_nItemDef);
 	if ( !def || !def->GetRawDefinition() || !def->GetRawDefinition()->GetBool("enabled",true) ) return false;
@@ -45,7 +97,7 @@ static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual
 	if ( !item.m_nPaintKit )
 	{
 		// Vanilla knives are real outcomes in the hidden knife pools.
-		if ( !knife ) return false;
+		if ( !knife && (unusual || !OfflineRewardCommodityPin(def)) ) return false;
 		out.minWear=out.maxWear=0;
 		out.rarity=unusual ? 7 : def->GetRarity();
 	}
@@ -66,16 +118,23 @@ static bool OfflineRewardPaintEntry( const item_list_entry_t &item, bool unusual
 
 static void OfflineNormalizeWeaponRarity( CSOEconItem &item )
 {
-	if ( item.def_index()==1209 )
+	if ( item.def_index()==1209 || item.def_index()==1348 || item.def_index()==1349 )
 	{
 		for ( int i=0; i<item.attribute_size(); ++i )
 		{
 			const CSOEconItemAttribute &attribute=item.attribute(i);
 			if ( attribute.def_index()!=113 || attribute.has_value() || attribute.value_bytes().size()!=sizeof(uint32) ) continue;
 			uint32 id=0; V_memcpy(&id,attribute.value_bytes().data(),sizeof(id));
-			if ( const CStickerKit *kit=OfflineValidStickerKit(id) ) item.set_rarity(kit->nRarity);
+			const CStickerKit *kit=item.def_index()==1209 ? OfflineValidStickerKit(id) : OfflineValidSprayKit(id);
+			if ( kit ) item.set_rarity(kit->nRarity);
 			return;
 		}
+		return;
+	}
+	const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(item.def_index());
+	if ( definition && (item.def_index()==1314 || OfflineRewardCommodityPin(definition)) )
+	{
+		if ( definition->GetRarity()>=1 && definition->GetRarity()<=7 ) item.set_rarity(definition->GetRarity());
 		return;
 	}
 	// Some backend rows use a paint-only rarity, ignoring the weapon's base
@@ -169,16 +228,109 @@ static bool OfflineRewardFlatten( KeyValues *list, KeyValues *extra, bool unusua
 	return valid;
 }
 
+static bool OfflineRewardNameEndsWith( const char *name, const char *suffix )
+{
+	const int length=V_strlen(name), tail=V_strlen(suffix);
+	return length>=tail && !V_strcmp(name+length-tail,suffix);
+}
+
+// Match explicit schema identities, never team-name guesses or a random MVP.
+// Return the number of candidates so ambiguity cannot fall back to another finish.
+static int OfflineRewardTournamentKit( uint32 event, uint32 team, uint32 player, const char *finish, uint32 &id )
+{
+	int count=0; id=0;
+	for ( int i=0; i<GetItemSchema()->GetStickerKitDefinitionCount(); ++i )
+	{
+		const CStickerKit *kit=GetItemSchema()->GetStickerKitDefinitionByMapIndex(i);
+		if ( !kit || uint32(kit->m_nEventID)!=event || uint32(kit->m_nEventTeamID)!=team
+			|| uint32(kit->m_nPlayerID)!=player || !OfflineRewardNameEndsWith(kit->sName.String(),finish)
+			|| !OfflineValidStickerKit(kit->nID) ) continue;
+		id=kit->nID; ++count;
+	}
+	return count;
+}
+
+static bool OfflineRewardSouvenirStickers( const uint32 *values, OfflineInventoryReward &reward )
+{
+	if ( !values[0] || !values[1] || !values[2] || !values[3] || values[2]==values[3] ) return false;
+	const uint32 event=values[0];
+	uint32 host=0,team0=0,team1=0,player=0;
+	int hosts=OfflineRewardTournamentKit(event,0,0,"_gold",host);
+	// DreamHack 2014's schema has one event foil and gold team logos. Older
+	// packages with several candidate emblems remain unsupported, not guessed.
+	if ( !hosts && event==5 ) hosts=OfflineRewardTournamentKit(event,0,0,"_foil",host);
+	if ( hosts!=1 || OfflineRewardTournamentKit(event,values[2],0,"_gold",team0)!=1
+		|| OfflineRewardTournamentKit(event,values[3],0,"_gold",team1)!=1 ) return false;
+	bool signatures=false;
+	for ( int i=0; i<GetItemSchema()->GetStickerKitDefinitionCount(); ++i )
+	{
+		const CStickerKit *kit=GetItemSchema()->GetStickerKitDefinitionByMapIndex(i);
+		if ( kit && uint32(kit->m_nEventID)==event && kit->m_nPlayerID
+			&& OfflineRewardNameEndsWith(kit->sName.String(),"_gold") ) signatures=true;
+	}
+	if ( signatures || values[4] )
+	{
+		if ( !values[4] ) return false;
+		uint32 other=0;
+		const int first=OfflineRewardTournamentKit(event,values[2],values[4],"_gold",player);
+		const int second=OfflineRewardTournamentKit(event,values[3],values[4],"_gold",other);
+		if ( first+second!=1 ) return false;
+		if ( second ) player=other;
+	}
+	// Identity is restored from the source match. This deterministic local slot
+	// order does not claim the official GC's private random placement algorithm.
+	reward.stickers.push_back(OfflineRewardSticker(0,host));
+	reward.stickers.push_back(OfflineRewardSticker(1,team0));
+	reward.stickers.push_back(OfflineRewardSticker(2,team1));
+	if ( player ) reward.stickers.push_back(OfflineRewardSticker(3,player));
+	return true;
+}
+
+static bool OfflineRewardSouvenir( const CEconItemView *source, OfflineInventoryReward &reward )
+{
+	const char *names[]={"tournament event id","tournament event stage id","tournament event team0 id",
+		"tournament event team1 id","tournament mvp account id"};
+	uint32 values[ARRAYSIZE(names)]={0};
+	for ( int i=0; i<ARRAYSIZE(names); ++i )
+	{
+		const CEconItemAttributeDefinition *attribute=GetItemSchema()->GetAttributeDefinitionByName(names[i]);
+		if ( !attribute || !attribute->IsStoredAsInteger() || !attribute->GetAttributeType() ) return false;
+		const bool present=source->FindAttribute(attribute,&values[i]);
+		if ( !i && (!present || !values[i]) ) return false;
+		if ( present && !OfflineRewardAttributeValue(reward,names[i],values[i]) ) return false;
+	}
+	bool knownEvent=false;
+	for ( int i=0; i<GetItemSchema()->GetStickerKitDefinitionCount(); ++i )
+	{
+		const CStickerKit *kit=GetItemSchema()->GetStickerKitDefinitionByMapIndex(i);
+		if ( kit && uint32(kit->m_nEventID)==values[0] ) { knownEvent=true; break; }
+	}
+	if ( !knownEvent ) return false;
+	// Console-granted packages have only the static event ID. Retain every
+	// recorded provenance field, but never invent a match, team, MVP or sticker.
+	// A complete, uniquely restorable source still gets real initial stickers.
+	if ( !OfflineRewardSouvenirStickers(values,reward) )
+		Warning("[offline inventory] partial offline souvenir provenance; preserving recorded fields without guessing match stickers\n");
+	reward.quality=AE_TOURNAMENT;
+	return true;
+}
+
 static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInventoryReward &out )
 {
 	out=OfflineInventoryReward();
 	if ( !crate || !crate->GetStaticData() || !GetItemSchema()
 		|| !(crate->GetStaticData()->GetCapabilities() & ITEM_CAP_DECODABLE) ) return false;
-	// Souvenir packages require tournament attributes the bridge cannot write.
-	if ( !V_strcmp(crate->GetStaticData()->GetRawDefinition()->GetString("inv_container_and_tools"),"souvenir_case") ) return false;
+	KeyValues *crateDefinition=crate->GetStaticData()->GetRawDefinition();
+	if ( !crateDefinition || !V_strcmp(crateDefinition->GetString("item_type"),"coupon") ) return false;
+	const bool souvenir=!V_strcmp(crateDefinition->GetString("inv_container_and_tools"),"souvenir_case");
+	if ( souvenir && !OfflineRewardSouvenir(crate,out) )
+	{
+		Warning("[offline inventory] souvenir package has missing or invalid recorded event metadata\n");
+		return false;
+	}
 	static CSchemaAttributeDefHandle questAttr("quest id"), seriesAttr("set supply crate series");
 	uint32 quest=0,series=0;
-	if ( questAttr && crate->FindAttribute(questAttr,&quest) ) return false;
+	if ( questAttr && crate->FindAttribute(questAttr,&quest) && quest ) return false;
 	const char *name=crate->GetStaticData()->GetLootListName();
 	if ( seriesAttr && crate->FindAttribute(seriesAttr,&series) && series )
 	{
@@ -188,7 +340,11 @@ static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInvento
 		name=lists.Element(index);
 	}
 	KeyValues *list=OfflineRewardSchemaList(name);
-	if ( !list ) return false;
+	if ( !list )
+	{
+		Warning("[offline inventory] container has no local loot pool: %s (series %u); request not consumed\n",name ? name : "",series);
+		return false;
+	}
 	KeyValues *extra=new KeyValues("offline_inventory_unusual_loot_lists");
 	KeyValues::AutoDelete deleteExtra(extra);
 	KeyValues *loadedExtra=NULL;
@@ -218,16 +374,138 @@ static bool OfflineChooseCrateReward( const CEconItemView *crate, OfflineInvento
 	{
 		const OfflineRewardEntry &entry=entries[i];
 		if ( entry.rarity!=rarity || choice-- ) continue;
-		out.faux=CombinedItemIdMakeFromDefIndexAndPaint(entry.item.m_nItemDef,
-			entry.item.m_nStickerKit ? entry.item.m_nStickerKit : entry.item.m_nPaintKit);
+		const uint32 kit=entry.item.m_nStickerKit ? entry.item.m_nStickerKit
+			: entry.item.m_nMusicKit ? entry.item.m_nMusicKit : entry.item.m_nPaintKit;
+		out.faux=CombinedItemIdMakeFromDefIndexAndPaint(entry.item.m_nItemDef,kit);
 		out.wear=RandomFloat(entry.minWear,entry.maxWear);
 		const bool forced=list->GetBool("will_produce_stattrak") || crate->GetStaticData()->GetRawDefinition()->GetBool("will_produce_stattrak");
 		const bool knife=entry.item.m_nItemDef>=500 && entry.item.m_nItemDef<1000;
 		// The external runtime strips knife StatTrak; preserve that limitation.
-		out.stattrak=!knife && entry.item.m_nItemDef<1000 && (forced || (hasUnusual && RandomInt(1,10)==1));
-		return true;
+		out.stattrak=!souvenir && !knife && (entry.item.m_nMusicKit || entry.item.m_nItemDef<1000)
+			&& (forced || (hasUnusual && RandomInt(1,10)==1));
+		const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(entry.item.m_nItemDef);
+		if ( souvenir && (!entry.item.m_nPaintKit || entry.item.m_nItemDef>=500 || !definition
+			|| definition->GetNumSupportedStickerSlots()<int(out.stickers.size())) ) return false;
+		if ( OfflineRewardCommodityPin(definition) ) out.quality=AE_UNIQUE;
+		if ( entry.item.m_nMusicKit )
+		{
+			if ( !OfflineRewardAttributeValue(out,"music id",entry.item.m_nMusicKit) ) return false;
+			if ( out.stattrak && (!OfflineRewardAttributeValue(out,"kill eater",0)
+				|| !OfflineRewardAttributeValue(out,"kill eater score type",1)) ) return false;
+			out.quality=out.stattrak ? AE_STRANGE : AE_UNIQUE;
+		}
+		if ( entry.item.m_nItemDef==1348 )
+		{
+			const CStickerKit *spray=OfflineValidSprayKit(entry.item.m_nStickerKit);
+			if ( !spray ) return false;
+			uint32 tint=0;
+			// Event logos retain their authored colors. The local schema has no
+			// official GC palette rule for them; do not randomly recolor them.
+			if ( !V_strnicmp(spray->sName.String(),"spray_",6) )
+			{
+				CUtlVector<uint32> tints;
+				const int maximum=GetItemSchema()->GetGraffitiTintMaxValidDefID();
+				if ( maximum<1 || maximum>65535 ) return false;
+				for ( int tintID=1; tintID<=maximum; ++tintID )
+					if ( GetItemSchema()->GetGraffitiTintDefinitionByID(tintID) ) tints.AddToTail(tintID);
+				if ( !tints.Count() ) return false;
+				tint=tints[RandomInt(0,tints.Count()-1)];
+			}
+			if ( !OfflineRewardAttributeValue(out,"sticker slot 0 id",entry.item.m_nStickerKit)
+				|| !OfflineRewardAttributeValue(out,"spray tint id",tint) ) return false;
+			out.quality=AE_UNIQUE;
+		}
+		return OfflineRewardRandomPaintSeed(out,entry.item) && OfflineRewardMetadataValid(out);
 	}
 	return false;
+}
+
+// Match the local GC's GetItemDesc purchase path: a coupon is one explicit
+// loot-list result; a non-coupon is the base item, not an automatic crate open.
+// Price queries validate with randomize=false and never advance the game RNG.
+static bool OfflineInventoryResolveStorePurchase( uint64 reference, OfflineInventoryReward &out, bool randomize=false )
+{
+	out=OfflineInventoryReward();
+	const uint16 index=CombinedItemIdGetDefIndex(reference);
+	if ( reference!=CombinedItemIdMakeFromDefIndexAndPaint(index,0) || !OfflineInventoryStoreFind(index) || !GetItemSchema() ) return false;
+	const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(index);
+	KeyValues *raw=definition ? definition->GetRawDefinition() : NULL;
+	if ( !raw || !raw->GetBool("enabled",true) ) return false;
+	if ( V_strcmp(raw->GetString("item_type"),"coupon") )
+	{
+		// These four base definitions require a concrete kit. Never advertise
+		// or grant an unusable blank sticker, music kit, or graffiti.
+		if ( index==1209 || index==1314 || index==1348 || index==1349 ) return false;
+		out.faux=reference; out.quality=definition->GetQuality();
+		return OfflineRewardMetadataValid(out);
+	}
+	KeyValues *list=OfflineRewardSchemaList(definition->GetLootListName());
+	if ( !list || list->GetBool("will_produce_stattrak") || V_strstr(list->GetName(),"unusual") ) return false;
+	OfflineRewardEntry entry;
+	int count=0;
+	FOR_EACH_SUBKEY(list,key)
+	{
+		const char *name=key->GetName();
+		if ( OfflineRewardListMetadata(name) ) continue;
+		if ( key->GetDataType()==KeyValues::TYPE_NONE || !V_strcmp(name,"all_entries_as_additional_drops")
+			|| key->GetFloat()!=1.0f || ++count!=1 ) return false;
+		item_list_entry_t item;
+		if ( !item.InitFromName(name) ) return false;
+		if ( !OfflineRewardPaintEntry(item,false,entry) )
+		{
+			// Store coupons can resolve to a bare tool or another container.
+			// Such items are valid purchases, but are not weapon-case prizes.
+			const CEconItemDefinition *basic=GetItemSchema()->GetItemDefinition(item.m_nItemDef);
+			KeyValues *basicRaw=basic ? basic->GetRawDefinition() : NULL;
+			if ( item.m_bIsNestedList || item.m_nPaintKit || item.m_nStickerKit || item.m_nMusicKit
+				|| !basicRaw || !basicRaw->GetBool("enabled",true) || !V_strcmp(basicRaw->GetString("item_type"),"coupon")
+				|| item.m_nItemDef==1209 || item.m_nItemDef==1314 || item.m_nItemDef==1348 || item.m_nItemDef==1349 ) return false;
+			entry.item=item; entry.rarity=basic->GetRarity(); entry.unusual=false; entry.minWear=entry.maxWear=0;
+		}
+	}
+	if ( count!=1 ) return false;
+	const uint32 kit=entry.item.m_nStickerKit ? entry.item.m_nStickerKit
+		: entry.item.m_nMusicKit ? entry.item.m_nMusicKit : entry.item.m_nPaintKit;
+	out.faux=CombinedItemIdMakeFromDefIndexAndPaint(entry.item.m_nItemDef,kit);
+	out.wear=randomize ? RandomFloat(entry.minWear,entry.maxWear) : entry.minWear;
+	definition=GetItemSchema()->GetItemDefinition(entry.item.m_nItemDef);
+	out.quality=definition->GetQuality();
+	out.stattrak=raw->GetBool("will_produce_stattrak");
+	if ( out.stattrak && !entry.item.m_nMusicKit && (!entry.item.m_nPaintKit || entry.item.m_nItemDef>=500) )
+	{
+		// The Radicals offer sells a sealed forced-StatTrak music container.
+		// Its own definition controls future contents; the box is not StatTrak.
+		if ( !kit && (definition->GetCapabilities() & ITEM_CAP_DECODABLE) ) out.stattrak=false;
+		else return false;
+	}
+	if ( out.stattrak ) out.quality=AE_STRANGE;
+	if ( entry.item.m_nMusicKit )
+	{
+		if ( !OfflineRewardAttributeValue(out,"music id",entry.item.m_nMusicKit) ) return false;
+		if ( out.stattrak && (!OfflineRewardAttributeValue(out,"kill eater",0)
+			|| !OfflineRewardAttributeValue(out,"kill eater score type",1)) ) return false;
+	}
+	if ( entry.item.m_nStickerKit )
+	{
+		if ( !OfflineRewardAttributeValue(out,"sticker slot 0 id",entry.item.m_nStickerKit) ) return false;
+		if ( entry.item.m_nItemDef==1348 )
+		{
+			const CStickerKit *spray=OfflineValidSprayKit(entry.item.m_nStickerKit);
+			if ( !spray ) return false;
+			uint32 tint=0;
+			if ( !V_strnicmp(spray->sName.String(),"spray_",6) )
+			{
+				CUtlVector<uint32> tints;
+				const int maximum=GetItemSchema()->GetGraffitiTintMaxValidDefID();
+				if ( maximum<1 || maximum>65535 ) return false;
+				for ( int id=1; id<=maximum; ++id ) if ( GetItemSchema()->GetGraffitiTintDefinitionByID(id) ) tints.AddToTail(id);
+				if ( !tints.Count() ) return false;
+				tint=tints[randomize ? RandomInt(0,tints.Count()-1) : 0];
+			}
+			if ( !OfflineRewardAttributeValue(out,"spray tint id",tint) ) return false;
+		}
+	}
+	return OfflineRewardMetadataValid(out);
 }
 
 static bool OfflineTradeUpRejected( const char *reason, int16 recipe, int index=-1, uint64 id=0 )
@@ -313,6 +591,6 @@ static bool OfflineChooseTradeUpReward( const uint64 *ids, int count, int16 reci
 	out.faux=CombinedItemIdMakeFromDefIndexAndPaint(reward.item.m_nItemDef,reward.item.m_nPaintKit);
 	out.wear=reward.minWear+float(wearTotal/count)*(reward.maxWear-reward.minWear);
 	out.stattrak=stattrak;
-	return ( IsFinite(out.wear) && out.wear>=reward.minWear && out.wear<=reward.maxWear )
-		|| OfflineTradeUpRejected("output wear",recipeID);
+	if ( !IsFinite(out.wear) || out.wear<reward.minWear || out.wear>reward.maxWear ) return OfflineTradeUpRejected("output wear",recipeID);
+	return OfflineRewardRandomPaintSeed(out,reward.item) && OfflineRewardMetadataValid(out);
 }

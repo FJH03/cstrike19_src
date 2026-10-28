@@ -69,3 +69,6 @@ src/**/*.FileListAbsolute.txt
 # post-build drop folder (game/bin, game/csgo/bin, ...)
 /game/
 _ida_work/
+
+# Regenerated counters/locks; item and appearance snapshots stay tracked.
+/extra-pak/userdata/**/csgo2019_stattrak_counts.dat*

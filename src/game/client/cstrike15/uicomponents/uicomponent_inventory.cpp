@@ -22,12 +22,11 @@
 #include <algorithm>
 #include <time.h>
 
-#ifdef _WIN64
+#include "cstrike15/offline_inventory_name_state.h"
 #include "panorama/csgo_panorama.h"
 #include "panorama/ui_itempreview_panel.h"
 extern int g_HighlightedSticker;
 extern int g_PeelSticker;
-#endif
 
 // Cleared by the GameUI destructor; avoid using its static object during late shutdown.
 extern CGameUI *g_pGameUI;
@@ -109,6 +108,14 @@ namespace
 		else return false;
 		return bAllowZero || itemID != 0;
 	}
+
+	itemid_t HelperJS_GetSwapItemIDArg( const v8::FunctionCallbackInfo< v8::Value > &args, int index )
+	{
+		itemid_t result = 0;
+		return args.Length() > index && args[index]->IsString()
+			&& HelperJS_GetTransactionItemID( args, index, result ) ? result : 0;
+	}
+
 
 	const CEconItemView *HelperJS_ResolveItemView( uint64 nItemID )
 	{
@@ -289,7 +296,6 @@ namespace
 		return nStickerID ? GetItemSchema()->GetStickerKitDefinition( nStickerID ) : NULL;
 	}
 
-#ifdef _WIN64
 	bool HelperJS_GetStickerSlotArg( const v8::FunctionCallbackInfo< v8::Value > &args, int index, int &slot )
 	{
 		if ( args.Length() <= index ) return false;
@@ -320,7 +326,6 @@ namespace
 			&& slot < item->GetNumSupportedStickerSlots()
 			&& ( item->GetStaticData()->GetCapabilities() & ITEM_CAP_CAN_STICKER ) ? item : NULL;
 	}
-#endif
 
 	const CStickerKit *HelperJS_GetStickerByIndex( const CEconItemView *pItem, int nIndex )
 	{
@@ -380,9 +385,32 @@ namespace
 			}
 		}
 
-		s_VisibleInventory.RemoveAll();
-		s_VisibleInventory.AddVectorToTail( s_LocalInventory );
 		CPlayerInventory *pInventory = InventoryManager()->GetLocalInventory();
+		bool bOwnedDefaultMusic = false;
+		static CSchemaAttributeDefHandle hMusicID( "music id" );
+		if ( pInventory )
+			for ( int i = 0; i < pInventory->GetItemCount(); ++i )
+			{
+				const CEconItemView *pItem = pInventory->GetItem( i );
+				const CEconItemDefinition *pDef = pItem ? pItem->GetStaticData() : NULL;
+				uint32 unMusicID = 0;
+				if ( pItem && pItem->IsValid() && pDef && !pDef->IsHidden()
+					&& !V_strcmp( pDef->GetDefinitionName(), "musickit" )
+					&& !IsUnacknowledged( pItem->GetInventoryPosition() )
+					&& InventoryManager()->GetBackpackPositionFromBackend( pItem->GetInventoryPosition() )
+					&& pItem->FindAttribute( hMusicID, &unMusicID ) && unMusicID == 1 )
+					bOwnedDefaultMusic = true;
+			}
+		s_VisibleInventory.RemoveAll();
+		FOR_EACH_VEC( s_LocalInventory, i )
+		{
+			const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinition( CombinedItemIdGetDefIndex( s_LocalInventory[ i ] ) );
+			// The offline backend can own music #1 as well as the schema's stock
+			// musickit_default. Present that recording once, retaining the owned ID.
+			if ( bOwnedDefaultMusic && pDef && !V_strcmp( pDef->GetDefinitionName(), "musickit_default" ) )
+				continue;
+			s_VisibleInventory.AddToTail( s_LocalInventory[ i ] );
+		}
 		if ( pInventory )
 			for ( int i = 0; i < pInventory->GetItemCount(); ++i )
 				s_VisibleInventory.AddToTail( pInventory->GetItem(i)->GetItemID() );
@@ -627,12 +655,9 @@ CUiComponent_Inventory::CUiComponent_Inventory()
 	m_bInventoryQueryInitialized = false;
 	m_StatTrakSwapItems[ 0 ] = m_StatTrakSwapItems[ 1 ] = 0;
 	m_bMusicPreviewActive = false;
-#ifdef _WIN64
 	ResetStickerSelection();
-#endif
 }
 
-#ifdef _WIN64
 void CUiComponent_Inventory::ResetStickerSelection()
 {
 	m_StickerPreviewTool = m_StickerPreviewSubject = 0;
@@ -649,7 +674,6 @@ bool CUiComponent_Inventory::StickerSelectionMatches( itemid_t subject, int slot
 		&& HelperJS_StickerPreviewItemID( item ) == subject
 		&& item->GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 ) == 0;
 }
-#endif
 
 CUiComponent_Inventory::~CUiComponent_Inventory()
 {
@@ -846,7 +870,7 @@ void CUiComponent_Inventory::AcknowledgeNewItembyItemID( const v8::FunctionCallb
 	const itemid_t nItemID = HelperJS_GetItemIDArg( args, 0 );
 	if ( !nItemID )
 		return;
-#if defined( _WIN64 ) && defined( PANORAMA_ENABLE )
+#if defined( PANORAMA_ENABLE )
 	// The container animation acknowledges before opening its inspect page.
 	// Keep this completed offline reward new until the pickup card's Continue
 	// action: closing the capability page then runs the original new-item scan.
@@ -963,6 +987,13 @@ void CUiComponent_Inventory::GetItemName( const v8::FunctionCallbackInfo< v8::Va
 	if ( const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) ) )
 	{
 		pItem->GetItemDisplayNameUtf8( szName, sizeof( szName ) );
+		// The display name decorates custom names with quotes. The name-entry
+		// popup needs the original text so reopening it never renames the quotes.
+		const char *custom = pItem->GetCustomName();
+		panorama::IUIPanel *context = custom && *custom ? panorama::UIEngine()->GetPanelForJavaScriptContext(
+			*( args.GetIsolate()->GetCurrentContext() ) ) : NULL;
+		if ( context && !V_stricmp( V_UnqualifiedFileName( context->GetLayoutFile().String() ), "popup_capability_nameable.xml" ) )
+			V_strncpy( szName, custom, sizeof( szName ) );
 	}
 
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( pIsolate, szName ) );
@@ -1119,7 +1150,6 @@ void CUiComponent_Inventory::GetItemStickerImageByIndex( const v8::FunctionCallb
 
 void CUiComponent_Inventory::PreviewStickerInModelPanel( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-#ifdef _WIN64
 	// Official build 730: 0x10529F00 previews through the active model panel.
 	ResetStickerSelection();
 	int slot = -1;
@@ -1141,10 +1171,6 @@ void CUiComponent_Inventory::PreviewStickerInModelPanel( const v8::FunctionCallb
 	m_StickerPreviewSubject = subjectID;
 	m_StickerPreviewSlot = slot;
 	m_pStickerPreviewPanel = panel;
-#else
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
-#endif
 }
 
 void CUiComponent_Inventory::IsItemStickerAtExtremeWear( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1156,24 +1182,19 @@ void CUiComponent_Inventory::IsItemStickerAtExtremeWear( const v8::FunctionCallb
 	const int nSlot = args[ 1 ]->Int32Value();
 	if ( nSlot < 0 || nSlot >= pItem->GetNumSupportedStickerSlots() )
 		return;
-#ifdef _WIN64
 	int validatedSlot = -1;
 	if ( !HelperJS_GetStickerSlotArg( args, 1, validatedSlot ) || validatedSlot != nSlot ) return;
-#endif
 	const CStickerKit *pSticker = HelperJS_GetStickerBySlot( pItem, nSlot );
 	if ( !pSticker )
 		return;
 	const float flWear = pItem->GetStickerAttributeBySlotIndexFloat( nSlot, k_EStickerAttribute_Wear, 0.0f );
 	float flWearLimit = pSticker->flWearMax;
-#ifdef _WIN64
 	flWearLimit = OfflineInventoryStickerWearLimit( flWearLimit );
-#endif
 	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), MAX( pSticker->flWearMin, flWear ) >= flWearLimit ) );
 }
 
 void CUiComponent_Inventory::WearItemSticker( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-#ifdef _WIN64
 	// Official build 730: 0x10529CA0 does not depend on the active preview panel.
 	int slot = -1;
 	itemid_t itemID = 0;
@@ -1182,34 +1203,20 @@ void CUiComponent_Inventory::WearItemSticker( const v8::FunctionCallbackInfo< v8
 	if ( HelperJS_GetStickerSlotArg( args, 1, slot ) && item && slot < item->GetNumSupportedStickerSlots()
 		&& HelperJS_GetStickerBySlot( item, slot ) && OfflineInventoryWearSticker( itemID, slot ) )
 		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), true ) );
-#else
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
-#endif
 }
 
 void CUiComponent_Inventory::HighlightStickerBySlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-#ifdef _WIN64
 	int slot = -1;
 	if ( HelperJS_GetStickerSlotArg( args, 0, slot ) && HelperJS_ActiveStickerPreviewItem( slot ) )
 		g_HighlightedSticker = slot;
-#else
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
-#endif
 }
 
 void CUiComponent_Inventory::PeelEffectStickerBySlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-#ifdef _WIN64
 	int slot = -1;
 	if ( HelperJS_GetStickerSlotArg( args, 0, slot ) && HelperJS_ActiveStickerPreviewItem( slot ) )
 		g_PeelSticker = slot;
-#else
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
-#endif
 }
 
 void CUiComponent_Inventory::IsItemUnusual( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1327,21 +1334,26 @@ void CUiComponent_Inventory::SetItemSessionPropertyValue( const v8::FunctionCall
 		return;
 	const itemid_t nItemID = HelperJS_GetItemIDArg( args, 0 );
 	v8::String::Utf8Value name( args[ 1 ] ), value( args[ 2 ] );
-	if ( !nItemID || !*name || !**name || !*value )
+	SetItemSessionProperty( nItemID, *name, *value );
+}
+
+void CUiComponent_Inventory::SetItemSessionProperty( itemid_t itemID, const char *name, const char *value )
+{
+	if ( !itemID || !name || !*name || !value )
 		return;
 	FOR_EACH_VEC( m_SessionProperties, i )
 	{
 		SessionProperty &property = m_SessionProperties[ i ];
-		if ( property.itemID == nItemID && !V_strcmp( property.name.Get(), *name ) )
+		if ( property.itemID == itemID && !V_strcmp( property.name.Get(), name ) )
 		{
-			property.value = *value;
+			property.value = value;
 			return;
 		}
 	}
 	SessionProperty property;
-	property.itemID = nItemID;
-	property.name = *name;
-	property.value = *value;
+	property.itemID = itemID;
+	property.name = name;
+	property.value = value;
 	m_SessionProperties.AddToTail( property );
 }
 
@@ -1709,16 +1721,7 @@ void CUiComponent_Inventory::IsMarketable( const v8::FunctionCallbackInfo< v8::V
 
 void CUiComponent_Inventory::IsDeletable( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// Official build-730 client_panorama.dll: 0x1052D7F0 / 0x1052D6D0.
-	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
-	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
-	static CSchemaAttributeDefHandle hSeasonAccess( "season access" );
-	const bool bDeletable = pDef && pItem->GetItemID() &&
-		( pDef->GetCapabilities() & ITEM_CAP_CAN_DELETE ) != 0 &&
-		!::FindAttribute( pItem, hSeasonAccess ) &&
-		V_strncmp( pDef->GetRawDefinition()->GetString( "item_slot", "" ), "flair", 5 ) != 0 &&
-		pItem->GetQuality() != AE_SELFMADE;
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bDeletable ) );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), OfflineInventoryCanDelete(HelperJS_GetSwapItemIDArg(args,0)) ) );
 }
 
 void CUiComponent_Inventory::CanTradeUp( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1763,11 +1766,36 @@ void CUiComponent_Inventory::UseTool( const v8::FunctionCallbackInfo< v8::Value 
 	if ( args.Length() < 2 || !args[ 0 ]->IsString() || !args[ 1 ]->IsString() )
 		return;
 	itemid_t nToolID = 0, nCrateID = 0;
-	if ( !HelperJS_GetTransactionItemID( args, 0, nToolID, true ) ||
-		!HelperJS_GetTransactionItemID( args, 1, nCrateID ) ) return;
+	if ( !HelperJS_GetTransactionItemID( args, 0, nToolID, true ) ) return;
+	// Swap tools and sealed graffiti use the stock popup's empty subject string.
+	// Every nonempty ID still passes the same strict parser as crate/sticker actions.
+	if ( args[1].As< v8::String >()->Length() != 0
+		&& !HelperJS_GetTransactionItemID( args, 1, nCrateID, true ) ) return;
 	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
-#ifdef _WIN64
 	const CEconItemView *pTool = pInventory ? pInventory->GetInventoryItemByItemID( nToolID ) : NULL;
+	if ( pTool && pTool->GetItemIndex() == 1324 )
+	{
+		// Official 0x1063B420 consumes the pair explicitly selected by 0x1052F500.
+		const itemid_t first = m_StatTrakSwapItems[ 0 ], second = m_StatTrakSwapItems[ 1 ];
+		m_StatTrakSwapItems[ 0 ] = m_StatTrakSwapItems[ 1 ] = 0;
+		if ( first && second && args[ 1 ].As< v8::String >()->Length() == 0 )
+			OfflineInventorySwapStatTrak( nToolID, first, second );
+		return;
+	}
+	if ( pTool && pTool->GetItemIndex() == 1200 )
+	{
+		// Official 0x1066C5A0 uses the name previously accepted by 0x1052F700.
+		// Consume the selection before submitting: completion is asynchronous.
+		const CUtlString name = m_NameToolString;
+		m_NameToolString = "";
+		if ( name.Length() ) OfflineInventoryNameItem( nToolID, nCrateID, name.Get() );
+		return;
+	}
+	if ( pTool && pTool->GetItemIndex() == 1348 && !nCrateID )
+	{
+		OfflineInventoryUnsealSpray( nToolID );
+		return;
+	}
 	if ( pTool && pTool->IsStickerTool() )
 	{
 		const int slot = m_StickerPreviewSlot;
@@ -1779,7 +1807,6 @@ void CUiComponent_Inventory::UseTool( const v8::FunctionCallbackInfo< v8::Value 
 		if ( confirmed ) OfflineInventoryApplySticker( nToolID, nCrateID, slot );
 		return;
 	}
-#endif
 	const CEconItemView *pCrate = pInventory ? pInventory->GetInventoryItemByItemID( nCrateID ) : NULL;
 	const GameItemDefinition_t *pDefinition = pCrate ? pCrate->GetStaticData() : NULL;
 	if ( pDefinition && ( pDefinition->GetCapabilities() & ITEM_CAP_DECODABLE ) )
@@ -1788,41 +1815,59 @@ void CUiComponent_Inventory::UseTool( const v8::FunctionCallbackInfo< v8::Value 
 
 void CUiComponent_Inventory::SetStatTrakSwapToolItems( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Official build 730: 0x1052F500 validates and remembers the confirmed pair.
+	m_StatTrakSwapItems[ 0 ] = m_StatTrakSwapItems[ 1 ] = 0;
+	CCSPlayerInventory *inventory = CSInventoryManager()->GetLocalCSInventory();
+	const itemid_t firstID = HelperJS_GetSwapItemIDArg( args, 0 ), secondID = HelperJS_GetSwapItemIDArg( args, 1 );
+	const CEconItemView *first = inventory ? inventory->GetInventoryItemByItemID( firstID ) : NULL;
+	const CEconItemView *second = inventory ? inventory->GetInventoryItemByItemID( secondID ) : NULL;
+	const bool compatible = first && second && Helper_FilterCanSwapStatTrak( first->GetSOCData(), second->GetSOCData() );
+	if ( compatible )
+	{
+		m_StatTrakSwapItems[ 0 ] = firstID;
+		m_StatTrakSwapItems[ 1 ] = secondID;
+	}
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), compatible ) );
 }
 
 void CUiComponent_Inventory::SetStickerToolSlot( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-#ifdef _WIN64
 	// Official build 730: 0x1052F5C0 confirms the subject and selected free slot.
 	int slot = -1;
 	itemid_t subject = 0;
 	m_bStickerSlotConfirmed = HelperJS_GetStickerSlotArg( args, 1, slot )
 		&& HelperJS_GetTransactionItemID( args, 0, subject ) && StickerSelectionMatches( subject, slot );
 	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), m_bStickerSlotConfirmed ) );
-#else
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
-#endif
 }
 
 void CUiComponent_Inventory::SetNameToolString( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official build 730: 0x1052F700 / 0x105309B0 return a validity boolean.
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	m_NameToolString = "";
+	if ( !args.Length() || !args[ 0 ]->IsString() ) return;
+	const int units = args[ 0 ].As< v8::String >()->Length();
+	if ( units < 1 || units > 20 ) return;
+	v8::String::Utf8Value name( args[ 0 ] );
+	// Pass the actual byte length so embedded NUL cannot validate a prefix.
+	if ( !*name || !OfflineInventoryNameValid( *name, size_t( name.length() ) ) ) return;
+	m_NameToolString = *name;
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), true ) );
 }
 
 void CUiComponent_Inventory::ClearCustomName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), "" ) );
+	// Official 0x1052F790 sends the removal for this item without a name tag.
+	const itemid_t itemID = HelperJS_GetSwapItemIDArg( args, 0 );
+	if ( itemID ) OfflineInventoryClearName( itemID );
 }
 
 void CUiComponent_Inventory::HasCustomName( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
+	// Official build 730: 0x1052F7F0 checks the resolved item's custom UTF-8 name.
+	const CEconItemView *item = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const char *name = item ? item->GetCustomName() : NULL;
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), name && *name ) );
 }
 
 void CUiComponent_Inventory::IsEquipped( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -1846,11 +1891,13 @@ void CUiComponent_Inventory::IsEquipped( const v8::FunctionCallbackInfo< v8::Val
 				arrTeams[ nTeams++ ] = TEAM_CT;
 			else if ( *szTeam && !V_stricmp( *szTeam, "t" ) )
 				arrTeams[ nTeams++ ] = TEAM_TERRORIST;
+			else if ( *szTeam && !V_stricmp( *szTeam, "noteam" ) )
+				arrTeams[ nTeams++ ] = TEAM_UNASSIGNED;
 		}
 
 		if ( !nTeams )
 		{
-			// 'noteam' (and anything unrecognised) - the item may live in either loadout.
+			// Preserve the existing fallback for omitted or unrecognised teams.
 			arrTeams[ nTeams++ ] = TEAM_CT;
 			arrTeams[ nTeams++ ] = TEAM_TERRORIST;
 		}
@@ -1953,8 +2000,9 @@ void CUiComponent_Inventory::GetChosenActionItemIDByIndex( const v8::FunctionCal
 
 void CUiComponent_Inventory::DeleteItem( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	// [TODO RE] placeholder return
-	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), 0 ) );
+	// Destructive actions use the same strict real-ID parser as the swap tool.
+	const itemid_t id=HelperJS_GetSwapItemIDArg(args,0);
+	if ( id && CSInventoryManager() ) CSInventoryManager()->DeleteItem(id);
 }
 
 void CUiComponent_Inventory::SellItem( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -2278,6 +2326,10 @@ void CUiComponent_Inventory::GetMusicNameFromMusicID( const v8::FunctionCallback
 	// Official build-730 client_panorama.dll 0x10531730 returns the localization token.
 	const CEconMusicDefinition *pMusic = HelperJS_GetMusicArg( args );
 	const char *pszName = pMusic ? pMusic->GetNameLocToken() : NULL;
+	// Build 730 supplies only the generic "CS:GO" token for #1 and no #2
+	// token. These are distinct recordings despite sharing the official cover.
+	if ( pMusic && !V_strcmp( pMusic->GetName(), "valve_csgo_01" ) ) pszName = "CS:GO (2012)";
+	else if ( pMusic && !V_strcmp( pMusic->GetName(), "valve_csgo_02" ) ) pszName = "CS:GO (2014)";
 	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszName ? pszName : "" ) );
 }
 
@@ -2606,18 +2658,13 @@ void CUiComponent_Inventory::OnViewOffers( const v8::FunctionCallbackInfo< v8::V
 void CUiComponent_Inventory::CanUseStattTrakSwap( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	// Official build-730 client_panorama.dll 10533090 / 1063B510: only actual
-	// inventory items qualify. Remember accepted IDs without retaining item pointers.
+	// inventory items qualify. Filtering must not replace a confirmed selection.
 	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
-	const itemid_t nFirstID = HelperJS_GetItemIDArg( args, 0 );
-	const itemid_t nSecondID = HelperJS_GetItemIDArg( args, 1 );
+	const itemid_t nFirstID = HelperJS_GetSwapItemIDArg( args, 0 );
+	const itemid_t nSecondID = HelperJS_GetSwapItemIDArg( args, 1 );
 	const CEconItemView *pFirst = pInventory ? pInventory->GetInventoryItemByItemID( nFirstID ) : NULL;
 	const CEconItemView *pSecond = pInventory ? pInventory->GetInventoryItemByItemID( nSecondID ) : NULL;
 	const bool bCompatible = pFirst && pSecond && Helper_FilterCanSwapStatTrak( pFirst->GetSOCData(), pSecond->GetSOCData() );
-	if ( bCompatible )
-	{
-		m_StatTrakSwapItems[ 0 ] = nFirstID;
-		m_StatTrakSwapItems[ 1 ] = nSecondID;
-	}
 	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bCompatible ) );
 }
 

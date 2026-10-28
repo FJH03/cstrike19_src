@@ -15,6 +15,8 @@
 #include "cs_weapon_cache.h"
 #include "c_cs_player.h"
 #include "offline_inventory.h"
+#include "offline_inventory_kit_types.h"
+#include "inventory_name_codec.h"
 #include "econ_item.h"
 #include "tier1/utlstring.h"
 
@@ -121,6 +123,28 @@ namespace
 		return NULL;
 	}
 
+	bool Helper_AppendLoadoutSpray( const CEconItemView *pItem, CUtlString &command )
+	{
+		static CSchemaItemDefHandle sprayPaint( "spraypaint" );
+		static CSchemaAttributeDefHandle tintAttr( "spray tint id" ), chargesAttr( "sprays remaining" );
+		const CSchemaAttributeDefHandle &kitAttr = GetStickerAttributeDefHandle( 0, k_EStickerAttribute_ID );
+		if ( !sprayPaint || pItem->GetItemIndex() != sprayPaint->GetDefinitionIndex()
+			|| !kitAttr || kitAttr->IsStoredAsFloat() || !tintAttr || tintAttr->IsStoredAsFloat()
+			|| !chargesAttr || chargesAttr->IsStoredAsFloat() ) return false;
+		const uint32 kitID = pItem->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
+		const CStickerKit *kit = kitID && kitID <= 65535 ? GetItemSchema()->GetStickerKitDefinition( kitID ) : NULL;
+		uint32 tint = 0, charges = 0;
+		pItem->FindAttribute( tintAttr, &tint );
+		if ( !OfflineInventoryIsGraffitiKit( kit )
+			|| !pItem->FindAttribute( chargesAttr, &charges )
+			|| ( tint & 0xe0000000u )
+			|| ( tint && ( !uint8( tint ) || !GetItemSchema()->GetGraffitiTintDefinitionByID( uint8( tint ) ) ) ) ) return false;
+		// Graffiti uses slot 0's kit without weapon-sticker scale/wear/rotation.
+		// Preserve packed HSV tint bits and stacked charge counts, including zero.
+		command += CFmtStr( " spray %u %u %u", kitID, tint, charges );
+		return command.Length() < CCommand::MaxCommandLength();
+	}
+
 	bool Helper_AppendLoadoutStickers( const CEconItemView *pItem, CUtlString &command )
 	{
 		const int count = pItem->GetNumSupportedStickerSlots();
@@ -136,7 +160,7 @@ namespace
 			if ( kitID )
 			{
 				const CStickerKit *kit = kitID <= 65535 ? GetItemSchema()->GetStickerKitDefinition( kitID ) : NULL;
-				if ( !kit || !V_strncmp( kit->sName.String(), "spray_", 6 ) ) return false;
+				if ( !kit || OfflineInventoryIsGraffitiKit( kit ) ) return false;
 				wear = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Wear, 0 );
 				scale = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Scale, 1 );
 				rotation = pItem->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Rotation, 0 );
@@ -148,6 +172,36 @@ namespace
 			// Nine significant digits preserve every stored float on the wire.
 			command += CFmtStr( " %u %.9g %.9g %.9g", kitID, wear, scale, rotation );
 		}
+		return command.Length() < CCommand::MaxCommandLength();
+	}
+
+	bool Helper_AppendLoadoutProvenance( const CEconItemView *pItem, bool stattrak, CUtlString &command )
+	{
+		if ( pItem->GetQuality() != AE_TOURNAMENT ) return true;
+		if ( stattrak || pItem->GetItemIndex() >= 500 || pItem->GetCustomPaintKitIndex() <= 0 ) return false;
+		const char *names[] = { "tournament event id", "tournament event stage id", "tournament event team0 id",
+			"tournament event team1 id", "tournament mvp account id" };
+		uint32 mask = 0, values[5] = {};
+		for ( int i = 0; i < ARRAYSIZE( names ); ++i )
+		{
+			const CSchemaAttributeDefHandle attribute( names[i] );
+			if ( !attribute || !attribute->IsStoredAsInteger() || !attribute->GetAttributeType() ) return false;
+			if ( pItem->FindAttribute( attribute, &values[i] ) ) mask |= 1u << i;
+		}
+		// Keep absent fields distinct from explicit zeroes, including a full
+		// uint32 MVP account ID. Initial souvenir stickers use the normal slots.
+		command += CFmtStr( " provenance %u %u %u %u %u %u %u", uint32( AE_TOURNAMENT ), mask,
+			values[0], values[1], values[2], values[3], values[4] );
+		return command.Length() < CCommand::MaxCommandLength();
+	}
+
+	bool Helper_AppendLoadoutName( const CEconItem *pData, CUtlString &command )
+	{
+		const char *name = pData->GetCustomName();
+		if ( !name ) name = "";
+		char encoded[2 * MAX_ITEM_CUSTOM_NAME_DATABASE_SIZE];
+		if ( !InventoryNameEncodeHex( name, V_strlen( name ), encoded, sizeof( encoded ) ) ) return false;
+		command += CFmtStr( " nameh %s", encoded );
 		return command.Length() < CCommand::MaxCommandLength();
 	}
 
@@ -183,8 +237,11 @@ namespace
 			CUtlString command(CFmtStr("csgo2019_loadout_set %s %s %llu %d %d %.6f %.0f %d %u %u",szTeam,
 				g_szLoadoutStringsSubPositions[nSlot],pItem->GetItemID(),pItem->GetItemIndex(),
 				pItem->GetCustomPaintKitIndex(),wear,seed,stattrak ? 1 : 0,kills,music));
-			if ( Helper_AppendLoadoutStickers( pItem, command ) ) engine->ServerCmd( command.Get() );
-			else Warning( "[offline inventory] invalid sticker loadout for item %llu\n", pItem->GetItemID() );
+			const bool valid = nTeam == 0 && nSlot == LOADOUT_POSITION_SPRAY0
+				? Helper_AppendLoadoutSpray( pItem, command ) : Helper_AppendLoadoutStickers( pItem, command );
+			if ( valid && Helper_AppendLoadoutProvenance( pItem, stattrak, command )
+				&& Helper_AppendLoadoutName( pData, command ) ) engine->ServerCmd( command.Get() );
+			else Warning( "[offline inventory] invalid cosmetic loadout for item %llu\n", pItem->GetItemID() );
 		}
 		else
 			engine->ServerCmd(CFmtStr("csgo2019_loadout_set %s %s %llu",szTeam,g_szLoadoutStringsSubPositions[nSlot],Helper_GetItemViewID(pItem)));
@@ -243,7 +300,8 @@ namespace
 			const bool empty = !item || !item->IsValid() || !item->GetItemIndex();
 			// An explicit empty hand slot completes the initial join handshake and
 			// also removes an old wearable. Stock music can have no valid item view.
-			if ( empty && slot!=LOADOUT_POSITION_MUSICKIT && slot!=LOADOUT_POSITION_CLOTHING_HANDS )
+			const bool sendEmptySpray = team == 0 && slot == LOADOUT_POSITION_SPRAY0;
+			if ( empty && slot!=LOADOUT_POSITION_MUSICKIT && slot!=LOADOUT_POSITION_CLOTHING_HANDS && !sendEmptySpray )
 			{
 				m_Pending[team][slot]=false;
 				return false;
@@ -280,6 +338,30 @@ namespace
 CON_COMMAND_F( csgo2019_loadout_report, "Report the locally stored loadout to the server (Route-A sync).", FCVAR_SERVER_CAN_EXECUTE )
 {
 	Helper_SendWholeLoadoutToServer();
+}
+
+void NotifyOfflineInventoryStatTrakChanged( uint64 first, uint64 second )
+{
+	if ( !engine || !engine->IsInGame() || engine->IsPlayingDemo() || !CSInventoryManager()
+		|| !steamapicontext || !steamapicontext->SteamUser() ) return;
+	CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+	if ( !inventory ) return;
+	const uint32 account=steamapicontext->SteamUser()->GetSteamID().GetAccountID();
+	static CSchemaAttributeDefHandle killEater( "kill eater" ), killEaterType( "kill eater score type" );
+	if ( !killEater || !killEaterType || !killEater->IsStoredAsInteger() || !killEaterType->IsStoredAsInteger() ) return;
+	const uint64 ids[] = { first, second };
+	for ( int i=0; i<ARRAYSIZE( ids ); ++i )
+	{
+		if ( !ids[i] || CombinedItemIdIsDefIndexAndPaint(ids[i]) || (i && ids[i]==ids[0]) ) continue;
+		const CEconItem *item=inventory->GetSOCDataForItem(ids[i]);
+		uint32 count=0, scoreType=0;
+		if ( !item || item->GetAccountID()!=account || !item->FindAttribute(killEater,&count)
+			|| !item->FindAttribute(killEaterType,&scoreType) || scoreType>1 ) continue;
+		// Only the two confirmed swap items are reported. A weapon may still be
+		// held after its ID was replaced in the loadout, so a slot report misses it.
+		engine->ServerCmd(CFmtStr("csgo2019_inventory_stattrak_update %llu %u %u %u",ids[i],
+			uint32(item->GetDefinitionIndex()),count,scoreType));
+	}
 }
 
 CON_COMMAND( csgo2019_inventory_weapon_status_client, "Print the active weapon's received econ attributes and materials." )

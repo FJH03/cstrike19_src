@@ -43,6 +43,7 @@ powershell -NoProfile -File tools\deploy_x64.ps1 -Dst E:\csgo_2019
 干净仓库恢复构建输入时只提取 ZIP 的 `src/` 条目；不要整包解到仓库根。
 只需安装两件离线 DLL 可运行 `tools\install_offline_inventory.ps1`（默认读取本 ZIP）。
 离线 Steam DLL 已去掉伪造 StatTrak 初始计数，补丁记录见 `tools\fix_offline_stattrak.py`。
+另补涂鸦按图案稀有度读档，避免装备后整库降为 1；支持当前 schema 的 205 款，补丁见 `tools\fix_offline_graffiti_rarity.py`（先应用 StatTrak 补丁）。ZIP、正式及发行目录已同步。
 
 FFmpeg 运行库首次入包要加环境变量（之后从 zip 保留）：
 
@@ -71,6 +72,13 @@ python tools\make_x64_add_zip.py
 - 库存支持贴纸预览、选择位置、应用及刮除；默认武器贴纸后生成可保存的库存物品，重新启动仍保留。
 - 控制台 `csgo2019_inventory_grant 1209 <贴纸 kit ID>` 发放贴纸，例如 `csgo2019_inventory_grant 1209 1`。应用会消耗一张贴纸，最后一次刮除需确认。
 - 客户端和服务器需配套更新；局内新购买或重生获得的武器同步贴纸，已持有的武器保留原快照。
+
+## 离线库存扩展
+
+- 原版库存菜单接入改名/清名、StatTrak 互换、喷漆拆封与次数保存、删除及删除中断恢复。客户端与服务端需配套更新。
+- 支持本地 schema/奖池已有的音乐盒箱、涂鸦箱、徽章胶囊和纪念包；开箱/汰换随机图案模板会保存，沿用本地奖励规则。
+- StatTrak 支持离线 BOT 击杀和音乐盒 MVP 累计；这两项属于离线扩展。商店价格仅展示，购买直接发放本地物品，不发生真实扣款。
+- 库存快照保留 `stub_items.txt` 和 `csgo2019_inventory_attributes.vdf`，后者保存喷漆颜色等外观元数据；现有 203 类喷漆，各 50 次使用，稀有度按图案 schema 区分。自动计数 `csgo2019_stattrak_counts.dat*` 不入库，手动图案配置仍在 `csgo/cfg/offline_inventory_patterns.txt`。
 
 ## 真人头像
 

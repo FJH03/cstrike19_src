@@ -2829,9 +2829,7 @@ PRECACHE_REGISTER_BEGIN( GLOBAL, EffectsPrecache )
 	PRECACHE( GAMESOUND, "Physics.WaterSplash" )
 	PRECACHE( GAMESOUND, "BaseExplosionEffect.Sound" )
 	PRECACHE( GAMESOUND, "Splash.SplashSound" )
-#ifndef _WIN64 // TODO64: PRECACHE_CONDITIONAL is not supported on 64bit , hopefully it's not an issue for the server to not precache a sound
 	PRECACHE_CONDITIONAL( GAMESOUND, "HudChat.Message", gpGlobals->maxClients > 1 )
-#endif
 #endif
 PRECACHE_REGISTER_END()
 

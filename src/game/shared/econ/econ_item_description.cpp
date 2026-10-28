@@ -409,6 +409,7 @@ void CEconItemDescription::GenerateName( CLocalizationProvider *pProvider, const
 		AppendDescriptionText( wszName, ARRAYSIZE( wszName ), L"Unknown Item" );
 
 	const char *pszVariant = NULL;
+	const locchar_t *pDefaultMusicVariant = NULL;
 	const bool bStickerOrSpray = Helper_IsSticker( pDefinition ) || Helper_IsSpray( pDefinition );
 	uint32 unStickerID = 0;
 	if ( bStickerOrSpray )
@@ -426,7 +427,12 @@ void CEconItemDescription::GenerateName( CLocalizationProvider *pProvider, const
 			uint32 unMusicID = 0;
 			if ( pItem->FindAttribute( hMusicID, &unMusicID ) )
 				if ( const CEconMusicDefinition *pMusic = GetItemSchema()->GetMusicDefinition( unMusicID ) )
+				{
 					pszVariant = pMusic->GetNameLocToken();
+					// Local 2019 localization lacks the second default recording token.
+					if ( !V_strcmp( pMusic->GetName(), "valve_csgo_01" ) ) pDefaultMusicVariant = L"CS:GO (2012)";
+					else if ( !V_strcmp( pMusic->GetName(), "valve_csgo_02" ) ) pDefaultMusicVariant = L"CS:GO (2014)";
+				}
 		}
 		else if ( pItem->GetCustomPaintKitIndex() > 0 )
 		{
@@ -438,7 +444,7 @@ void CEconItemDescription::GenerateName( CLocalizationProvider *pProvider, const
 	{
 		locchar_t wszPrevious[ 128 ];
 		V_wcsncpy( wszPrevious, wszName, sizeof( wszPrevious ) );
-		const locchar_t *pVariant = pProvider->Find( pszVariant );
+		const locchar_t *pVariant = pDefaultMusicVariant ? pDefaultMusicVariant : pProvider->Find( pszVariant );
 		pProvider->ConstructString( wszName, sizeof( wszName ), L"%s1 | %s2", 2, wszPrevious, pVariant ? pVariant : L"" );
 	}
 	if ( bStickerOrSpray && unStickerID )

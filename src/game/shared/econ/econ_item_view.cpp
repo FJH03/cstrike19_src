@@ -1706,10 +1706,7 @@ void CEconItemView::DestroyAllAttributes( void )
 void CEconItemView::UpdateNetworkedCustomName()
 {
 	const char* szName = GetSOCData() ? GetSOCData()->GetCustomName() : NULL;
-	if ( szName )
-	{
-		V_strncpy( m_szCustomName.GetForModify(), szName, MAX_ITEM_CUSTOM_NAME_DATABASE_SIZE );
-	}
+	V_strncpy( m_szCustomName.GetForModify(), szName ? szName : "", MAX_ITEM_CUSTOM_NAME_DATABASE_SIZE );
 }
 #endif
 
@@ -3191,6 +3188,15 @@ const char* CEconItemView::GenerateCachedInventoryImageName()
 		CRC32_t crc;
 		CRC32_Init( &crc );
 		CRC32_ProcessBuffer( &crc, appearance, sizeof( appearance ) );
+		// Keep existing weapon cache keys; these fields only identify graphics tools.
+		if ( GetItemIndex() == 1209 || GetItemIndex() == 1348 || GetItemIndex() == 1349 )
+		{
+			uint32 nSprayTint = 0;
+			static CSchemaAttributeDefHandle sprayTintAttr( "spray tint id" );
+			FindAttribute( sprayTintAttr, &nSprayTint );
+			const uint32 graphic[] = { GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 ), nSprayTint };
+			CRC32_ProcessBuffer( &crc, graphic, sizeof( graphic ) );
+		}
 		CRC32_ProcessBuffer( &crc, &flWear, sizeof( flWear ) );
 		const int nStickerSlots = GetNumSupportedStickerSlots();
 		CRC32_ProcessBuffer( &crc, &nStickerSlots, sizeof( nStickerSlots ) );

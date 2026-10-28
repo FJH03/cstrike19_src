@@ -55,38 +55,90 @@ struct OfflineInventoryCommand
 	int team, slot;
 	bool gcEquip;
 	bool sticker;
+	bool spray;
+	bool initialization;
+	bool purchase;
+	bool name;
+	bool swap;
+	bool deletion;
 	uint32 transaction;
 	uint64 reward;
-	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false), sticker(false), transaction(0), reward(0) {}
-	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true), sticker(false), transaction(0), reward(0) {}
+	OfflineInventoryCommand( const char *command ) : text(command), itemID(0), team(0), slot(0), gcEquip(false), sticker(false), spray(false), initialization(false), purchase(false), name(false), swap(false), deletion(false), transaction(0), reward(0) {}
+	OfflineInventoryCommand( uint64 id, int t, int s ) : itemID(id), team(t), slot(s), gcEquip(true), sticker(false), spray(false), initialization(false), purchase(false), name(false), swap(false), deletion(false), transaction(0), reward(0) {}
 };
 
 typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint32, uint32 * );
 
-#include "offline_inventory_rewards.inc"
 #include "offline_inventory_patterns.inc"
+#include "offline_inventory_attributes.inc"
+#include "offline_inventory_stattrak_counts.inc"
+
+struct OfflineStatTrakEarning
+{
+	uint64 session, item;
+	uint32 sequence, definition, scoreType, amount;
+};
+
+struct OfflineInventoryDelete
+{
+	uint64 id;
+	uint32 account,definition;
+	bool sent,removed,uncertain,recovering,snapshot;
+	double started,retryAfter;
+	OfflineInventoryDelete() { Clear(); }
+	void Clear() { id=0; account=definition=0; sent=removed=uncertain=recovering=snapshot=false; started=retryAfter=0; }
+	bool Active() const { return id!=0; }
+};
+
+struct OfflineSprayMutation
+{
+	enum Kind { Idle, Unseal, Consume };
+	Kind kind;
+	uint64 id;
+	uint32 kit, before, after, world;
+	double started;
+	bool sent, uncertain;
+	PlayerDecalDigitalSignature trace;
+	OfflineSprayMutation() { Clear(); }
+	void Clear() { kind=Idle; id=0; kit=before=after=world=0; started=0; sent=uncertain=false; trace.Clear(); }
+	bool Active() const { return kind!=Idle; }
+};
 
 class COfflineInventory : public CAutoGameSystemPerFrame
 {
 public:
 	COfflineInventory() : CAutoGameSystemPerFrame( "OfflineInventory" ), m_pGC(NULL),
-		m_pO1(NULL), m_bReady(false), m_flBridgeReady(0), m_flHello(0), m_flCommand(0), m_unNextReward(0) {}
+		m_pO1(NULL), m_bReady(false), m_bDeleteRecoveryLoaded(false), m_flBridgeReady(0), m_flHello(0), m_flCommand(0), m_unNextReward(0), m_unSprayWorld(0),
+		m_flRetiredServerItem(0), m_flCountRetry(0), m_flCountWarning(0), m_flCountRefresh(0) {}
 
 	bool Queue( const char *command )
 	{
-		if ( m_Sticker.Active() && !V_strncmp(command,"SG|f|",5) ) return false;
+		if ( !m_bDeleteRecoveryLoaded || m_Delete.Active() ) return false;
+		if ( Busy() && !V_strncmp(command,"SG|f|",5) ) return false;
 		if ( !m_pO1 || m_Commands.Count() >= 128 ) return false;
 		m_Commands.AddToTail( OfflineInventoryCommand(command) );
 		return true;
 	}
 	bool QueueBaseEquip( uint64 id, int team, int slot )
 	{
+		if ( !m_bDeleteRecoveryLoaded || m_Delete.Active() ) return false;
 		if ( !m_pGC || m_Commands.Count() >= 128 ) return false;
 		m_Commands.AddToTail( OfflineInventoryCommand(id,team,slot) );
 		return true;
 	}
-	bool Ready() const { return m_bReady; }
-	bool Busy() const { return m_Transaction.Active() || m_Sticker.Active(); }
+	bool Ready() const { return m_bReady && m_bDeleteRecoveryLoaded && !m_Delete.recovering; }
+	bool CanSpray() const { return SprayAvailable(); }
+	bool Busy() const { return !m_bDeleteRecoveryLoaded || m_Delete.Active() || m_Transaction.Active() || m_Sticker.Active() || m_Name.Active() || m_Swap.Active() || m_Counts.HasPendingSwap() || m_Spray.Active() || m_StorePurchase.Active() || m_Attributes.HasPendingStickerInitialization() || !m_StatTrakEarnings.empty(); }
+	void ReceiveStatTrakEarning( const OfflineStatTrakEarning &earned )
+	{
+		if ( m_DeletedItems.Find(earned.item)!=m_DeletedItems.InvalidIndex() ) return;
+		if ( !earned.session || !earned.sequence || !earned.item || CombinedItemIdIsDefIndexAndPaint(earned.item)
+			|| !earned.definition || earned.definition>65535 || earned.scoreType>1 || !earned.amount || earned.amount>0x7fffffffu ) return;
+		// Network commands are reliable, but retaining the event until the durable
+		// ledger accepts it also handles a temporarily unavailable save directory.
+		m_StatTrakEarnings.push_back(earned);
+		SaveStatTrakEarnings();
+	}
 	void PrintTransaction() const
 	{
 		Msg("[offline inventory] transaction=%u sent=%d unconfirmed=%d reward=%llu\n",
@@ -146,13 +198,16 @@ public:
 		// Match the backend's six-decimal save format before it publishes the SO.
 		CFmtStr command("SG|ut|decode|%llu|%llu|%llu|%llu|w%.6f|st%d",keyID,crateID,rewardID,reward.faux,reward.wear,int(reward.stattrak));
 		uint64 inputs[2]={crateID,keyID};
-		return QueueTransaction(1007,command,rewardID,inputs,keyID ? 2 : 1);
+		if ( !m_Attributes.Reserve(rewardID,reward,inputs,keyID ? 2 : 1) ) return Reject(1007);
+		if ( QueueTransaction(1007,command,rewardID,inputs,keyID ? 2 : 1) ) return true;
+		m_Attributes.Remove(rewardID);
+		return false;
 	}
 	bool Craft( const uint64 *ids, int count, int16 recipe )
 	{
 		if ( Busy() ) return RejectBusy();
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
-		if ( !inventory || !ids || count<=0 || count>65535 || recipe<0 ) return Reject(1002);
+		if ( !inventory || !ids || count!=10 || recipe<0 ) return Reject(1002);
 		for ( int i=0; i<count; ++i )
 		{
 			if ( !ids[i] || !inventory->GetInventoryItemByItemID(ids[i]) ) return Reject(1002);
@@ -168,7 +223,10 @@ public:
 		if ( !rewardID ) return Reject(1002);
 		CUtlString command(CFmtStr("SG|ut|tradeup|%llu|%llu|w%.6f|st%d",rewardID,reward.faux,reward.wear,int(reward.stattrak)));
 		for ( int i=0; i<count; ++i ) command += CFmtStr("|%llu",ids[i]);
-		return QueueTransaction(1002,command.Get(),rewardID,ids,count);
+		if ( !m_Attributes.Reserve(rewardID,reward,ids,count) ) return Reject(1002);
+		if ( QueueTransaction(1002,command.Get(),rewardID,ids,count) ) return true;
+		m_Attributes.Remove(rewardID);
+		return false;
 	}
 	bool SetItemPosition( uint64 itemID, uint32 position )
 	{
@@ -195,6 +253,14 @@ public:
 	}
 
 #include "offline_inventory_stickers.inc"
+#include "offline_inventory_names.inc"
+#include "offline_inventory_stattrak_swap.inc"
+#include "offline_inventory_sprays.inc"
+#include "offline_inventory_purchases.inc"
+#include "offline_inventory_delete.inc"
+
+	virtual void LevelInitPreEntity() OVERRIDE { ++m_unSprayWorld; m_SprayTraceIDs.clear(); AbandonSprayTrace(); m_RetiredServerItems.RemoveAll(); }
+	virtual void LevelShutdownPreEntity() OVERRIDE { ++m_unSprayWorld; m_SprayTraceIDs.clear(); AbandonSprayTrace(); m_RetiredServerItems.RemoveAll(); }
 
 	virtual void Update( float ) OVERRIDE
 	{
@@ -205,6 +271,7 @@ public:
 			CheckTransactionTimeout();
 			return;
 		}
+		LoadPendingDeletion();
 		if ( !m_pGC )
 		{
 			m_pGC = static_cast<ISteamGameCoordinator *>( steamapicontext->SteamClient()->GetISteamGenericInterface(
@@ -226,7 +293,9 @@ public:
 				if ( module ) m_pO1 = reinterpret_cast<OfflineO1>(GetProcAddress(module, "O1"));
 			}
 			if ( !m_pO1 ) Warning("[offline inventory] command DLL unavailable; inventory is read-only\n");
-			Queue("noop"); // Start backend boot guard before the first equip request.
+			// Internal startup guard must also run while a durable deletion is
+			// being recovered; user inventory commands remain blocked.
+			if ( m_pO1 ) m_Commands.AddToTail(OfflineInventoryCommand("noop"));
 		}
 		double now = Plat_FloatTime();
 		if ( !m_bReady && now >= m_flHello )
@@ -256,8 +325,39 @@ public:
 			if ( header > received-8 ) continue;
 			Handle(type & 0x7fffffffu, packet.Base()+8+header, received-8-header);
 		}
+		SaveStatTrakEarnings();
+		RefreshStatTrakCounts(now,messages<64 || !m_pGC->IsMessageAvailable(&size));
+		// Finish the newly awarded souvenir's planned stickers through the same
+		// serialized backend mailbox. Reserved tool IDs make these internal
+		// initialization commands idempotent, including after a restart.
+		if ( (messages<64 || !m_pGC->IsMessageAvailable(&size)) && m_bReady && !m_Delete.Active() && !m_Sticker.Active() && !m_Name.Active() && !m_Swap.Active() && !m_Spray.Active()
+			&& (!m_Transaction.Active() || m_Transaction.Request()==1007) && !m_Commands.Count() && m_flBridgeReady>0 && now>=m_flBridgeReady
+			&& (!g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt","MOD") || !g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt","MOD")) )
+		{
+			uint64 reward=0; CUtlString command;
+			const bool recovering=m_Attributes.HasPendingStickerInitialization() && !m_Transaction.Active();
+			if ( m_Attributes.NextStickerInitialization(CSInventoryManager()->GetLocalCSInventory(),reward,command) )
+			{
+				OfflineInventoryCommand pending(command.Get()); pending.initialization=true; pending.reward=reward;
+				m_Commands.AddToTail(pending);
+			}
+			if ( recovering && !m_Attributes.HasPendingStickerInitialization() )
+			{
+				NotifyOfflineInventoryUI();
+				if ( engine->IsInGame() ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
+			}
+		}
 		DeliverRewards();
 		DeliverSticker();
+		DeliverName();
+		DeliverSwap();
+		DeliverSpray();
+		DeliverStorePurchase();
+		DeliverDelete(messages<64 || !m_pGC->IsMessageAvailable(&size));
+		SendRetiredItemNotification(now);
+		if ( (messages<64 || !m_pGC->IsMessageAvailable(&size)) && m_bReady && !Busy() && !m_Commands.Count() && m_flBridgeReady>0 && now>=m_flBridgeReady
+			&& (!g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt","MOD") || !g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt","MOD")) )
+			m_Attributes.Reconcile(CSInventoryManager()->GetLocalCSInventory());
 		// Drain already queued success/SO traffic before deciding a request
 		// timed out, including a backlog exceeding this frame's packet budget.
 		if ( messages<64 || !m_pGC->IsMessageAvailable(&size) ) CheckTransactionTimeout();
@@ -292,9 +392,30 @@ public:
 				return;
 			}
 			const char *command = pending.text.Get();
-			if ( (pending.transaction || pending.sticker || !V_strncmp(command, "SG|eq|", 6)) && now < m_flBridgeReady ) return;
+			if ( pending.initialization )
+			{
+				uint64 reward=0; CUtlString expected;
+				if ( !m_Attributes.NextStickerInitialization(CSInventoryManager()->GetLocalCSInventory(),reward,expected)
+					|| reward!=pending.reward || V_strcmp(command,expected.Get()) )
+				{
+					m_Commands.Remove(0);
+					return;
+				}
+			}
+			if ( (pending.transaction || pending.sticker || pending.name || pending.swap || pending.spray || pending.initialization || pending.purchase || pending.deletion || !V_strncmp(command, "SG|eq|", 6)) && (m_flBridgeReady<=0 || now < m_flBridgeReady) ) return;
+			const bool deletion=pending.deletion;
+			if ( deletion && !ValidateDeleteBeforeSubmit() ) { FailDelete(); return; }
+			const bool swap=pending.swap;
+			if ( swap && !ValidateSwapBeforeSubmit() ) { FailSwap(); return; }
+			const bool name=pending.name;
+			if ( name && !ValidateNameBeforeSubmit() ) { FailName(); return; }
+			const bool purchase=pending.purchase;
+			if ( purchase && m_StorePurchase.Active() && m_StorePurchase.items[m_StorePurchase.next].sent ) return;
+			if ( purchase && !ValidateStorePurchaseBeforeSubmit(pending.reward) ) { FailStorePurchase(); return; }
 			const bool sticker=pending.sticker;
+			const bool spray=pending.spray;
 			if ( sticker && !ValidateStickerBeforeSubmit() ) { FailSticker(); return; }
+			if ( spray && !ValidateSprayBeforeSubmit() ) { FailSpray(); return; }
 			const uint32 transaction=pending.transaction;
 			const uint64 reward=pending.reward;
 			if ( transaction )
@@ -313,6 +434,11 @@ public:
 				Warning("[offline inventory] command submission failed\n");
 				if ( transaction ) { FailTransaction(); return; }
 				if ( sticker ) { FailSticker(); return; }
+				if ( name ) { FailName(); return; }
+				if ( swap ) { FailSwap(); return; }
+				if ( spray ) { FailSpray(); return; }
+				if ( purchase ) { FailStorePurchase(); return; }
+				if ( deletion ) { FailDelete(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
@@ -324,18 +450,35 @@ public:
 				Warning("[offline inventory] mailbox handoff failed: %lu\n",GetLastError());
 				if ( transaction ) { FailTransaction(); return; }
 				if ( sticker ) { FailSticker(); return; }
+				if ( name ) { FailName(); return; }
+				if ( swap ) { FailSwap(); return; }
+				if ( spray ) { FailSpray(); return; }
+				if ( purchase ) { FailStorePurchase(); return; }
+				if ( deletion ) { FailDelete(); return; }
 				m_flCommand = now + 0.25;
 				return;
 			}
 			if ( !V_strcmp(command,"noop") ) m_flBridgeReady = now + 13;
 			m_Commands.Remove(0);
 			m_flCommand = now + 0.25;
+			if ( deletion ) { m_Delete.sent=true; m_Delete.started=now; }
+			if ( purchase )
+			{
+				m_StorePurchase.items[m_StorePurchase.next].sent=true;
+				m_StorePurchase.started=now;
+			}
+			if ( spray )
+			{
+				m_Spray.sent=true; m_Spray.started=now;
+			}
 			if ( sticker )
 			{
 				m_Sticker.sent=true;
 				m_Sticker.started=now;
 				Msg("[offline inventory] sticker submitted stage=%d target=%llu slot=%d\n",int(m_Sticker.stage),m_Sticker.target,m_Sticker.slot);
 			}
+			if ( name ) { m_Name.sent=true; m_Name.started=now; }
+			if ( swap ) { m_Swap.sent=true; m_Swap.started=now; }
 			if ( transaction )
 			{
 				m_Transaction.Submitted(now);
@@ -346,6 +489,52 @@ public:
 	}
 
 private:
+	void RefreshStatTrakCounts( double now, bool drained )
+	{
+		if ( !drained || !m_bReady || !m_bDeleteRecoveryLoaded || m_flBridgeReady<=0 || now<m_flBridgeReady || now<m_flCountRefresh
+			|| m_Transaction.Active() || m_Sticker.Active() || m_Name.Active() || m_Swap.Active()
+			|| m_Delete.Active() || m_Spray.Active() || m_StorePurchase.Active() || m_Commands.Count()
+			|| (g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt","MOD") && g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt","MOD")) ) return;
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		const bool pending=m_Counts.HasPendingSwap();
+		m_Counts.Recover(inventory);
+		const bool changed=m_Counts.Refresh(inventory);
+		if ( changed || (pending && !m_Counts.HasPendingSwap()) )
+		{
+			NotifyOfflineInventoryUI();
+			if ( engine->IsInGame() ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
+		}
+		m_flCountRefresh=now+1;
+	}
+	void SaveStatTrakEarnings()
+	{
+		if ( !m_bDeleteRecoveryLoaded ) return;
+		if ( !m_bReady || m_StatTrakEarnings.empty() || Plat_FloatTime()<m_flCountRetry ) return;
+		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+		while ( !m_StatTrakEarnings.empty() )
+		{
+			const OfflineStatTrakEarning earned=m_StatTrakEarnings.front();
+			if ( m_Delete.Active() && earned.item==m_Delete.id ) return;
+			uint32 count=0;
+			if ( !m_Counts.Increment(earned.item,earned.definition,earned.scoreType,earned.session,earned.sequence,earned.amount,inventory,count) )
+			{
+				if ( Plat_FloatTime()>=m_flCountWarning )
+				{
+					Warning("[offline inventory] StatTrak save pending item=%llu; no acknowledgement sent\n",earned.item);
+					m_flCountWarning=Plat_FloatTime()+5;
+				}
+				m_flCountRetry=Plat_FloatTime()+0.25;
+				return;
+			}
+			m_StatTrakEarnings.erase(m_StatTrakEarnings.begin());
+			// The server ignores an older acknowledgement if a newer kill has
+			// already advanced its weapon. Replayed events do not earn twice.
+			if ( engine->IsInGame() && !engine->IsPlayingDemo() )
+				engine->ServerCmd(CFmtStr("csgo2019_inventory_stattrak_saved %llu %u %llu %u",earned.session,earned.sequence,earned.item,count));
+			NotifyOfflineInventoryUI();
+		}
+		m_flCountRetry=0;
+	}
 	bool RejectBusy()
 	{
 		Warning("[offline inventory] an inventory transaction is already pending\n");
@@ -377,6 +566,8 @@ private:
 	{
 		if ( !m_Transaction.Active() ) return;
 		const uint32 request=m_Transaction.Request();
+		if ( !m_Transaction.Sent() )
+			FOR_EACH_VEC(m_Commands,i) if ( m_Commands[i].transaction==request ) m_Attributes.Remove(m_Commands[i].reward);
 		FOR_EACH_VEC_BACK(m_Commands,i) if ( m_Commands[i].transaction==request ) m_Commands.Remove(i);
 		m_Transaction.Finish();
 		Reject(request,error);
@@ -393,6 +584,11 @@ private:
 	void CheckTransactionTimeout()
 	{
 		CheckStickerTimeout();
+		CheckNameTimeout();
+		CheckSwapTimeout();
+		CheckSprayTimeout();
+		CheckStorePurchaseTimeout();
+		CheckDeleteTimeout();
 		if ( !m_Transaction.Expired(Plat_FloatTime()) ) return;
 		if ( m_Transaction.Sent() ) UncertainTransaction();
 		else FailTransaction();
@@ -400,7 +596,7 @@ private:
 	uint64 AllocateRewardID()
 	{
 		// Keep IDs above queued ordinary grants, including across a restart.
-		uint64 newest=MAX(m_unNextReward,1ull<<40);
+		uint64 newest=MAX(MAX(m_unNextReward,m_Attributes.MaxID()),1ull<<40);
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 		for ( int i=0; i<inventory->GetItemCount(); ++i ) newest=MAX(newest,inventory->GetItem(i)->GetItemID());
 		if ( newest>=0xefffffffffffff7full ) return 0;
@@ -408,7 +604,7 @@ private:
 	}
 	bool QueueTransaction( uint32 type, const char *command, uint64 reward, const uint64 *ids, int count )
 	{
-		if ( !m_pO1 || !m_bReady || m_Commands.Count()>=128 ) return Reject(type);
+		if ( !m_pO1 || !m_bReady || m_Commands.Count()>=128 || !m_Attributes.Load() ) return Reject(type);
 		// Do not let the popup expire while a consuming command waits for the
 		// backend boot guard. Inventory reads and loadout readiness stay separate.
 		if ( m_flBridgeReady<=0 || Plat_FloatTime()<m_flBridgeReady )
@@ -446,7 +642,19 @@ private:
 			if ( id ) m_Transaction.SetReward(1007,id);
 		}
 		const uint64 reward=m_Transaction.Reward();
+		if ( reward && inventory->GetSOCDataForItem(reward) && !m_Attributes.Ready(reward) )
+		{
+			CSOEconItem item; inventory->GetSOCDataForItem(reward)->SerializeToProtoBufItem(item);
+			if ( m_Attributes.Apply(item) )
+			{
+				OfflineApplyInventoryPattern(item);
+				inventory->ApplyLocalEconItem(item); inventory->FinishLocalInventoryUpdate();
+			}
+		}
+		if ( !m_Attributes.Ready(reward) ) return;
 		if ( !m_Transaction.Ready(reward && inventory->GetInventoryItemByItemID(reward),consumed) ) return;
+		const std::vector<uint64_t> retiredInputs(inputs);
+		if ( !RetireConsumedInputs(reward,retiredInputs) ) return;
 		const uint32 request=m_Transaction.Request();
 		Msg("[offline inventory] transaction %u completed reward=%llu\n",request,reward);
 		if ( request==1007 && !IsUnclaimedCrateReward(reward) )
@@ -493,18 +701,27 @@ private:
 			if ( owner[i].number == 2 ) return owner[i].value == steamapicontext->SteamUser()->GetSteamID().ConvertToUint64();
 		return false;
 	}
-	bool Object( int type, const byte *data, uint32 size, bool remove )
+	bool Object( int type, const byte *data, uint32 size, bool remove, COfflineInventoryAttributes::ReceiptSnapshot *receipt=NULL )
 	{
 		CCSPlayerInventory *inventory = CSInventoryManager()->GetLocalCSInventory();
 		if ( type == CEconItem::k_nTypeID )
 		{
 			CSOEconItem item;
 			if ( !item.ParseFromArray(data,size) || !item.id() ) return false;
-			if ( remove ) { inventory->RemoveLocalEconItem(item.id()); return true; }
+			if ( remove )
+			{
+				if ( RetainPendingDeletion(item.id()) ) return false;
+				inventory->RemoveLocalEconItem(item.id()); m_Attributes.Remove(item.id()); return true;
+			}
+			if ( m_DeletedItems.Find(item.id())!=m_DeletedItems.InvalidIndex() ) return false;
+			if ( m_Delete.Active() && m_Delete.sent && m_Delete.id==item.id() ) m_Delete.removed=false;
 			for ( int i=0; i<item.equipped_state_size(); ++i )
 				if ( item.equipped_state(i).new_class() >= LOADOUT_COUNT || item.equipped_state(i).new_slot() >= LOADOUT_POSITION_COUNT ) return false;
+			m_Attributes.Apply(item,receipt);
 			OfflineNormalizeWeaponRarity(item);
+			// Explicit per-item templates retain priority over generated rewards.
 			OfflineApplyInventoryPattern(item);
+			m_Counts.Apply(item);
 			return inventory->ApplyLocalEconItem(item);
 		}
 		if ( type == CEconDefaultEquippedDefinitionInstanceClient::k_nTypeID && !remove )
@@ -561,6 +778,7 @@ private:
 		{
 			CUtlVector<uint64> present;
 			bool econSnapshot=false;
+			COfflineInventoryAttributes::ReceiptSnapshot receipt;
 			FOR_EACH_VEC(fields,i)
 			{
 				if ( fields[i].number!=2 || !fields[i].data ) continue;
@@ -578,14 +796,20 @@ private:
 						if ( !item.ParseFromArray(objects[j].data,objects[j].size) ) return;
 						present.AddToTail(item.id());
 					}
-					changed |= Object(objectType,objects[j].data,objects[j].size,false);
+					changed |= Object(objectType,objects[j].data,objects[j].size,false,type==24 ? &receipt : NULL);
 				}
 			}
 			if ( econSnapshot )
 			{
 				CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 				for ( int i=inventory->GetItemCount()-1; i>=0; --i )
-					if ( present.Find(inventory->GetItem(i)->GetItemID())==present.InvalidIndex() ) inventory->RemoveLocalEconItem(inventory->GetItem(i)->GetItemID());
+					if ( present.Find(inventory->GetItem(i)->GetItemID())==present.InvalidIndex() )
+					{
+						const uint64 id=inventory->GetItem(i)->GetItemID();
+						if ( RetainPendingDeletion(id) ) continue;
+						inventory->RemoveLocalEconItem(id); m_Attributes.Remove(id);
+					}
+				ObserveDeleteSnapshot(present);
 			}
 		}
 		if ( changed || type==24 )
@@ -594,20 +818,36 @@ private:
 			if ( type==24 ) m_bReady=true;
 			// The apply popup also listens to PersonaUpdated and would close
 			// before receiving its completion event. Publish it after confirmation.
-			if ( !m_Sticker.Active() || m_Sticker.uncertain ) NotifyOfflineInventoryUI();
-			if ( engine->IsInGame() ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
+			if ( (!m_Sticker.Active() || m_Sticker.uncertain) && (!m_Name.Active() || m_Name.uncertain)
+				&& (!m_Swap.Active() || m_Swap.uncertain) && (!m_Spray.Active() || m_Spray.uncertain)
+				&& !m_Delete.Active() && !m_Attributes.HasPendingStickerInitialization()
+				&& (!m_Transaction.Active() || m_Attributes.Ready(m_Transaction.Reward())) ) NotifyOfflineInventoryUI();
+			if ( engine->IsInGame() && !m_Delete.Active() && m_Spray.kind!=OfflineSprayMutation::Consume ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
 		}
 	}
 	static void NotifyOfflineInventoryUI();
 	ISteamGameCoordinator *m_pGC;
 	OfflineO1 m_pO1;
-	bool m_bReady;
+	bool m_bReady,m_bDeleteRecoveryLoaded;
 	double m_flBridgeReady, m_flHello, m_flCommand;
 	uint64 m_unNextReward;
 	CUtlVector<OfflineInventoryCommand> m_Commands;
 	CUtlVector<uint64> m_UnclaimedCrateRewards;
+	OfflineNameTransaction m_Name;
+	OfflineInventoryDelete m_Delete;
+	CUtlVector<uint64> m_DeletedItems;
+	CUtlVector<uint64> m_RetiredServerItems;
+	double m_flRetiredServerItem;
+	OfflineStatTrakSwap m_Swap;
+	COfflineInventoryCounts m_Counts;
+	std::vector<OfflineStatTrakEarning> m_StatTrakEarnings;
+	double m_flCountRetry, m_flCountWarning, m_flCountRefresh;
 	COfflineInventoryTransaction m_Transaction;
 	OfflineStickerTransaction m_Sticker;
+	OfflineSprayMutation m_Spray;
+	COfflineInventoryAttributes m_Attributes;
+	uint32 m_unSprayWorld;
+	std::vector<uint32> m_SprayTraceIDs;
 };
 COfflineInventory g_OfflineInventory;
 }
@@ -641,10 +881,30 @@ bool OfflineInventoryOpenCrate( uint64 keyID, uint64 crateID ) { return g_Offlin
 bool OfflineInventoryCraft( const uint64 *ids, int count, int16 recipe ) { return g_OfflineInventory.Craft(ids,count,recipe); }
 bool OfflineInventoryApplySticker( uint64 tool, uint64 item, int slot ) { return g_OfflineInventory.ApplySticker(tool,item,slot); }
 bool OfflineInventoryWearSticker( uint64 item, int slot ) { return g_OfflineInventory.WearSticker(item,slot); }
-float OfflineInventoryStickerWearLimit( float limit ) { return OfflineStickerWearLimit(limit); }
+bool OfflineInventoryNameItem( uint64 tool, uint64 item, const char *name ) { return g_OfflineInventory.NameItem(tool,item,name); }
+bool OfflineInventoryClearName( uint64 item ) { return g_OfflineInventory.ClearName(item); }
+bool OfflineInventoryDelete( uint64 item ) { return g_OfflineInventory.DeleteItem(item); }
+bool OfflineInventorySwapStatTrak( uint64 tool, uint64 first, uint64 second ) { return g_OfflineInventory.SwapStatTrak(tool,first,second); }
+bool OfflineInventoryCanSpray() { return g_OfflineInventory.CanSpray(); }
+bool OfflineInventoryUnsealSpray( uint64 item ) { return g_OfflineInventory.UnsealSpray(item); }
+bool OfflineInventoryConsumeSpray( uint64 item, const PlayerDecalDigitalSignature &trace ) { return g_OfflineInventory.ConsumeSpray(item,trace); }
 bool OfflineInventorySetItemPosition( uint64 itemID, uint32 position ) { return g_OfflineInventory.SetItemPosition(itemID,position); }
 bool OfflineInventorySetItemPositions( const CMsgSetItemPositions &positions ) { return g_OfflineInventory.SetItemPositions(positions); }
 bool OfflineInventoryIsUnclaimedCrateReward( uint64 itemID ) { return g_OfflineInventory.IsUnclaimedCrateReward(itemID); }
+bool OfflineInventoryStorePurchase( const char *references ) { return g_OfflineInventory.StorePurchase(references); }
+
+CON_COMMAND_F( csgo2019_inventory_stattrak_earned, "Persist an earned offline StatTrak event.", FCVAR_SERVER_CAN_EXECUTE | FCVAR_HIDDEN )
+{
+	// Source tags listen-server notifications as code in InternalProcessStringCmd.
+	if ( (args.Source()!=kCommandSrcNetServer && args.Source()!=kCommandSrcCode)
+		|| args.ArgC()!=7 || !engine->IsInGame() || engine->IsPlayingDemo()
+		|| !GetModuleHandleA("offline_steam_x64.dll") ) return;
+	uint64 values[6]={};
+	for ( int i=0; i<6; ++i )
+		if ( !OfflineNameUnsigned(std::string(args[i+1]),i==0 || i==2 ? ~uint64(0) : 0xffffffffull,values[i]) ) return;
+	OfflineStatTrakEarning earned={values[0],values[2],uint32(values[1]),uint32(values[3]),uint32(values[4]),uint32(values[5])};
+	g_OfflineInventory.ReceiveStatTrakEarning(earned);
+}
 
 CON_COMMAND( csgo2019_inventory_status, "Print offline inventory and equipped item IDs." )
 {

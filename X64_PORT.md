@@ -42,6 +42,7 @@ tools\build_x64.cmd all
 
 - `tools\build_x64.cmd` = `vcvarsall amd64` + MSBuild `Release|x64` + `PlatformToolset=v140` + **`VCInstallDir` 指向 VS2015 的 VC 根**。
   不传 `VCInstallDir` 时 MSBuild(VS2022) 会解析到 VS2022 的目录，vstdlib 的 x64 MASM 步骤（`getstackptr64.masm` → `$(VCInstallDir)bin\x86_amd64\ml64.exe`）会失败。
+- 隔离客户端需复制并校验 `csgo/resource/vmtcache.txt`；清单及引用的 VMT 都按 `MOD` 读取，正式资源只读回退要挂 `game+mod`，`MOD_WRITE` / 默认写路径仍指隔离目录。启动前同时检查清单哈希和手套 VMT 的 `MOD` 可读性。
 - 每次重跑 VPC 之后都要再跑一遍 `tools\fix_x64_projects.ps1`（见 §5）。它只把「仍指向 32 位路径、且 x64 版已存在」的库引用改到 `lib\public\x64\`，所以输出 `0 fix(es)` 属正常，最终以构建结果为准。
 - `zlib` 在 csgo_partner 组里但 VPC 不生成 win64 工程 → `tools\build_zlib_x64.cmd` 单独编 `lib\public\x64\libz.lib`（server / panorama / vrad / vvis 都要链它）。
 - 生成的 `*_win64.vcxproj` / `csgo_partner_win64.sln` 都是 gitignore 的，可随时重新生成。

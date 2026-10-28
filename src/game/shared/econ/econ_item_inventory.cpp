@@ -843,7 +843,9 @@ const CEconItemView* CInventoryManager::GetReferenceEconItem( itemid_t ullFauxIt
 //-----------------------------------------------------------------------------
 void CInventoryManager::DeleteItem( itemid_t iItemID, bool bRecycle )
 {
-	/** Removed for partner depot **/
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 )
+	if ( !bRecycle ) OfflineInventoryDelete( iItemID );
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -1038,7 +1040,7 @@ void CInventoryManager::BeginBackpackPositionTransaction()
 void CInventoryManager::EndBackpackPositionTransaction()
 {
 	// Official build-730 client_panorama.dll: 0x10612E20 / 0x10615920.
-#if defined( CLIENT_DLL ) && defined( CSTRIKE15 ) && defined( _WIN64 )
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 )
 	if ( m_bIsBatchingPositions && m_itemPositions.item_positions_size() > 0 &&
 		!OfflineInventorySetItemPositions( m_itemPositions ) )
 		Warning( "Unable to submit batched inventory positions to the GC.\n" );
@@ -1071,7 +1073,7 @@ void CInventoryManager::UpdateInventoryPosition( CPlayerInventory *pInventory, u
 		pPosition->set_item_id( ulItemID );
 		pPosition->set_position( unNewInventoryPos );
 	}
-#if defined( CLIENT_DLL ) && defined( CSTRIKE15 ) && defined( _WIN64 )
+#if defined( CLIENT_DLL ) && defined( CSTRIKE15 )
 	else if ( !OfflineInventorySetItemPosition( ulItemID, unNewInventoryPos ) )
 		Warning( "Unable to submit inventory position to the GC.\n" );
 #endif
@@ -2221,11 +2223,13 @@ static bool LocalEconItemAppearanceChanged( const CEconItem &previous, const CEc
 		|| previous.GetCustomPaintKitIndex() != next.GetCustomPaintKitIndex()
 		|| previous.GetCustomPaintKitSeed() != next.GetCustomPaintKitSeed()
 		|| previous.GetCustomPaintKitWear() != next.GetCustomPaintKitWear() ) return true;
-	static CSchemaAttributeDefHandle musicAttr( "music id" );
-	uint32 previousMusic = 0, nextMusic = 0;
+	static CSchemaAttributeDefHandle musicAttr( "music id" ), sprayTintAttr( "spray tint id" );
+	uint32 previousMusic = 0, nextMusic = 0, previousTint = 0, nextTint = 0;
 	previous.FindAttribute( musicAttr, &previousMusic );
 	next.FindAttribute( musicAttr, &nextMusic );
-	if ( previousMusic != nextMusic ) return true;
+	previous.FindAttribute( sprayTintAttr, &previousTint );
+	next.FindAttribute( sprayTintAttr, &nextTint );
+	if ( previousMusic != nextMusic || previousTint != nextTint ) return true;
 	for ( int slot = 0; slot < g_nNumStickerAttrs; ++slot )
 	{
 		const uint32 kit = previous.GetStickerAttributeBySlotIndexInt( slot, k_EStickerAttribute_ID, 0 );

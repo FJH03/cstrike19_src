@@ -8,6 +8,14 @@
 #include "cbase.h"
 #include "cs_player.h"
 #include "econ_item.h"
+#include "offline_inventory_kit_types.h"
+#include "inventory_name_codec.h"
+#include "offline_inventory.h"
+#if defined( _WIN32 )
+#include <windows.h>
+#undef GetObject
+#undef CreateEvent
+#endif
 #include "econ_entity_creation.h"
 #include "cs_gamerules.h"
 #include "trains.h"
@@ -3985,6 +3993,7 @@ void CCSPlayer::SprayPaint( CCSUsrMsg_PlayerDecalDigitalSignature const &msg )
 	if ( !CSGameRules() ) return;
 	if ( !msg.has_data() ) return;
 	if ( !msg.data().trace_id() ) return;
+	if ( msg.data().accountid() != m_uiAccountId || !IsFinite( msg.data().creationtime() ) ) return;
 
 	if ( !msg.data().endpos().size() )
 	{
@@ -3999,9 +4008,16 @@ void CCSPlayer::SprayPaint( CCSUsrMsg_PlayerDecalDigitalSignature const &msg )
 		if ( msg.data().equipslot() >= Q_ARRAYSIZE( m_unEquippedPlayerSprayIDs ) ) return;
 		if ( !m_unEquippedPlayerSprayIDs[ msg.data().equipslot() ] ) return;
 
-		// relax the server-side check, clients should just have a spray equipped and client message will
-		// be authoritative about spraying
-		// if ( m_unEquippedPlayerSprayIDs[ msg.data().equipslot() ] != msg.data().tx_defidx() ) return;
+		// The offline reply has no GC signature. Bind its appearance to the
+		// equipped item and retain the server's trace as the authority.
+		if ( m_unEquippedPlayerSprayIDs[ msg.data().equipslot() ] != msg.data().tx_defidx() ) return;
+		const CEconItemView *spray = Inventory() ? Inventory()->GetItemInLoadout( 0,
+			LOADOUT_POSITION_SPRAY0 + msg.data().equipslot() ) : NULL;
+		static CSchemaAttributeDefHandle hSprayTint( "spray tint id" ), hSprayCharges( "sprays remaining" );
+		uint32 tint = 0, charges = 0;
+		if ( !spray || !hSprayCharges || !spray->FindAttribute( hSprayCharges, &charges ) || !charges ) return;
+		if ( hSprayTint ) spray->FindAttribute( hSprayTint, &tint );
+		if ( tint != msg.data().tint_id() ) return;
 		if ( fabs( gpGlobals->curtime - msg.data().creationtime() ) > 10 ) return;
 
 		//
@@ -4056,6 +4072,12 @@ void CCSPlayer::SprayPaint( CCSUsrMsg_PlayerDecalDigitalSignature const &msg )
 	}
 	else
 	{
+		// Check vector lengths before InitFromMsg/debug output accesses them.
+		if ( !BValidateClientPlayerDecalSignature( msg.data() )
+			|| fabs( gpGlobals->curtime - msg.data().creationtime() ) > 30 ) return;
+		for ( int axis = 0; axis < 3; ++axis )
+			if ( !IsFinite( msg.data().startpos( axis ) ) || !IsFinite( msg.data().endpos( axis ) )
+				|| !IsFinite( msg.data().right( axis ) ) || !IsFinite( msg.data().normal( axis ) ) ) return;
 		// We should have this user's request in the vector
 		CCSGameRules::ServerPlayerDecalData_t data;
 		data.m_unAccountID = m_uiAccountId;
@@ -4064,6 +4086,9 @@ void CCSPlayer::SprayPaint( CCSUsrMsg_PlayerDecalDigitalSignature const &msg )
 			int idx = CSGameRules()->m_arrServerPlayerDecalData.Find( data );
 			if ( idx < 0 )
 				return;
+			// Preserve the original traced geometry. Equality includes all trace
+			// fields except GC time; removal makes a completed reply one-shot.
+			data = CSGameRules()->m_arrServerPlayerDecalData[ idx ];
 			CSGameRules()->m_arrServerPlayerDecalData.FastRemove( idx );
 		}
 
@@ -5476,18 +5501,27 @@ void CCSPlayer::PostThink()
 	if ( m_bNeedToUpdatePlayerSprayFromInventory )
 	{
 		m_bNeedToUpdatePlayerSprayFromInventory = false;
+		static CSchemaItemDefHandle sprayPaint( "spraypaint" );
+		static CSchemaAttributeDefHandle chargesAttr( "sprays remaining" );
 		COMPILE_TIME_ASSERT( ARRAYSIZE( m_unEquippedPlayerSprayIDs ) == ( LOADOUT_POSITION_SPRAY0 /*LOADOUT_POSITION_SPRAY3*/ + 1 - LOADOUT_POSITION_SPRAY0 ) );
 		for ( int iSprayLoadoutSlot = LOADOUT_POSITION_SPRAY0; iSprayLoadoutSlot <= LOADOUT_POSITION_SPRAY0 /*LOADOUT_POSITION_SPRAY3*/; ++ iSprayLoadoutSlot )
 		{
 			bool bHasEquippedPlayerSpray = false;
 			if ( CEconItemView const *pItemViewEquipped = Inventory()->GetItemInLoadout( 0, iSprayLoadoutSlot ) )
 			{
-				if ( pItemViewEquipped && pItemViewEquipped->IsValid() )
+				uint32 charges = 0;
+				if ( pItemViewEquipped->IsValid() && sprayPaint && chargesAttr
+					&& pItemViewEquipped->GetItemIndex() == sprayPaint->GetDefinitionIndex()
+					&& pItemViewEquipped->FindAttribute( chargesAttr, &charges ) && charges )
 				{
 					if ( uint32 unStickerKitID = pItemViewEquipped->GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 ) )
 					{
-						m_unEquippedPlayerSprayIDs[ iSprayLoadoutSlot - LOADOUT_POSITION_SPRAY0 ] = unStickerKitID;
-						bHasEquippedPlayerSpray = true;
+						const CStickerKit *kit = unStickerKitID <= 65535 ? GetItemSchema()->GetStickerKitDefinition( unStickerKitID ) : NULL;
+						if ( OfflineInventoryIsGraffitiKit( kit ) )
+						{
+							m_unEquippedPlayerSprayIDs[ iSprayLoadoutSlot - LOADOUT_POSITION_SPRAY0 ] = unStickerKitID;
+							bHasEquippedPlayerSpray = true;
+						}
 					}
 				}
 			}
@@ -14141,6 +14175,21 @@ struct OfflineLoadoutSticker_t
 	float wear, scale, rotation;
 };
 
+struct OfflineLoadoutSpray_t
+{
+	bool present;
+	uint32 kit, tint, charges;
+};
+
+struct OfflineLoadoutProvenance_t
+{
+	bool present;
+	uint32 quality, mask, values[5];
+};
+
+static const char *s_OfflineLoadoutProvenanceNames[] = { "tournament event id", "tournament event stage id", "tournament event team0 id",
+	"tournament event team1 id", "tournament mvp account id" };
+
 static bool ParseOfflineLoadoutUnsigned( const char *text, uint32 &value )
 {
 	if ( !text || !*text ) return false;
@@ -14150,6 +14199,21 @@ static bool ParseOfflineLoadoutUnsigned( const char *text, uint32 &value )
 		if ( *p < '0' || *p > '9' ) return false;
 		const uint32 digit = *p - '0';
 		if ( parsed > ( 0xffffffffu - digit ) / 10 ) return false;
+		parsed = parsed * 10 + digit;
+	}
+	value = parsed;
+	return true;
+}
+
+static bool ParseOfflineLoadoutItemID( const char *text, itemid_t &value )
+{
+	if ( !text || !*text ) return false;
+	itemid_t parsed = 0;
+	for ( const char *p = text; *p; ++p )
+	{
+		if ( *p < '0' || *p > '9' ) return false;
+		const itemid_t digit = *p - '0';
+		if ( parsed > ( ~itemid_t( 0 ) - digit ) / 10 ) return false;
 		parsed = parsed * 10 + digit;
 	}
 	value = parsed;
@@ -14166,16 +14230,38 @@ static bool ParseOfflineLoadoutFloat( const char *text, float &value )
 	return IsFinite( value );
 }
 
+static bool ParseOfflineLoadoutSpray( const CCommand &args, const CCStrike15ItemDefinition *definition,
+	int team, int slot, OfflineLoadoutSpray_t &spray, int endArguments = -1 )
+{
+	if ( endArguments < 0 ) endArguments = args.ArgC();
+	static CSchemaItemDefHandle sprayPaint( "spraypaint" );
+	static CSchemaAttributeDefHandle tintAttr( "spray tint id" ), chargesAttr( "sprays remaining" );
+	const CSchemaAttributeDefHandle &kitAttr = GetStickerAttributeDefHandle( 0, k_EStickerAttribute_ID );
+	if ( endArguments != 15 || V_strcmp( args[11], "spray" ) || team != 0 || slot != LOADOUT_POSITION_SPRAY0
+		|| !sprayPaint || definition->GetDefinitionIndex() != sprayPaint->GetDefinitionIndex()
+		|| !kitAttr || kitAttr->IsStoredAsFloat() || !tintAttr || tintAttr->IsStoredAsFloat()
+		|| !chargesAttr || chargesAttr->IsStoredAsFloat()
+		|| !ParseOfflineLoadoutUnsigned( args[12], spray.kit ) || !spray.kit || spray.kit > 65535
+		|| !ParseOfflineLoadoutUnsigned( args[13], spray.tint ) || ( spray.tint & 0xe0000000u )
+		|| ( spray.tint && ( !uint8( spray.tint ) || !GetItemSchema()->GetGraffitiTintDefinitionByID( uint8( spray.tint ) ) ) )
+		|| !ParseOfflineLoadoutUnsigned( args[14], spray.charges ) ) return false;
+	const CStickerKit *kit = GetItemSchema()->GetStickerKitDefinition( spray.kit );
+	if ( !OfflineInventoryIsGraffitiKit( kit ) ) return false;
+	spray.present = true;
+	return true;
+}
+
 static bool ParseOfflineLoadoutStickers( const CCommand &args, const CCStrike15ItemDefinition *definition,
-	OfflineLoadoutSticker_t *stickers, uint32 &count )
+	OfflineLoadoutSticker_t *stickers, uint32 &count, int endArguments = -1 )
 {
 	count = 0;
+	if ( endArguments < 0 ) endArguments = args.ArgC();
 	// Older clients did not append sticker data. Preserve that format and any
 	// previously received sticker attributes instead of interpreting missing data as a wipe.
-	if ( args.ArgC() == 10 || args.ArgC() == 11 ) return true;
-	if ( args.ArgC() < 13 || V_strcmp( args[11], "stickers" )
+	if ( endArguments == 10 || endArguments == 11 ) return true;
+	if ( endArguments < 13 || V_strcmp( args[11], "stickers" )
 		|| !ParseOfflineLoadoutUnsigned( args[12], count ) || !count || count > g_nNumStickerAttrs
-		|| count != uint32( definition->GetNumSupportedStickerSlots() ) || args.ArgC() != 13 + 4 * int( count ) ) return false;
+		|| count != uint32( definition->GetNumSupportedStickerSlots() ) || endArguments != 13 + 4 * int( count ) ) return false;
 	for ( uint32 slot = 0; slot < count; ++slot )
 	{
 		OfflineLoadoutSticker_t &sticker = stickers[slot];
@@ -14190,7 +14276,7 @@ static bool ParseOfflineLoadoutStickers( const CCommand &args, const CCStrike15I
 			continue;
 		}
 		const CStickerKit *kit = GetItemSchema()->GetStickerKitDefinition( sticker.kit );
-		if ( !kit || !V_strncmp( kit->sName.String(), "spray_", 6 )
+		if ( !kit || OfflineInventoryIsGraffitiKit( kit )
 			|| !IsFinite( kit->flScaleMax ) || !IsFinite( kit->flScaleMin )
 			|| kit->flScaleMax <= 0 || kit->flScaleMax > kit->flScaleMin
 			|| ( sticker.scale != 1 && ( sticker.scale < kit->flScaleMax || sticker.scale > kit->flScaleMin ) ) ) return false;
@@ -14201,6 +14287,143 @@ static bool ParseOfflineLoadoutStickers( const CCommand &args, const CCStrike15I
 		}
 	}
 	return true;
+}
+
+static bool ParseOfflineLoadoutProvenance( const CCommand &args, uint32 stattrak,
+	OfflineLoadoutProvenance_t &provenance, int &endArguments, int totalArguments = -1 )
+{
+	provenance.present = false;
+	endArguments = totalArguments < 0 ? args.ArgC() : totalArguments;
+	const int first = endArguments - 8;
+	if ( first < 11 || V_strcmp( args[first], "provenance" ) ) return true;
+	if ( stattrak > 1 || !ParseOfflineLoadoutUnsigned( args[first+1], provenance.quality )
+		|| ( provenance.quality != AE_UNIQUE && provenance.quality != AE_STRANGE && provenance.quality != AE_TOURNAMENT )
+		|| ( provenance.quality == AE_STRANGE ) != bool( stattrak )
+		|| !ParseOfflineLoadoutUnsigned( args[first+2], provenance.mask ) || provenance.mask > 31
+		|| ( provenance.quality != AE_TOURNAMENT && provenance.mask ) ) return false;
+	for ( int i = 0; i < ARRAYSIZE( s_OfflineLoadoutProvenanceNames ); ++i )
+	{
+		const CSchemaAttributeDefHandle attribute( s_OfflineLoadoutProvenanceNames[i] );
+		if ( !attribute || !attribute->IsStoredAsInteger() || !attribute->GetAttributeType()
+			|| !ParseOfflineLoadoutUnsigned( args[first+3+i], provenance.values[i] )
+			|| ( !( provenance.mask & ( 1u << i ) ) && provenance.values[i] ) ) return false;
+	}
+	provenance.present = true;
+	endArguments = first;
+	return true;
+}
+
+static bool ParseOfflineLoadoutName( const CCommand &args, char *name, size_t nameSize,
+	bool &present, int &endArguments )
+{
+	present = false;
+	endArguments = args.ArgC();
+	if ( endArguments < 13 || V_strcmp( args[endArguments-2], "nameh" ) ) return true;
+	if ( !InventoryNameDecodeHex( args[endArguments-1], name, nameSize ) ) return false;
+	present = true;
+	endArguments -= 2;
+	return true;
+}
+
+static void RefreshOfflineLoadoutName( CCSPlayer *player, itemid_t itemID, const char *name )
+{
+	CSteamID owner;
+	if ( !player->GetSteamID( &owner ) ) return;
+	for ( int i=0; i<MAX_WEAPONS; ++i )
+	{
+		CWeaponCSBase *weapon = dynamic_cast<CWeaponCSBase *>( player->GetWeapon( i ) );
+		CEconItemView *view = weapon ? weapon->GetAttributeContainer()->GetItem() : NULL;
+		if ( !view || view->GetItemID() != itemID || view->GetAccountID() != owner.GetAccountID() ) continue;
+		// Issued weapons own independent attribute snapshots. Change only their
+		// name; an inventory update must not repaint or resticker a held weapon.
+		if ( CEconItem *snapshot = view->GetSOCData() ) snapshot->SetCustomName( name );
+		view->UpdateNetworkedCustomName();
+	}
+}
+
+static void RefreshOfflineLoadoutStatTrak( CCSPlayer *player, itemid_t itemID, uint32 count, uint32 scoreType )
+{
+	CSteamID owner;
+	static CSchemaAttributeDefHandle killEater( "kill eater" ), killEaterType( "kill eater score type" );
+	if ( !player->GetSteamID( &owner ) || !killEater || !killEaterType
+		|| !killEater->IsStoredAsInteger() || !killEaterType->IsStoredAsInteger() ) return;
+	for ( int i=0; i<MAX_WEAPONS; ++i )
+	{
+		CWeaponCSBase *weapon = dynamic_cast<CWeaponCSBase *>( player->GetWeapon( i ) );
+		CEconItemView *view = weapon ? weapon->GetAttributeContainer()->GetItem() : NULL;
+		if ( !view || view->GetItemID() != itemID || view->GetAccountID() != owner.GetAccountID() ) continue;
+		CEconItem *snapshot = view->GetSOCData();
+		uint32 previous=0, previousType=0;
+		if ( !snapshot || !snapshot->FindAttribute( killEater, &previous )
+			|| !snapshot->FindAttribute( killEaterType, &previousType ) || previousType != scoreType || previous == count ) continue;
+		// A counter swap changes this item's score without repainting the held
+		// weapon or replacing its independent name/sticker/appearance snapshot.
+		snapshot->SetDynamicAttributeValue( killEater, count );
+		snapshot->SetSOUpdateFrame( gpGlobals->framecount );
+		float bits=0; V_memcpy( &bits, &count, sizeof( bits ) );
+		view->UpdateNetworkedDynamicAttributesForDemos( killEater->GetDefinitionIndex(), bits );
+		view->m_bKillEaterTypesCached=false;
+		view->m_nKillEaterValuesCacheFrame=-2;
+		view->NetworkStateChanged();
+	}
+}
+
+#include "offline_inventory_stattrak_earned.inc"
+
+static bool ApplyOfflineStatTrakCounterReport( CCSPlayer *player, itemid_t itemID, uint32 definition,
+	uint32 count, uint32 scoreType )
+{
+	CSteamID owner;
+	if ( !itemID || CombinedItemIdIsDefIndexAndPaint(itemID) || !definition || definition>65535 || scoreType>1
+		|| !player->GetSteamID(&owner) ) return false;
+	CCSPlayerInventory *inventory=player->Inventory();
+	if ( !inventory || GetSteamIDFromSOID(inventory->GetOwner()).GetAccountID()!=owner.GetAccountID() ) return false;
+	static CSchemaAttributeDefHandle killEater( "kill eater" ), killEaterType( "kill eater score type" );
+	if ( !killEater || !killEaterType || !killEater->IsStoredAsInteger() || !killEaterType->IsStoredAsInteger() ) return false;
+	const CEconItem *stored=inventory->GetSOCDataForItem(itemID), *source=stored;
+	if ( !source )
+	{
+		for ( int i=0; i<MAX_WEAPONS; ++i )
+		{
+			CWeaponCSBase *weapon=dynamic_cast<CWeaponCSBase *>(player->GetWeapon(i));
+			const CEconItemView *view=weapon ? weapon->GetEconItemView() : NULL;
+			if ( view && view->GetItemID()==itemID && view->GetItemIndex()==definition
+				&& view->GetAccountID()==owner.GetAccountID() )
+			{
+				source=view->GetSOCData();
+				if ( source ) break;
+			}
+		}
+	}
+	uint32 previous=0, previousType=0;
+	if ( !source || source->GetItemID()!=itemID || source->GetAccountID()!=owner.GetAccountID() || source->GetDefinitionIndex()!=definition
+		|| !source->FindAttribute(killEater,&previous) || !source->FindAttribute(killEaterType,&previousType)
+		|| previousType!=scoreType ) return false;
+	if ( !PreserveOfflineEarnedStatTrakReport(player,itemID,definition,scoreType,true,count) ) return false;
+	if ( stored && previous!=count )
+	{
+		CSOEconItem updated; stored->SerializeToProtoBufItem(updated);
+		bool found=false;
+		for ( int i=0; i<updated.attribute_size(); ++i )
+			if ( updated.attribute(i).def_index()==killEater->GetDefinitionIndex() )
+			{
+				CSOEconItemAttribute *attribute=updated.mutable_attribute(i);
+				attribute->clear_value(); attribute->set_value_bytes(&count,sizeof(count)); found=true;
+			}
+		if ( !found || !inventory->ApplyLocalEconItem(updated) ) return false;
+	}
+	RefreshOfflineLoadoutStatTrak(player,itemID,count,scoreType);
+	return true;
+}
+
+CON_COMMAND_F( csgo2019_inventory_stattrak_update, "Update an existing offline item's StatTrak count.", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
+{
+	CCSPlayer *player=ToCSPlayer(UTIL_GetCommandClient());
+	itemid_t itemID=0; uint32 definition=0, count=0, scoreType=0;
+	if ( !player || args.ArgC()!=5 || !ParseOfflineLoadoutItemID(args[1],itemID)
+		|| !ParseOfflineLoadoutUnsigned(args[2],definition) || !ParseOfflineLoadoutUnsigned(args[3],count)
+		|| !ParseOfflineLoadoutUnsigned(args[4],scoreType) ) return;
+	ApplyOfflineStatTrakCounterReport(player,itemID,definition,count,scoreType);
 }
 
 CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadout slot sub position> <itemid>", FCVAR_GAMEDLL_FOR_REMOTE_CLIENTS )
@@ -14238,7 +14461,8 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	if ( nSlot < 0 )
 		return;
 
-	const itemid_t unItemID = Q_atoui64( args.Arg( 3 ) );
+	itemid_t unItemID = 0;
+	if ( !ParseOfflineLoadoutItemID( args.Arg( 3 ), unItemID ) ) return;
 
 	CCSPlayerInventory *pInventory = pPlayer->Inventory();
 	if ( !pInventory )
@@ -14252,20 +14476,48 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	if ( args.ArgC() >= 10
 		&& !CombinedItemIdIsDefIndexAndPaint(unItemID) && unItemID )
 	{
-		int def=atoi(args[4]), paint=atoi(args[5]);
-		float wear=atof(args[6]), seed=atof(args[7]);
-		uint32 music=args.ArgC() >= 11 ? uint32(strtoul(args[10],NULL,10)) : 0;
+		uint32 def=0, paint=0, stattrak=0, kills=0, music=0;
+		float wear=0, seed=0;
+		if ( !ParseOfflineLoadoutUnsigned( args[4], def ) || !def || def > 65535
+			|| !ParseOfflineLoadoutUnsigned( args[5], paint ) || paint > 65535
+			|| !ParseOfflineLoadoutFloat( args[6], wear ) || !ParseOfflineLoadoutFloat( args[7], seed )
+			|| !ParseOfflineLoadoutUnsigned( args[8], stattrak ) || stattrak > 1
+			|| !ParseOfflineLoadoutUnsigned( args[9], kills )
+			|| ( args.ArgC() >= 11 && !ParseOfflineLoadoutUnsigned( args[10], music ) ) ) return;
 		const CCStrike15ItemDefinition *definition=dynamic_cast<const CCStrike15ItemDefinition *>(GetItemSchema()->GetItemDefinition(def));
-		if ( def<=0 || def>65535 || paint>65535 || !definition || !definition->CanBeUsedByTeam(nTeam)
+		if ( !definition || !definition->CanBeUsedByTeam(nTeam)
 			|| definition->GetLoadoutSlot(nTeam)!=nSlot || !IsFinite(wear) || !IsFinite(seed)
-			|| wear<0 || wear>1 || seed<0 || seed>1000 || paint<0
+			|| wear<0 || wear>1 || seed<0 || seed>1000
 			|| (paint && !GetItemSchema()->GetPaintKitDefinition(paint))
 			|| (music && (nSlot != LOADOUT_POSITION_MUSICKIT || !GetItemSchema()->GetMusicDefinition(music))) ) return;
 		OfflineLoadoutSticker_t stickers[g_nNumStickerAttrs];
 		uint32 stickerCount = 0;
-		if ( !ParseOfflineLoadoutStickers( args, definition, stickers, stickerCount ) ) return;
+		OfflineLoadoutProvenance_t provenance = {};
+		char customName[MAX_ITEM_CUSTOM_NAME_DATABASE_SIZE] = {};
+		bool namePresent = false;
+		int reportArguments = args.ArgC(), endArguments = args.ArgC();
+		if ( !ParseOfflineLoadoutName( args, customName, sizeof( customName ), namePresent, reportArguments )
+			|| !ParseOfflineLoadoutProvenance( args, stattrak, provenance, endArguments, reportArguments )
+			|| ( provenance.present && ( ( nTeam != TEAM_TERRORIST && nTeam != TEAM_CT )
+				|| nSlot < LOADOUT_POSITION_SECONDARY0 || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON
+				|| def >= 500 || !paint || music ) ) ) return;
+		OfflineLoadoutSpray_t spray = {};
+		if ( endArguments > 11 && !V_strcmp( args[11], "spray" ) )
+		{
+			if ( !ParseOfflineLoadoutSpray( args, definition, nTeam, nSlot, spray, endArguments ) ) return;
+		}
+		else
+		{
+			// Graffiti reports may omit the extension for legacy compatibility,
+			// but must never pass through the weapon-sticker replacement path.
+			if ( endArguments > 11 && nSlot == LOADOUT_POSITION_SPRAY0 ) return;
+			if ( !ParseOfflineLoadoutStickers( args, definition, stickers, stickerCount, endArguments ) ) return;
+		}
 		const CEconItemAttributeDefinition *musicAttr=GetItemSchema()->GetAttributeDefinitionByName("music id");
+		static CSchemaAttributeDefHandle sprayTintAttr( "spray tint id" ), sprayChargesAttr( "sprays remaining" );
+		const CSchemaAttributeDefHandle &sprayKitAttr = GetStickerAttributeDefHandle( 0, k_EStickerAttribute_ID );
 		if ( music && !musicAttr ) return;
+		if ( !PreserveOfflineEarnedStatTrakReport(pPlayer,unItemID,def,music ? 1 : 0,stattrak!=0,kills) ) return;
 		CSOEconItem item, saved;
 		if ( const CEconItem *previous=pInventory->GetSOCDataForItem(unItemID) )
 		{
@@ -14278,6 +14530,15 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 				const uint32 index = item.attribute(i).def_index();
 				bool replace = index == 6 || index == 7 || index == 8 || index == 80 || index == 81
 					|| ( musicAttr && index == musicAttr->GetDefinitionIndex() );
+				if ( spray.present )
+					replace = replace || index == sprayKitAttr->GetDefinitionIndex()
+						|| index == sprayTintAttr->GetDefinitionIndex() || index == sprayChargesAttr->GetDefinitionIndex();
+				if ( provenance.present )
+					for ( int a = 0; a < ARRAYSIZE( s_OfflineLoadoutProvenanceNames ); ++a )
+					{
+						const CSchemaAttributeDefHandle attribute( s_OfflineLoadoutProvenanceNames[a] );
+						replace = replace || index == attribute->GetDefinitionIndex();
+					}
 				if ( stickerCount )
 					for ( int slot = 0; slot < g_nNumStickerAttrs; ++slot )
 						for ( int type = 0; type < k_EStickerAttribute_Count; ++type )
@@ -14291,23 +14552,46 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		}
 		item.set_id(unItemID); item.set_account_id(GetSteamIDFromSOID(pInventory->GetOwner()).GetAccountID());
 		item.set_def_index(def); item.set_level(1); item.set_quantity(1);
-		item.set_quality(atoi(args[8]) ? AE_STRANGE : AE_UNIQUE);
+		if ( namePresent )
+		{
+			if ( customName[0] ) item.set_custom_name( customName );
+			else item.clear_custom_name();
+			// CEconItem can also carry the name as a schema string attribute.
+			// Clear that older representation when an explicit name is supplied.
+			static CSchemaAttributeDefHandle nameAttribute( "custom name attr" );
+			if ( nameAttribute )
+				for ( int i=item.attribute_size()-1; i>=0; --i )
+					if ( item.attribute(i).def_index() == nameAttribute->GetDefinitionIndex() )
+						item.mutable_attribute()->DeleteSubrange( i, 1 );
+		}
+		item.set_quality( provenance.present ? provenance.quality
+			: !stattrak && saved.quality() == AE_TOURNAMENT ? AE_TOURNAMENT : stattrak ? AE_STRANGE : AE_UNIQUE );
 		const int attrIDs[]={6,7,8}; const float attrValues[]={float(paint),seed,wear};
 		for ( int i=0; i<3; ++i )
 		{
 			CSOEconItemAttribute *attr=item.add_attribute(); attr->set_def_index(attrIDs[i]);
 			attr->set_value_bytes(&attrValues[i],sizeof(float));
 		}
-		if ( atoi(args[8]) )
+		if ( stattrak )
 		{
-			uint32 kills=uint32(strtoul(args[9],NULL,10));
 			CSOEconItemAttribute *attr=item.add_attribute(); attr->set_def_index(80); attr->set_value_bytes(&kills,sizeof(kills));
-			uint32 type=0; attr=item.add_attribute(); attr->set_def_index(81); attr->set_value_bytes(&type,sizeof(type));
+			uint32 type=music ? 1 : 0; attr=item.add_attribute(); attr->set_def_index(81); attr->set_value_bytes(&type,sizeof(type));
 		}
 		if ( music )
 		{
 			CSOEconItemAttribute *attr=item.add_attribute();
 			attr->set_def_index(musicAttr->GetDefinitionIndex()); attr->set_value_bytes(&music,sizeof(music));
+		}
+		if ( spray.present )
+		{
+			const uint32 values[] = { spray.kit, spray.tint, spray.charges };
+			const uint32 attributes[] = { sprayKitAttr->GetDefinitionIndex(),
+				sprayTintAttr->GetDefinitionIndex(), sprayChargesAttr->GetDefinitionIndex() };
+			for ( int i = 0; i < ARRAYSIZE( values ); ++i )
+			{
+				CSOEconItemAttribute *attr=item.add_attribute();
+				attr->set_def_index( attributes[i] ); attr->set_value_bytes( &values[i], sizeof( values[i] ) );
+			}
 		}
 		for ( uint32 slot = 0; slot < stickerCount; ++slot )
 		{
@@ -14323,6 +14607,15 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 				else attr->set_value_bytes(&values[type-1],sizeof(float));
 			}
 		}
+		if ( provenance.present )
+			for ( int a = 0; a < ARRAYSIZE( s_OfflineLoadoutProvenanceNames ); ++a )
+			{
+				if ( !( provenance.mask & ( 1u << a ) ) ) continue;
+				const CSchemaAttributeDefHandle attribute( s_OfflineLoadoutProvenanceNames[a] );
+				CSOEconItemAttribute *attr = item.add_attribute();
+				attr->set_def_index( attribute->GetDefinitionIndex() );
+				attr->set_value_bytes( &provenance.values[a], sizeof( provenance.values[a] ) );
+			}
 		// This command updates one team, while ApplyLocalEconItem replaces
 		// the whole SO. Retain the item's equipment on the other teams.
 		for ( int i=0; i<saved.equipped_state_size(); ++i )
@@ -14332,8 +14625,11 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 		equipped->set_new_class(nTeam); equipped->set_new_slot(nSlot);
 		if ( pInventory->ApplyLocalEconItem(item) )
 		{
+			if ( namePresent ) RefreshOfflineLoadoutName( pPlayer, unItemID, customName );
+			if ( stattrak ) RefreshOfflineLoadoutStatTrak( pPlayer, unItemID, kills, music ? 1 : 0 );
 			pPlayer->OnOfflineLoadoutSlotReceived(nTeam,nSlot);
 			if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
+			if ( nTeam == 0 && nSlot == LOADOUT_POSITION_SPRAY0 ) pPlayer->UpdateEquippedPlayerSprayFromInventory();
 			if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
 				pPlayer->GiveDefaultWearables();
 		}
@@ -14374,6 +14670,7 @@ CON_COMMAND_F( csgo2019_loadout_set, "csgo2019_loadout_set <t|ct|noteam> <loadou
 	pInventory->SetDefaultEquippedDefinitionItemBySlot( nTeam, nSlot, nDefIndex );
 	pPlayer->OnOfflineLoadoutSlotReceived(nTeam,nSlot);
 	if ( nSlot == LOADOUT_POSITION_MUSICKIT ) pPlayer->UpdateEquippedMusicFromInventory();
+	if ( nTeam == 0 && nSlot == LOADOUT_POSITION_SPRAY0 ) pPlayer->UpdateEquippedPlayerSprayFromInventory();
 	if ( nSlot == LOADOUT_POSITION_CLOTHING_HANDS && nTeam == pPlayer->GetTeamNumber() && pPlayer->IsAlive() )
 		pPlayer->GiveDefaultWearables();
 
@@ -17621,8 +17918,14 @@ void CCSPlayer::IncrementNumMVPs( CSMvpReason_t mvpReason )
 	CCS_GameStats.Event_MVPEarned( this );
 	IGameEvent *mvpEvent = gameeventmanager->CreateEvent( "round_mvp" );
 
-	CSteamID OwnerSteamID;
-	uint32 unMusicKitMVPs = 0; // this will remain zero if we fail to send the stat increment to GC
+	uint32 unMusicKitMVPs = 0;
+	CCSPlayerInventory *inventory = Inventory();
+	CEconItemView *music = inventory ? const_cast< CEconItemView * >(
+		inventory->GetItemInLoadout( 0, LOADOUT_POSITION_MUSICKIT ) ) : NULL;
+	// Earning the MVP is independent of allocating its presentation event.
+	// The existing counter path validates ownership/type and persists via the client.
+	if ( music && music->IsValid() )
+		EconEntity_OnOwnerKillEaterEvent( music, this, NULL, kKillEaterEvent_MVPs, 1, &unMusicKitMVPs );
 
 	if ( mvpEvent )
 	{

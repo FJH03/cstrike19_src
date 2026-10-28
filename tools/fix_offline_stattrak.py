@@ -31,6 +31,10 @@ def offset_for_rva(data, rva):
 
 def fix(path):
     previous = path.read_bytes()
+    # The later graffiti patch retains both StatTrak changes unchanged.
+    if hashlib.sha256(previous).hexdigest() == '4863e7e9ef3a82ff57eb1a2a810ff48332bfd9600a4461c7053e768cc440d2a2':
+        print('Already fixed:', path)
+        return
     data = bytearray(previous)
     changes = [(offset_for_rva(data, rva), old, new) for rva, old, new in PATCHES]
     if all(data[offset:offset + len(new)] == new for offset, old, new in changes):

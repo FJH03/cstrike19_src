@@ -32,14 +32,19 @@
 #include "cs_gamerules.h"
 #include "econ_item.h"
 #include "offline_inventory.h"
-#if defined( CLIENT_DLL ) && defined( _WIN64 )
+#if defined( CLIENT_DLL )
 #include "offline_inventory_transaction.h"
 #include "offline_inventory_sticker_state.h"
+#include "offline_inventory_name_state.h"
+#include "offline_inventory_stattrak_swap_state.h"
+#include "offline_inventory_stattrak_counts.h"
 #include <time.h>
-#include "steam/isteamgamecoordinator.h"
 #include "tier1/utlstring.h"
+#if defined( _WIN32 )
+#include "steam/isteamgamecoordinator.h"
 #include <windows.h>
 #undef GetObject
+#endif
 #endif
 #include "game_item_schema.h"
 
@@ -60,7 +65,40 @@
 
 using namespace GCSDK;
 
-#if defined( CLIENT_DLL ) && defined( _WIN64 )
+#if defined( CLIENT_DLL )
+// Schema rules and query APIs are independent of the platform transport.
+namespace
+{
+#include "offline_inventory_rewards.inc"
+}
+
+bool OfflineInventoryCanDelete( uint64 id )
+{
+	if ( !OfflineStatTrakCountsState::RealID(id) || !steamapicontext || !steamapicontext->SteamUser() ) return false;
+	CCSPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
+	const CEconItemView *item=inventory ? inventory->GetInventoryItemByItemID(id) : NULL;
+	const CEconItemDefinition *definition=item ? item->GetStaticData() : NULL;
+	const CEconItem *data=item ? inventory->GetSOCDataForItem(id) : NULL;
+	const uint32 account=steamapicontext->SteamUser()->GetSteamID().GetAccountID();
+	static CSchemaAttributeDefHandle season("season access");
+	return definition && data && account && item->GetItemID()==id && item->GetAccountID()==account
+		&& data->GetAccountID()==account && !data->GetInUse() && item->GetItemQuantity()>0
+		&& item->GetOrigin()!=kEconItemOrigin_PreviewItem && item->GetQuality()!=AE_SELFMADE
+		&& (definition->GetCapabilities() & ITEM_CAP_CAN_DELETE)
+		&& !(season && ::FindAttribute(item,season)) && definition->GetRawDefinition()
+		&& V_strncmp(definition->GetRawDefinition()->GetString("item_slot",""),"flair",5);
+}
+
+bool OfflineInventoryCanPurchaseStoreItem( uint64 referenceID )
+{
+	OfflineInventoryReward reward;
+	return OfflineInventoryResolveStorePurchase(referenceID,reward);
+}
+
+float OfflineInventoryStickerWearLimit( float limit ) { return OfflineStickerWearLimit(limit); }
+#endif
+
+#if defined( CLIENT_DLL ) && defined( _WIN32 )
 #include "offline_inventory_client.inc"
 #elif defined( CLIENT_DLL )
 bool OfflineInventoryReadyForLoadout() { return true; }
@@ -69,7 +107,17 @@ bool OfflineInventoryOpenCrate( uint64, uint64 ) { return false; }
 bool OfflineInventoryCraft( const uint64 *, int, int16 ) { return false; }
 bool OfflineInventoryApplySticker( uint64, uint64, int ) { return false; }
 bool OfflineInventoryWearSticker( uint64, int ) { return false; }
-float OfflineInventoryStickerWearLimit( float limit ) { return limit; }
+bool OfflineInventoryCanSpray() { return false; }
+bool OfflineInventoryUnsealSpray( uint64 ) { return false; }
+bool OfflineInventoryConsumeSpray( uint64, const PlayerDecalDigitalSignature & ) { return false; }
+bool OfflineInventoryDelete( uint64 ) { return false; }
+bool OfflineInventoryNameItem( uint64, uint64, const char * ) { return false; }
+bool OfflineInventoryClearName( uint64 ) { return false; }
+bool OfflineInventorySwapStatTrak( uint64, uint64, uint64 ) { return false; }
+bool OfflineInventorySetItemPosition( uint64, uint32 ) { return false; }
+bool OfflineInventorySetItemPositions( const CMsgSetItemPositions & ) { return false; }
+bool OfflineInventoryIsUnclaimedCrateReward( uint64 ) { return false; }
+bool OfflineInventoryStorePurchase( const char * ) { return false; }
 #endif
 
 #ifdef CLIENT_DLL

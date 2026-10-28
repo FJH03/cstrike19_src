@@ -87,6 +87,7 @@
     #include "props.h"
 	#include "hltvdirector.h"
 	#include "econ_gcmessages.h"
+	#include "offline_inventory.h"
 	#include "env_cascade_light.h"
 	#include "world.h"
 	#include "items.h"
@@ -6455,69 +6456,15 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
   
 	bool EconEntity_OnOwnerKillEaterEvent( CEconItemView *pEconItemView, CCSPlayer *pOwner, CCSPlayer *pVictim, kill_eater_event_t eEventType, int iAmount /*= 1*/, uint32 *pNewValue /* = NULL */ )
 	{
-		if ( pNewValue )
-			*pNewValue = 0;
-
-		// Kill-eater weapons.
-		if ( !pEconItemView )
-			return false;
-
-		if ( !pOwner )
-			return false;
-
-		// Ignore events where we're affecting ourself.
-		if ( pOwner == pVictim )
-			return false;
-
-		// Always require that we have at least the base kill eater attribute before sending any messages
-		// to the GC.
-		static CSchemaAttributeDefHandle pAttr_KillEater( "kill eater" );
-		if ( !pEconItemView->FindAttribute( pAttr_KillEater ) )
-			return false;
-
-		// Don't bother sending a message to the GC if either party is a bot, unless we're tracking events against
-		// bots specifically.
-		CSteamID KillerSteamID, VictimSteamID;
-		if ( !pOwner->GetSteamID( &KillerSteamID ) )
-			return false;
-
-		// comment this out to have StatTrak count bot kills
-		if ( pVictim && !pVictim->GetSteamID( &VictimSteamID ) )
-			return false;
-
-		// we don't want to increment the killeater if the weapon owner is not the killer
-		if ( pEconItemView->GetAccountID() != KillerSteamID.GetAccountID() )
-			return false;
-
-		// comment this out to have StatTrak count bot kills
- 		if ( pVictim && pVictim->IsFakeClient() )
-			return false;
-
-		// Also require that we have whatever event type we're looking for, unless we're looking for regular
-		// player kills in which case we may or may not have a field to describe that.
-		
-		AssertMsg( GetKillEaterAttrPairCount() == 1, "This function is now assuming there is only one stattrak value being updated when called. If we're adding multiple killeaters per item, this needs to be revisited." );
-		const CEconItemAttributeDefinition *pScoreAttribDef = GetKillEaterAttrPair_Score(0);
-		if ( !pScoreAttribDef )
-			return false;
-
-		// If we don't have this attribute, move on. It's possible to be missing this attribute but still
-		// have the next one in the list if we have user-customized tracking types.
-		uint32 unCurrent;
-		if ( !FindAttribute_UnsafeBitwiseCast<attrib_value_t>( pEconItemView, pScoreAttribDef, &unCurrent ) )
-			return false;
-
-		const CEconItemAttributeDefinition *pScoreTypeAttribDef = GetKillEaterAttrPair_Type(0);
-		if ( !pScoreTypeAttribDef )
-			return false;
-
-		unCurrent += iAmount;
-		pEconItemView->UpdateNetworkedDynamicAttributesForDemos( pScoreAttribDef->GetDefinitionIndex(), *(float*)&unCurrent );
-
-		if ( pNewValue ) 
-			*pNewValue = unCurrent;
-
-		return true;
+		if ( pNewValue ) *pNewValue=0;
+		if ( !pOwner || pOwner->IsFakeClient() || iAmount<=0 ) return false;
+		if ( eEventType==kKillEaterEvent_PlayerKill )
+		{
+			// Offline StatTrak also counts enemy bots, which have no Steam account.
+			if ( !pVictim || pVictim==pOwner || !pOwner->IsOtherEnemy(pVictim) ) return false;
+		}
+		else if ( eEventType!=kKillEaterEvent_MVPs || pVictim ) return false;
+		return IncrementOfflineStatTrak(pOwner,pEconItemView,uint32(eEventType),uint32(iAmount),pNewValue);
 	}
 
     //=========================================================

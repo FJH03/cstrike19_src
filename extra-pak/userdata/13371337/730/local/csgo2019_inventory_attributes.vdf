@@ -1,0 +1,639 @@
+"offline_inventory_attributes"
+{
+    "version" "2"
+    "account" "13371337"
+    "count" "42"
+    "items"
+    {
+        "1099511628167"
+        {
+            "definition" "1349"
+            "extra" "1663"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000009"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628203"
+        {
+            "definition" "1349"
+            "extra" "1697"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000001"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628204"
+        {
+            "definition" "1349"
+            "extra" "1698"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000002"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628205"
+        {
+            "definition" "1349"
+            "extra" "1699"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000003"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628206"
+        {
+            "definition" "1349"
+            "extra" "1700"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000004"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628207"
+        {
+            "definition" "1349"
+            "extra" "1701"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000005"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628208"
+        {
+            "definition" "1349"
+            "extra" "1702"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000006"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628209"
+        {
+            "definition" "1349"
+            "extra" "1703"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000007"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628210"
+        {
+            "definition" "1349"
+            "extra" "1704"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000008"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628211"
+        {
+            "definition" "1349"
+            "extra" "1705"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000009"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628212"
+        {
+            "definition" "1349"
+            "extra" "1706"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000A"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628213"
+        {
+            "definition" "1349"
+            "extra" "1707"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000B"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628214"
+        {
+            "definition" "1349"
+            "extra" "1708"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000C"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628215"
+        {
+            "definition" "1349"
+            "extra" "1709"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000D"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628216"
+        {
+            "definition" "1349"
+            "extra" "1710"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000E"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628217"
+        {
+            "definition" "1349"
+            "extra" "1711"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000F"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628218"
+        {
+            "definition" "1349"
+            "extra" "1712"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000010"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628219"
+        {
+            "definition" "1349"
+            "extra" "1713"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000011"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628220"
+        {
+            "definition" "1349"
+            "extra" "1714"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000012"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628221"
+        {
+            "definition" "1349"
+            "extra" "1715"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000013"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628222"
+        {
+            "definition" "1349"
+            "extra" "1716"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000001"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628223"
+        {
+            "definition" "1349"
+            "extra" "1717"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000002"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628224"
+        {
+            "definition" "1349"
+            "extra" "1718"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000003"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628225"
+        {
+            "definition" "1349"
+            "extra" "1719"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000004"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628226"
+        {
+            "definition" "1349"
+            "extra" "1720"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000005"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628227"
+        {
+            "definition" "1349"
+            "extra" "1721"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000006"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628228"
+        {
+            "definition" "1349"
+            "extra" "1722"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000007"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628229"
+        {
+            "definition" "1349"
+            "extra" "1723"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000008"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628230"
+        {
+            "definition" "1349"
+            "extra" "1724"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000009"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628231"
+        {
+            "definition" "1349"
+            "extra" "1725"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000A"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628232"
+        {
+            "definition" "1349"
+            "extra" "1726"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000B"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628233"
+        {
+            "definition" "1349"
+            "extra" "1727"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000C"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628234"
+        {
+            "definition" "1349"
+            "extra" "1728"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000D"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628235"
+        {
+            "definition" "1349"
+            "extra" "1729"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000E"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628236"
+        {
+            "definition" "1349"
+            "extra" "1730"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x000000000000000F"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628237"
+        {
+            "definition" "1349"
+            "extra" "1731"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000010"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628238"
+        {
+            "definition" "1349"
+            "extra" "1732"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000011"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628239"
+        {
+            "definition" "1349"
+            "extra" "1733"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000012"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628240"
+        {
+            "definition" "1349"
+            "extra" "1734"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000013"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628241"
+        {
+            "definition" "1349"
+            "extra" "1735"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000001"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628242"
+        {
+            "definition" "1349"
+            "extra" "1736"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000002"
+                    "float" "0"
+                }
+            }
+        }
+        "1099511628243"
+        {
+            "definition" "1349"
+            "extra" "1737"
+            "quality" "4"
+            "initialized" "1"
+            "attributes"
+            {
+                "233"
+                {
+                    "bits" "0x0000000000000003"
+                    "float" "0"
+                }
+            }
+        }
+    }
+}

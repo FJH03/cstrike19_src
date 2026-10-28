@@ -1,4 +1,4 @@
-//====== Copyright ©, Valve Corporation, All rights reserved. =======
+//====== Copyright Â©, Valve Corporation, All rights reserved. =======
 //
 // Purpose: CEconItem, a shared object for econ items
 //
@@ -8,6 +8,9 @@
 #include "econ_item.h"
 #include "econ_item_schema.h"
 #include "smartptr.h"
+#if defined( CSTRIKE15 ) && defined( CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+#include "offline_inventory_kit_types.h"
+#endif
 
 #ifdef CSTRIKE15
 	#include "cstrike15_gcmessages.pb.h"
@@ -383,6 +386,17 @@ void CEconItem::SetOriginalID( itemid_t ulOriginalID )
 
 int32 CEconItem::GetRarity() const
 {
+#if defined( CSTRIKE15 ) && defined( CLIENT_DLL ) && defined( NO_STEAM_GAMECOORDINATOR )
+	// The offline runtime can replace saved graffiti rarities with the base
+	// item's common rarity. The concrete kit remains the source of its grade.
+	if ( m_unDefIndex == 1348 || m_unDefIndex == 1349 )
+	{
+		const uint32 id = GetStickerAttributeBySlotIndexInt( 0, k_EStickerAttribute_ID, 0 );
+		const CStickerKit *kit = id && id <= 65535 ? GetItemSchema()->GetStickerKitDefinition( id ) : NULL;
+		if ( OfflineInventoryIsGraffitiKit( kit ) && kit->nRarity >= 1 && kit->nRarity <= 7 )
+			return kit->nRarity;
+	}
+#endif
 	int nDefRarity = GetItemDefinition() ? GetItemDefinition()->GetRarity() : 1;
 	bool bIsTool = GetItemDefinition() ? GetItemDefinition()->IsTool() : false;
 

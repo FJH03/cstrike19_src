@@ -356,10 +356,8 @@ PRECACHE_REGISTER_BEGIN( GLOBAL, ClientPrecache )
 	PRECACHE( MODEL, "sprites/purpleglow1.vmt" )
 	PRECACHE( MODEL, "sprites/purplelaser1.vmt" )
 
-#ifndef _WIN64 // TODO64: do we need to implement conditional precache in 64-bit?
 	PRECACHE_CONDITIONAL( MODEL, "models/germangibs.mdl", g_Language.GetInt() == LANGUAGE_GERMAN )
 	PRECACHE_CONDITIONAL( MODEL, "models/gibs/hgibs.mdl", g_Language.GetInt() != LANGUAGE_GERMAN )
-#endif
 
 	PRECACHE( GAMESOUND, "Error" )
 	PRECACHE( GAMESOUND, "Hud.Hint" )
