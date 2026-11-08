@@ -14054,6 +14054,54 @@
 			{
 				"icon_path"		"econ/default_generated/studded_hydra_gloves_bloodhound_hydra_case_hardened_heavy"
 			}
+			"3980160"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_gs_m4a1_vertigo_light"
+			}
+			"3980161"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_gs_m4a1_vertigo_medium"
+			}
+			"3980162"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_gs_m4a1_vertigo_heavy"
+			}
+			"2276228"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_gs_mp9_starlight_light"
+			}
+			"2276229"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_gs_mp9_starlight_medium"
+			}
+			"2276230"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_gs_mp9_starlight_heavy"
+			}
+			"113544"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deagle_kitch_light"
+			}
+			"113545"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deagle_kitch_medium"
+			}
+			"113546"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deagle_kitch_heavy"
+			}
+			"329956236"
+			{
+				"icon_path"		"econ/default_generated/specialist_gloves_specialist_fbi_light"
+			}
+			"329956237"
+			{
+				"icon_path"		"econ/default_generated/specialist_gloves_specialist_fbi_medium"
+			}
+			"329956238"
+			{
+				"icon_path"		"econ/default_generated/specialist_gloves_specialist_fbi_heavy"
+			}
 		}
 	}
 	"prefabs"
@@ -138171,6 +138219,93 @@
 			"wear_remap_min"		"0.000000"
 			"wear_remap_max"		"0.500000"
 		}
+		"12000"
+		{
+			"name"		"gs_m4a1_vertigo"
+			"description_string"		"#PaintKit_gs_m4a1_vertigo"
+			"description_tag"		"#PaintKit_gs_m4a1_vertigo_Tag"
+			"style"		"9"
+			"pattern"		"m4a1_vertigo"
+			"normal"		"m4a1_vertigo_normal"
+			"use_normal"		"1"
+			"color0"		"48 27 0"
+			"color1"		"241 241 241"
+			"color2"		"40 10 10"
+			"color3"		"10 35 32"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"222"
+			"phongintensity"		"24"
+			"phongalbedoboost"		"3"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.800000"
+		}
+		"12001"
+		{
+			"name"		"gs_mp9_starlight"
+			"description_string"		"#PaintKit_gs_mp9_starlight"
+			"description_tag"		"#PaintKit_gs_mp9_starlight_Tag"
+			"style"		"9"
+			"pattern"		"workshop/mp9_starlight"
+			"normal"		"workshop/mp9_starlight_normal"
+			"use_normal"		"1"
+			"color0"		"89 89 89"
+			"color1"		"214 214 214"
+			"color2"		"74 58 37"
+			"color3"		"226 151 43"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"240"
+			"phongintensity"		"15"
+			"phongalbedoboost"		"1"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.800000"
+		}
+		"12002"
+		{
+			"name"		"cu_deagle_kitch"
+			"description_string"		"#PaintKit_cu_deagle_kitch"
+			"description_tag"		"#PaintKit_cu_deagle_kitch_Tag"
+			"style"		"7"
+			"pattern"		"workshop/deagle_kitch"
+			"use_normal"		"0"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"222"
+			"phongintensity"		"99"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+		}
+		"12003"
+		{
+			"name"		"specialist_fbi"
+			"description_string"		"#PaintKit_specialist_fbi"
+			"description_tag"		"#PaintKit_specialist_fbi_tag"
+			"vmt_path"		"materials/models/weapons/customization/paints_gloves/specialist_fbi.vmt"
+		}
 	}
 	"items"
 	{
@@ -138315,5 +138450,9 @@
 		"gs_sg553_over_heated"		"rare"
 		"gs_tec9_fubar"		"rare"
 		"cu_usp_flashback"		"rare"
+		"gs_m4a1_vertigo"		"legendary"
+		"gs_mp9_starlight"		"ancient"
+		"cu_deagle_kitch"		"legendary"
+		"specialist_fbi"		"ancient"
 	}
 }
