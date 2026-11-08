@@ -64,3 +64,27 @@
 - 子代理统一使用 Sol，推理强度 ultra（当前 GPT-6.1 Sol）。
 - 客户端测试使用原生劫持、调试器及真实接口，不使用 computer-use。
 - 库存文件可以纳入版本管理，仓库快照放在 `extra-pak/userdata/`。
+
+## 追加要求（2026-11-08）：库存内容追加流程
+
+以后加皮肤 / 印花 / 手套照这个走，别临场发明：
+
+1. **源数据**：`E:\steam\steamapps\common\csgo legacy\`（2023 legacy）。kit 在 `csgo\scripts\items\items_game.txt` 里按 `paint_kits.name` 找；中文名在 `csgo\resource\csgo_schinese.txt`（UTF-16）搜。
+2. **抽资产**：`python tools\vpk_extract.py <csgo\pak01_dir.vpk> extract <VPK 路径> extra-pak\csgo`，保持原相对路径。
+   - 枪皮：`materials/models/weapons/customization/paints/<风格目录>/<pattern>.vtf`；`use_normal 1` 的再抽 `_normal.vtf`
+   - 风格目录就是 `style`：0 original / 1 solid / 2 hydrographic / 3 spray / 4 anodized / 5 anodized_multi / 6 anodized_air / 7 custom / 8 antiqued / 9 gunsmith
+   - 手套：`paints_gloves/<name>.vmt`；贴图 2019 基本都有，缺了再抽
+3. **改 schema**：`extra-pak\csgo\scripts\items\items_game.txt` 四处 + 本地化两处。
+   - `paint_kits` 一块：新 id 从 12000 往后顺延，必须 `<16384` 且全局唯一；字段照抄源块（`pearlescent` 也保留）
+   - `paint_kits_rarity` 一行
+   - `alternate_icons2 > weapon_icons` 三条：key = `def<<16 | kit<<2 | 0/1/2`（light/medium/heavy）
+   - `resource\csgo_english.txt` / `csgo_schinese.txt`（UTF-16LE）：`#PaintKit_<name>` + `#PaintKit_<name>_Tag`
+4. **手套额外**：`resource\vmtcache.txt` 加 `"vmt" "<vmt 路径>"`。不加会合成失败，退化成白铬的 `glove_specialist.vmt`。
+5. **验证**：`python tools\offline_inventory_catalog.py --schema <repo items_game> --catalog <临时 json>` 干跑，label 出现且计数 +1 才算过。
+6. **部署**：extra-pak 按相对路径拷到 `E:\csgo_2019`，重生成 `csgo\cfg\offline_inventory_catalog.json`。
+7. **发放**：`csgo2019_inventory_grant <def> <kit> 0.01 1`（末尾 `1` = StatTrak）；贴纸 `csgo2019_inventory_grant 1209 <kit>`。
+8. **坑**：
+   - defindex 现存 max 20139、kit id 上限 16383；id 不能复用（存档按 def + paint 索引）
+   - 图标缓存 `csgo\resource\flash\econ\weapons\cached\*.iic` 不随材质变化失效，效果不对就删对应时间的文件
+   - 2019 没有 `pearlescent`（珠光）实现，字段留着不影响加载，要出效果得改 `phong_ps30.vcs` 与 C++ 侧代码，ps_2_b 路径没有珠光
+   - 手套没有 StatTrak；任何情况下不动 `pak01_*.vpk` / `code.pbin`
