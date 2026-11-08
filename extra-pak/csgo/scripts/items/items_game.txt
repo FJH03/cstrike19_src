@@ -14102,6 +14102,42 @@
 			{
 				"icon_path"		"econ/default_generated/specialist_gloves_specialist_fbi_heavy"
 			}
+			"113552"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deag_printstream_light"
+			}
+			"113553"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deag_printstream_medium"
+			}
+			"113554"
+			{
+				"icon_path"		"econ/default_generated/weapon_deagle_cu_deag_printstream_heavy"
+			}
+			"3980180"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_cu_m4a1s_printstream_light"
+			}
+			"3980181"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_cu_m4a1s_printstream_medium"
+			}
+			"3980182"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_cu_m4a1s_printstream_heavy"
+			}
+			"4045720"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_printstream_light"
+			}
+			"4045721"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_printstream_medium"
+			}
+			"4045722"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_printstream_heavy"
+			}
 		}
 	}
 	"prefabs"
@@ -138306,6 +138342,78 @@
 			"description_tag"		"#PaintKit_specialist_fbi_tag"
 			"vmt_path"		"materials/models/weapons/customization/paints_gloves/specialist_fbi.vmt"
 		}
+		"12004"
+		{
+			"name"		"cu_deag_printstream"
+			"description_string"		"#PaintKit_cu_printstream"
+			"description_tag"		"#PaintKit_cu_printstream_Tag"
+			"style"		"7"
+			"pattern"		"workshop/deag_printstream"
+			"normal"		"workshop/deag_printstream_normal"
+			"use_normal"		"1"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"200"
+			"phongintensity"		"200"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.800000"
+			"pearlescent"		"20.000000"
+		}
+		"12005"
+		{
+			"name"		"cu_m4a1s_printstream"
+			"description_string"		"#PaintKit_cu_m4a1s_printstream"
+			"description_tag"		"#PaintKit_cu_printstream_Tag"
+			"style"		"7"
+			"pattern"		"workshop/m4a1s_printstream"
+			"normal"		"workshop/m4a1s_printstream_normal"
+			"use_normal"		"1"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"200"
+			"phongintensity"		"225"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.800000"
+			"pearlescent"		"120.000000"
+		}
+		"12006"
+		{
+			"name"		"cu_usp_printstream"
+			"description_string"		"#PaintKit_cu_usp_printstream"
+			"description_tag"		"#PaintKit_cu_printstream_Tag"
+			"style"		"7"
+			"pattern"		"workshop/usp_printstream"
+			"normal"		"workshop/usp_printstream_normal"
+			"use_normal"		"1"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"200"
+			"phongintensity"		"255"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.850000"
+			"pearlescent"		"100.000000"
+		}
 	}
 	"items"
 	{
@@ -138454,5 +138562,8 @@
 		"gs_mp9_starlight"		"ancient"
 		"cu_deagle_kitch"		"legendary"
 		"specialist_fbi"		"ancient"
+		"cu_deag_printstream"		"legendary"
+		"cu_m4a1s_printstream"		"legendary"
+		"cu_usp_printstream"		"legendary"
 	}
 }
