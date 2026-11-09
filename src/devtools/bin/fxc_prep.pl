@@ -12,6 +12,8 @@ sub ReadInputFile
 	local( $linenum ) = 1;
 	while( $line = <INPUT> )
 	{
+		# Git/MSYS Perl preserves CR in Windows source files; native Perl did not.
+		$line =~ s/\r//g;
 #		print "LINE: $line";
 #		$line =~ s/\n//g;
 #		local( $postfix ) = "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t";
@@ -978,7 +980,7 @@ foreach $line ( @fxc )
 if( defined $perlskipcode )
 {
 	$perlskipcode .= "0";
-	$perlskipcode =~ s/\n//g;
+	$perlskipcode =~ s/[\r\n]//g;
 }
 else
 {

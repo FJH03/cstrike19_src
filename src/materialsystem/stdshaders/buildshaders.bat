@@ -160,6 +160,8 @@ REM ****************
 REM BUILD SHADERS
 REM ****************
 :build_shaders
+rem -nompi may follow -dx9_30 -force30; do not rely on its argument position.
+if not defined SDKArgs for %%A in (%*) do if /i "%%~A" == "-nompi" set SDKArgs=-nompi
 
 rem echo --------------------------------
 rem echo %inputbase%

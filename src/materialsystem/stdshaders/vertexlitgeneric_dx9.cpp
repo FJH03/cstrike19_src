@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2006, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2006, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -197,6 +197,7 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 
 		SHADER_PARAM( LAYEREDDAMAGEBLEND, SHADER_PARAM_TYPE_BOOL, "0", "When enabled, blend mode 4 turns into a special blend mode for layering damage, with the detail texture being the lower strata with no spec or env, and the base texture being the upper strata which casts a drop shadow.  The blend is a thresholded value based on the detail alpha, allowing for what looks like chipped off paint or cracks." )
 
+		SHADER_PARAM( PEARLESCENT, SHADER_PARAM_TYPE_FLOAT, "0", "View-dependent pearlescent hue rotation" )
 	END_SHADER_PARAMS
 
 	void SetupVars( VertexLitGeneric_DX9_Vars_t& info )
@@ -336,6 +337,7 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 		info.m_nGradientColorStop2 = GRADIENTCOLORSTOP2;
 
 		info.m_nLayeredDamageBlend = LAYEREDDAMAGEBLEND;
+		info.m_nPearlescent = PEARLESCENT;
 	}
 
 	// Cloak Pass

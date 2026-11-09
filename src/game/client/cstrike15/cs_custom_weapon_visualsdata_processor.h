@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2012, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2012, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:
 //
@@ -78,6 +78,7 @@ struct CCSSWeaponVisualsData_t
 
 	char szGrungeVTFName[ MAX_PATH ];
 	char szWearVTFName[ MAX_PATH ];
+	float flPearlescent;
 };
 
 class CCSWeaponVisualsDataCompare : public CBaseVisualsDataCompare
@@ -88,6 +89,7 @@ public:
 		: CBaseVisualsDataCompare( Move( moveFrom ) )
 		, m_flWeaponLength( Move( moveFrom.m_flWeaponLength ) )
 		, m_flUVScale( Move( moveFrom.m_flUVScale ) )
+		, m_flPearlescent( moveFrom.m_flPearlescent )
 	{
 	}
 
@@ -96,6 +98,7 @@ public:
 		*( CBaseVisualsDataCompare* )this = Move( moveFrom );
 		m_flWeaponLength = Move( moveFrom.m_flWeaponLength );
 		m_flUVScale = Move( moveFrom.m_flUVScale );
+		m_flPearlescent = moveFrom.m_flPearlescent;
 		return *this;
 	}
 
@@ -103,6 +106,7 @@ public:
 
 	float m_flWeaponLength;
 	float m_flUVScale;
+	float m_flPearlescent = 0.0f;
 };
 
 class CCSWeaponVisualsDataProcessor : public CBaseVisualsDataProcessor< CCSWeaponVisualsDataCompare >

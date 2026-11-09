@@ -86,5 +86,5 @@
 8. **坑**：
    - defindex 现存 max 20139、kit id 上限 16383；id 不能复用（存档按 def + paint 索引）
    - 图标缓存 `csgo\resource\flash\econ\weapons\cached\*.iic` 不随材质变化失效，效果不对就删对应时间的文件
-   - 2019 没有 `pearlescent`（珠光）实现，字段留着不影响加载，要出效果得改 `phong_ps30.vcs` 与 C++ 侧代码，ps_2_b 路径没有珠光
+   - 珠光已接通：C++ 按原值传递 `pearlescent`，SM3 直接使用官方 Legacy 成品 `phong_ps30.vcs`（手动覆盖散装文件），无需重编 Phong；ps_2_b 仍不支持珠光
    - 手套没有 StatTrak；任何情况下不动 `pak01_*.vpk` / `code.pbin`

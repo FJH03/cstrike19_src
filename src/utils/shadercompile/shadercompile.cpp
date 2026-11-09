@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -1885,7 +1885,7 @@ void Worker_ProcessCommandRange_Singleton::Startup( void )
 		if ( m_MT.pThreadPool )
 		{
 			m_MT.tpsp.bIOThreads = false;
-			m_MT.tpsp.nThreads = cpu.m_nLogicalProcessors - 1;
+			m_MT.tpsp.nThreads = MAX( 1, MIN( cpu.m_nLogicalProcessors - 1, CommandLine()->ParmValue( "-threads", 8 ) ) );
 
 			if ( m_MT.pThreadPool->Start( m_MT.tpsp ) )
 			{
@@ -2242,7 +2242,8 @@ void Worker_GetLocalCopyOfBinary( const char *pFilename )
 
 void Worker_GetLocalCopyOfBinaries( void )
 {
-	Worker_GetLocalCopyOfBinary( "mysql_wrapper.dll" ); // This is necessary so VMPI doesn't run in SDK mode.
+	if ( !CommandLine()->FindParm( "-nompi" ) )
+		Worker_GetLocalCopyOfBinary( "mysql_wrapper.dll" ); // Network VMPI only.
 	Worker_GetLocalCopyOfBinary( "vstdlib.dll" );
 	Worker_GetLocalCopyOfBinary( "tier0.dll" );
 }
@@ -2293,13 +2294,15 @@ void SetupExeDir( int argc, char **argv )
 
 void SetupPaths( int argc, char **argv )
 {
-	GetTempPath( sizeof( g_WorkerTempPath ), g_WorkerTempPath );
-
-	strcat( g_WorkerTempPath, "shadercompiletemp\\" );
-	char tmp[MAX_PATH];
-	sprintf( tmp, "rd /s /q \"%s\"", g_WorkerTempPath );
-	system( tmp );
-	_mkdir( g_WorkerTempPath );
+	char tempRoot[MAX_PATH];
+	GetTempPath( sizeof( tempRoot ), tempRoot );
+	V_strncat( tempRoot, "csgo2019_work\\", sizeof( tempRoot ) );
+	CreateDirectoryA( tempRoot, NULL );
+	char uniquePath[MAX_PATH];
+	if ( !GetTempFileNameA( tempRoot, "shc", 0, uniquePath ) ||
+		!DeleteFileA( uniquePath ) || !CreateDirectoryA( uniquePath, NULL ) )
+		Error( "Cannot create shader worker directory (Win32 error %lu)\n", GetLastError() );
+	V_snprintf( g_WorkerTempPath, sizeof( g_WorkerTempPath ), "%s\\", uniquePath );
 //	printf( "g_WorkerTempPath: \"%s\"\n", g_WorkerTempPath );
 
 	CommandLine()->CreateCmdLine( argc, argv );

@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2012, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2012, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -10,12 +10,105 @@
 #include "cs_custom_weapon_visualsdata_processor.h"
 #include "materialsystem/icustommaterialmanager.h"
 #include "tier1/strtools.h"
+#include "c_cs_player.h"
+#include "c_baseviewmodel.h"
+#include "econ_item_view.h"
+#include "materialsystem/imaterial.h"
+#include "materialsystem/imaterialvar.h"
+#include <cmath>
+#include <float.h>
+#include <stdlib.h>
+
+namespace
+{
+	void CollectPearlescentMaterials( const CCustomMaterialOwner &owner, CUtlVector<IMaterial *> &out )
+	{
+		for ( int i = 0; i < owner.GetCustomMaterialCount(); ++i )
+		{
+			ICustomMaterial *custom = owner.GetCustomMaterial( i );
+			IMaterial *material = custom && custom->IsValid() ? custom->GetMaterial() : NULL;
+			if ( material && !material->IsErrorMaterial() &&
+				!V_stricmp( material->GetShaderName(), "VertexLitGeneric" ) && out.Find( material ) == out.InvalidIndex() )
+				out.AddToTail( material );
+		}
+	}
+}
+
+CON_COMMAND( csgo2019_pearlescent, "Preview active weapon pearlescent: [finite float | reset]. No argument prints current values; material rebuilds restore schema defaults." )
+{
+	if ( args.ArgC() > 2 )
+	{
+		Msg( "Usage: csgo2019_pearlescent [value | reset]\n" );
+		return;
+	}
+	const bool set = args.ArgC() == 2;
+	const bool reset = set && !V_stricmp( args[1], "reset" );
+	float value = 0.0f;
+	if ( set && !reset )
+	{
+		char *end = NULL;
+		const double parsed = strtod( args[1], &end );
+		if ( end == args[1] || *end || !std::isfinite( parsed ) || fabs( parsed ) > FLT_MAX )
+		{
+			Warning( "[pearlescent] Expected a finite float or reset.\n" );
+			return;
+		}
+		value = static_cast<float>( parsed );
+	}
+
+	C_CSPlayer *player = C_CSPlayer::GetLocalCSPlayer();
+	C_BaseCombatWeapon *weapon = player ? player->GetActiveWeapon() : NULL;
+	const CEconItemView *item = weapon ? weapon->GetEconItemView() : NULL;
+	if ( !item || !item->IsValid() )
+	{
+		Warning( "[pearlescent] No active weapon.\n" );
+		return;
+	}
+	const CPaintKit *kit = GetItemSchema()->GetPaintKitDefinition( item->GetCustomPaintKitIndex() );
+	if ( reset && !kit )
+	{
+		Warning( "[pearlescent] No paint kit default to restore.\n" );
+		return;
+	}
+	if ( reset ) value = kit->flPearlescent;
+
+	CUtlVector<IMaterial *> targets;
+	CollectPearlescentMaterials( *weapon, targets );
+	// Pending material swaps can leave the item view with a newer material.
+	CollectPearlescentMaterials( *item, targets );
+	C_BaseViewModel *viewModel = player->GetViewModel( 0 );
+	if ( viewModel && viewModel->GetWeapon() == weapon )
+		CollectPearlescentMaterials( *viewModel, targets );
+	if ( CBaseWeaponWorldModel *worldModel = weapon->GetWeaponWorldModel() )
+		CollectPearlescentMaterials( *worldModel, targets );
+	int count = 0;
+	FOR_EACH_VEC( targets, i )
+	{
+		IMaterial *material = targets[i];
+		bool found = false;
+		IMaterialVar *pearl = material->FindVar( "$pearlescent", &found, false );
+		if ( !found || !pearl ) continue;
+		const float previous = pearl->GetFloatValue();
+		if ( set )
+		{
+			pearl->SetFloatValue( value );
+			// SetFloatValue marks cached constants dirty on the render queue.
+			Msg( "[pearlescent] %s: %g -> %g%s\n", material->GetName(), previous, value, reset ? " (reset)" : "" );
+		}
+		else
+			Msg( "[pearlescent] %s: %g (schema %g)\n", material->GetName(), previous, kit ? kit->flPearlescent : 0.0f );
+		++count;
+	}
+	if ( !count )
+		Warning( "[pearlescent] No ready custom weapon materials; wait for the skin to finish loading.\n" );
+}
 
 void CCSWeaponVisualsDataCompare::SerializeToBuffer( CUtlBuffer &buf )
 {
 	CBaseVisualsDataCompare::SerializeToBuffer( buf );
 	Serialize( buf, m_flWeaponLength );
 	Serialize( buf, m_flUVScale );
+	Serialize( buf, m_flPearlescent );
 }
 
 //
@@ -30,7 +123,6 @@ CCSWeaponVisualsDataProcessor::CCSWeaponVisualsDataProcessor( CCSWeaponVisualsDa
 	, m_nPhongIntensity( 0 )
 {
 	m_compareObject = Move( compareObject );
-	m_compareObject.FillCompareBlob();
 	SetVisualsData( pCompositingShaderName );
 }
 
@@ -64,16 +156,15 @@ void CCSWeaponVisualsDataProcessor::Refresh()
 
 void CCSWeaponVisualsDataProcessor::SetVisualsData( const char *pCompositingShaderName )
 {
+	// Refresh passes our current name back in; duplicate it before releasing it.
+	char *pNewCompositingShaderName = pCompositingShaderName ? V_strdup( pCompositingShaderName ) : NULL;
 	if ( m_pCompositingShaderName )
 	{
 		delete [] m_pCompositingShaderName;
 		m_pCompositingShaderName = NULL;
 	}
 
-	if ( pCompositingShaderName )
-	{
-		m_pCompositingShaderName = V_strdup( pCompositingShaderName );
-	}
+	m_pCompositingShaderName = pNewCompositingShaderName;
 
 	memset( &m_visualsData, 0, sizeof( m_visualsData ) );
 
@@ -99,6 +190,9 @@ void CCSWeaponVisualsDataProcessor::SetVisualsData( const char *pCompositingShad
 	m_visualsData.nPhongAlbedoBoost -= 1;
 
 	m_visualsData.nPhongIntensity = pPaintKit->uchPhongIntensity;
+	m_visualsData.flPearlescent = pPaintKit->flPearlescent;
+	m_compareObject.m_flPearlescent = pPaintKit->flPearlescent;
+	m_compareObject.FillCompareBlob();
 
 	m_visualsData.flPatternScale = pPaintKit->flPatternScale;
 
@@ -240,6 +334,8 @@ KeyValues *CCSWeaponVisualsDataProcessor::GenerateCustomMaterialKeyValues( bool 
 
 	if ( bVMTExists )
 	{
+		// Explicit zero also clears a previous material's pearlescent value.
+		pVMTKeyValues->SetFloat( "$pearlescent", m_visualsData.flPearlescent );
 		float flPhongAlbedoBoost = m_visualsData.nPhongAlbedoBoost;
 		float flOrigPhongAlbedoBoost = ( pVMTKeyValues->GetFloat( "$phongalbedoboost", -1 ) );
 		bool bPhongAlbedoBoost = true;

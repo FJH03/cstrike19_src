@@ -194,6 +194,7 @@ struct VertexLitGeneric_DX9_Vars_t
 	int m_nGradientColorStop2;
 
 	int m_nLayeredDamageBlend;
+	int m_nPearlescent;
 };
 
 void InitParamsVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, bool bVertexLitGeneric, VertexLitGeneric_DX9_Vars_t &info );

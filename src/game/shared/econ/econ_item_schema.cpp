@@ -5809,6 +5809,7 @@ bool CPaintKit::InitFromKeyValues( KeyValues *pKVEntry, const CPaintKit *pDefaul
 	uchPhongExponent = pKVEntry->GetInt( "phongexponent", pDefault->uchPhongExponent );
 	uchPhongAlbedoBoost = pKVEntry->GetInt( "phongalbedoboost", static_cast< int >( pDefault->uchPhongAlbedoBoost ) - 1 ) + 1;
 	uchPhongIntensity = pKVEntry->GetInt( "phongintensity", pDefault->uchPhongIntensity );
+	flPearlescent = pKVEntry->GetFloat( "pearlescent", pDefault->flPearlescent );
 	flPatternScale = pKVEntry->GetFloat( "pattern_scale", pDefault->flPatternScale );
 	flPatternOffsetXStart = pKVEntry->GetFloat( "pattern_offset_x_start", pDefault->flPatternOffsetXStart );
 	flPatternOffsetXEnd = pKVEntry->GetFloat( "pattern_offset_x_end", pDefault->flPatternOffsetXEnd );
@@ -5892,6 +5893,7 @@ void CPaintKit::FillKeyValuesForWorkshop( KeyValues *pKVToFill ) const
 	pKVToFill->SetInt( "phongexponent", uchPhongExponent );
 	pKVToFill->SetInt( "phongalbedoboost", static_cast< int >( uchPhongAlbedoBoost ) - 1 );
 	pKVToFill->SetInt( "phongintensity", uchPhongIntensity );
+	pKVToFill->SetFloat( "pearlescent", flPearlescent );
 	pKVToFill->SetBool( "ignore_weapon_size_scale", bIgnoreWeaponSizeScale );
 	pKVToFill->SetInt( "view_model_exponent_override_size", nViewModelExponentOverrideSize );
 	pKVToFill->SetBool( "only_first_material", bOnlyFirstMaterial );

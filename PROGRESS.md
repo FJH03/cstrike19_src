@@ -4,6 +4,15 @@
 > 硬性要求、构建部署红线在 `AGENTS.md`。
 > 当前部署为 x64，安装目录 `E:\csgo_2019`；64 位构建与引擎移植见 `X64_PORT.md`。
 
+## Legacy 珠光与 Shader 工具链（2026-11-10，已部署）
+
+- 按用户授权复用本地官方 Legacy 1.38.8.1 VCS，直接覆盖安装目录散装 `platform/shaders/fxc/phong_ps30.vcs`；SM3 Phong 统一使用它，零值由 Shader 保留原色。全量源码 Shader 编译已停止，临时 HLSL 移植已撤掉；工具保留，TMP 由用户统一清理。
+- C++ 接通 schema → 合成材质/缓存键 → `c42.w`，原始数值不缩放、默认零，沿用原组合 INC；已移除独立名称选择及新增生成头依赖。
+- 官方与原版 42,624 个静态 ID、1,655,424 个合法组合及编号语义一致；新增输入由原 2019 VS 提供，常量/采样器绑定兼容。412,212 份 canonical 字节码验证通过。
+- x64 client/server/stdshader 已编译部署，构建/game/安装哈希一致；最终 client `F9BABB04…65F8199`、stdshader `F51EC235…9354CF0`。三款皮肤真实 GPU 珠光值 20/120/100 及官方字节码绑定已核对；统一版另测零/20.5/-20/120/reset、原皮 AK 零值、第一/第三人称，均正常。测试进程已退出。
+- 分卷包手动部署与通用编译入口见 `tools/SHADERS.md`；官方 VCS 压缩分卷位于 `extra-pak/CSGO-2019-Shaders.zip.001/.002`，由普通 Git 管理；用户手动解压覆盖，无需 Git LFS。`deploy_x64.ps1` 仅同步二进制与运行库，已移除 Shader 和击杀提示资源复制；原独立名称方案已废弃。
+- Win32 编译工具最终构建通过，Release/TEMP/game 两件哈希一致；构建已收为单一 `tools/build_shaders.py` 入口，移除一次性 Legacy 搬运脚本；D3DX43、MSYS Perl CR/SKIP 修复保留供后续 HLSL 开发。离线 GPU 对照 112 组最大像素差 0，ps_2_b 对照组合不变。直接换图仍可能触发现有“向服务器发送命令过多”断开，本轮未扩大修改。
+
 ## 装备涂鸦后存档稀有度变 1（2026-10-28）
 
 - 外部闭源 `offline_steam_x64.dll` 读档时用基础定义等级覆盖涂鸦稀有度，装备触发保存后整库写成 1。按用户授权打二进制补丁：仅对涂鸦按当前 schema 的 205 个图案恢复等级，保留其他物品及已有 StatTrak 补丁；可复现工具为 `tools/fix_offline_graffiti_rarity.py`。

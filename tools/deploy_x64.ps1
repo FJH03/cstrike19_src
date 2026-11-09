@@ -54,24 +54,6 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Dst 'bin\x64'), (Join-Path
 
 $files = @()
 
-# Keep the stock event/UI packs intact; ship the kill feed additions as loose files.
-$killfeedData = @(
-    'resource\csgo2019_killfeed_events.res',
-    'materials\panorama\images\icons\csgo2019_killfeed\noscope.svg',
-    'materials\panorama\images\icons\csgo2019_killfeed\smoke_kill.svg',
-    'materials\panorama\images\icons\csgo2019_killfeed\blind_kill.svg',
-    'materials\panorama\images\icons\csgo2019_killfeed\flashbang_assist.svg',
-    'materials\panorama\images\icons\csgo2019_killfeed\inair.svg'
-)
-foreach ($relativePath in $killfeedData) {
-    $dataSrc = Join-Path (Join-Path $Root 'extra-pak\csgo') $relativePath
-    if (-not (Test-Path -LiteralPath $dataSrc -PathType Leaf)) { throw "Missing killfeed data: $dataSrc" }
-    $dataDst = Join-Path (Join-Path $Dst 'csgo') $relativePath
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dataDst) | Out-Null
-    Copy-Item -LiteralPath $dataSrc -Destination $dataDst -Force
-    $files += [pscustomobject]@{ Src = $dataSrc; Dst = $dataDst }
-}
-
 foreach ($name in @('csgo_win64.exe', 'csgo_win64.dat', 'srcds_x64.exe')) {
     $p = Join-Path $Src $name
     if (Test-Path $p) {

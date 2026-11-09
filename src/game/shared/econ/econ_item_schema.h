@@ -3446,7 +3446,7 @@ public:
 	{
 		nID = rhs.nID;
 
-		kvVmtOverrides = rhs.kvVmtOverrides->MakeCopy();
+		kvVmtOverrides = rhs.kvVmtOverrides ? rhs.kvVmtOverrides->MakeCopy() : nullptr;
 
 		bBaseDiffuseOverride = rhs.bBaseDiffuseOverride;
 		nRarity = rhs.nRarity;
@@ -3458,6 +3458,7 @@ public:
 		uchPhongExponent = rhs.uchPhongExponent;
 		uchPhongAlbedoBoost = rhs.uchPhongAlbedoBoost;
 		uchPhongIntensity = rhs.uchPhongIntensity;
+		flPearlescent = rhs.flPearlescent;
 		flPatternScale = rhs.flPatternScale;
 		flPatternOffsetXStart = rhs.flPatternOffsetXStart;
 		flPatternOffsetXEnd = rhs.flPatternOffsetXEnd;
@@ -3494,6 +3495,7 @@ public:
 		uchPhongExponent = 16;
 		uchPhongAlbedoBoost = 0;
 		uchPhongIntensity = 255;
+		flPearlescent = 0.0f;
 		flPatternScale = 0.5f;
 		flPatternOffsetXStart = 0.0f;
 		flPatternOffsetXEnd = 0.0f;
@@ -3568,6 +3570,7 @@ public:
 	// Character paint kit fields
 	CUtlString sVmtPath;
 	KeyValues* kvVmtOverrides;
+	float flPearlescent;
 };
 
 class AlternateIconData_t

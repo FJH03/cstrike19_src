@@ -348,7 +348,7 @@ protected:
 	IExpression * ParseTopLevel( char *&szExpression );
 	IExpression * ParseInternal( char *&szExpression );
 	IExpression * Allocated( IExpression *pExpression );
-	IExpression * AbortedParse( char *&szExpression ) const { *szExpression = 0; return m_pDefFalse; }
+	IExpression * AbortedParse( char *&szExpression ) const { m_bParseError = true; *szExpression = 0; return m_pDefFalse; }
 
 protected:
 	QuickArray < IExpression * > m_arrAllExpressions;
@@ -356,11 +356,13 @@ protected:
 	IEvaluationContext *m_pContext;
 
 	IExpression *m_pDefTrue, *m_pDefFalse;
+	mutable bool m_bParseError;
 };
 
 void CComplexExpression::Parse( char const *szExpressionIn )
 {
 	Clear();
+	m_bParseError = false;
 
 	m_pDefTrue = Allocated( new CExprConstant( 1 ) );
 	m_pDefFalse = Allocated( new CExprConstant( 0 ) );
@@ -375,9 +377,10 @@ void CComplexExpression::Parse( char const *szExpressionIn )
 		char *szParse = szExpression;
 		m_pRoot = ParseTopLevel( szParse );
 
-		if ( szParse != szExpectEnd )
+		if ( m_bParseError || szParse != szExpectEnd )
 		{
-			m_pRoot = m_pDefFalse;
+			fprintf( stderr, "Invalid shader SKIP expression: %s\n", szExpressionIn );
+			exit( 1 );
 		}
 	}
 }

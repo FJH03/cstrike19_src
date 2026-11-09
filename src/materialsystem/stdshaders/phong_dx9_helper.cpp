@@ -109,6 +109,7 @@ void InitParamsPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, const c
 
 	InitFloatParam( info.m_nEnvmapFresnel, params, 0.0f );
 	InitFloatParam( info.m_nAmbientOcclusion, params, 0.0f );
+	InitFloatParam( info.m_nPearlescent, params, 0.0f );
 	InitFloatParam( info.m_nDisplacementWrinkleMap, params, 0.0f );
 
 	InitIntParam( info.m_nSelfIllumFresnel, params, 0 );
@@ -874,6 +875,8 @@ void DrawPhong_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynami
 			}
 
 			vRimParams[2] = info.m_nLayeredDamageBlend == -1 ? 0 : params[info.m_nLayeredDamageBlend]->GetIntValue();
+			// Official legacy Phong packs the unscaled pearlescent amount into c42.w.
+			vRimParams[3] = info.m_nPearlescent == -1 ? 0.0f : params[info.m_nPearlescent]->GetFloatValue();
 
 			pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant( PSREG_RIMPARAMS, vRimParams, 1 );
 
