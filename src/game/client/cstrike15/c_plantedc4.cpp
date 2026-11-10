@@ -211,7 +211,7 @@ void C_PlantedC4::ClientThink( void )
 		DestroyDefuserRopes(); // we're still being defused, but the defusing player changed
 
 	C_CSPlayer *pLocalPlayer = GetHudPlayer();
-	if ( pDefusingPlayer && ( pDefusingPlayer->IsFirstPersonBodyView() || pDefusingPlayer != pLocalPlayer || pLocalPlayer->ShouldDraw() ) )
+	if ( pDefusingPlayer && !pDefusingPlayer->IsFirstPersonBodyView() && ( pDefusingPlayer != pLocalPlayer || pLocalPlayer->ShouldDraw() ) )
 	{
 		if ( m_hDefuserRopes.Count() == 0 )
 		{

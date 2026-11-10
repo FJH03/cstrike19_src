@@ -29,6 +29,7 @@
 		SearchPaths
 		{
 			game+mod			|gameinfo_path|custom/*
+			game+mod			|gameinfo_path|csgo2019_extra.vpk
 			game+mod			|gameinfo_path|pak01.vpk
 
 			mod+mod_write+default_write_path	|gameinfo_path|.

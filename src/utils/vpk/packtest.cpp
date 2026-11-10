@@ -1,4 +1,4 @@
-//===== Copyright © 2005-2006, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 2005-2006, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -1727,7 +1727,7 @@ static void DroppedVpk( const char *pszVpkFilename )
 	char szVPKParentDir[MAX_PATH];
 
 	V_strncpy( szVPKParentDir, pszVpkFilename, sizeof( szVPKParentDir ) );
-	V_SetExtension( szVPKParentDir, "", sizeof( szVPKParentDir ) );
+	V_StripExtension( szVPKParentDir, szVPKParentDir, sizeof( szVPKParentDir ) );
 	mypack.GetFileList( fileNames, false, true );
 
 	for( int i = 0 ; i < fileNames.Count(); i++ )

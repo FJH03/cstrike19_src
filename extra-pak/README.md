@@ -3,7 +3,7 @@
 `CSGO-2019-Libs-x64-add.zip`：x64 移植需要的**差集输入包**（在 2026-09-01 的
 `CSGO-2019-Libs.zip` 之外新增、且无法由本仓库构建直接再生成的部分）。
 
-`csgo/` 保存额外游戏数据，目录结构与安装目录 `csgo/` 一致，按相对路径同步。
+`vpk/` 保存新增游戏资产；`csgo/` 保留散装的 `gameinfo.txt`、`scripts/items/items_game.txt`、`resource/vmtcache.txt`、中英本地化与 `cfg/`，也作为新增/修改资产的暂存入口。
 `CSGO-2019-Shaders.zip.001/.002` 保存官方 Legacy 珠光与闪耀 Shader；两卷放在同一目录，从 `.001` 解压到安装根目录。需配套本仓库 `stdshader_dx9.dll`，见 `tools/SHADERS.md`。
 
 ## 内容
@@ -28,6 +28,33 @@ FFmpeg 8.1 来源：BtbN `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`（LGPL v
 <https://github.com/BtbN/FFmpeg-Builds/releases>，sha256 开头 `210fc2bb`）。
 
 ## 恢复 / 同步
+
+### 新增资产 VPK
+
+```powershell
+# vpk 已加入 csgo_partner；单独构建工具
+tools\build_x64.cmd src\utils\vpk\vpk_win64.vcxproj
+
+# 重打独立资源包，并部署到两个目录
+python -B tools\package_extra_assets.py --prune-source --deploy E:\csgo_2019 --deploy E:\csgo-2019-win64
+
+# 验证真实文件系统挂载和包内全部资源读取（不启动客户端）
+powershell -NoProfile -File tools\test_extra_assets.ps1
+```
+
+- `vpk/csgo2019_extra_dir.vpk` 是索引，`csgo2019_extra_000.vpk` 等是数据卷，必须一起管理和部署。目标卷大小 64 MiB，打包后强制检查每件低于 100 MiB，可用普通 Git；VPK 不压缩数据。
+- `csgo/gameinfo.txt` 显式挂载 `csgo2019_extra.vpk`，优先级为 custom → 新增资产包 → 官方包/主目录 → download。
+- 重打包从现有 VPK 读取旧资产，再合并 `csgo/` 中新增/修改的文件；`--prune-source` 校验后移除这些已入包的仓库散装副本。安装目录也只移除哈希完全一致的重复散装文件；库存、配装和个人配置保留。官方 `pak01_*.vpk` / `code.pbin` 不改。
+- `gameinfo.txt`、`cfg/`、`items_game.txt`、`vmtcache.txt`、中英本地化和 Shader 保持散装。两份可编辑配置沿用 Legacy 的目录布局；Panorama 使用跨目录本地化路径；Shader 仍由现有 ZIP 分卷恢复。
+- 部署不生成库存 catalog；需要批量导入时手动运行 `offline_inventory_catalog.py --schema extra-pak/csgo/scripts/items/items_game.txt --catalog <输出路径>`。
+
+schema 直接编辑 `csgo/scripts/items/items_game.txt`，材质清单直接编辑 `csgo/resource/vmtcache.txt`。修改包内资源时先提取，编辑后重打包：
+
+```powershell
+python -B tools\vpk_extract.py extra-pak\vpk\csgo2019_extra_dir.vpk extract materials/models/weapons/customization/paints/custom/workshop/ak47_nightwish.vtf extra-pak\csgo
+```
+
+### 运行库
 
 ```powershell
 # 改过 v8 / video / 导入库等树内输入后，重新打这个包
@@ -72,7 +99,7 @@ python tools\make_x64_add_zip.py
 - 客户端、服务端配套更新；`csgo/resource/csgo2019_killfeed_events.res` 扩展死亡事件，不替换原事件包。
 - 新图标放在 `csgo/materials/panorama/images/icons/csgo2019_killfeed/`：`noscope.svg`（无镜）、`smoke_kill.svg`（穿烟）、`blind_kill.svg`（盲杀）、`flashbang_assist.svg`（闪光助攻）、`inair.svg`（空中击杀）。
 - 空中击杀按 CSSO 判定：枪械击杀且击杀者在生成死亡通知时未落地，可与无镜、爆头等标记同时显示。
-- 这些 SVG 从用户提供的本地 CSMOS VPK 复制，保留原文件；部署脚本同步独立文件，不修改官方 `code.pbin` 或 VPK。
+- 这些 SVG 从用户提供的本地 CSMOS VPK 复制，随新增资产 VPK 提供，不修改官方 `code.pbin` 或 VPK。
 
 ## 离线贴纸
 

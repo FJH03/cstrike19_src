@@ -1,6 +1,6 @@
-"""Generate an editable catalog from local items_game.txt; merge into Goldy's save.
+"""Generate an editable catalog from local items_game.txt or VPK; merge into Goldy's save.
 
-Generate: python tools/offline_inventory_catalog.py --schema <items_game.txt> --catalog <json>
+Generate: python tools/offline_inventory_catalog.py --schema <items_game.txt|*_dir.vpk> --catalog <json>
 Add a few case-eligible StatTrak variants: --stattrak-per-definition 1
 Preview:  python tools/offline_inventory_catalog.py --catalog <json> --inventory <stub_items.txt>
 Apply with the game closed: add --apply. Existing rows and equipped state are preserved.
@@ -23,7 +23,15 @@ def merge_values(destination, source):
 
 def read_keyvalues(path):
     # Preserve Windows paths and UTF-8 text; no eval or external parser dependency.
-    text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == '.vpk':
+        from vpk_extract import extract, read_tree
+        entries, _ = read_tree(path)
+        schema_name = 'scripts/items/items_game.txt'
+        if schema_name not in entries:
+            raise ValueError(f'{path}: missing {schema_name}')
+        text = extract(path, entries[schema_name]).decode('utf-8-sig')
+    else:
+        text = path.read_text(encoding="utf-8-sig")
     tokens = re.finditer(r'(?P<comment>//[^\n]*)|"(?P<quoted>(?:\\.|[^"\\])*)"|(?P<brace>[{}])|(?P<bare>[^\s{}"]+)', text)
     values = []
     for token in tokens:

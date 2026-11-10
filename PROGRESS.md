@@ -4,6 +4,12 @@
 > 硬性要求、构建部署红线在 `AGENTS.md`。
 > 当前部署为 x64，安装目录 `E:\csgo_2019`；64 位构建与引擎移植见 `X64_PORT.md`。
 
+## VPK 工具与新增资产分卷（2026-11-10，已部署）
+
+- `vpk` 补入 csgo_partner，修正 x64 库/输出路径和整包提取路径，Release 工具已同步两安装目录；部署和产物检查入口补齐。
+- 新增资产合入独立 `csgo2019_extra` VPK：索引 + 3 个数据卷，每件低于 100 MiB，普通 Git 管理；`gameinfo.txt` 显式挂载，仓库及两安装目录的对应散装副本已删除。2026-11-11 按 Legacy 布局恢复 `items_game.txt` / `vmtcache.txt` 散装，最终包内 138 件；中英本地化、配置与 Shader 同样保持散装，官方包和库存未改。
+- `tools/package_extra_assets.py` 从现有包合并新增/修改资产并部署，不自动生成库存 catalog。初版原生文件系统 866 项检查通过；散装布局修正后按用户要求未追加测试。
+
 ## Legacy 闪耀贴纸 Shader（2026-11-10，已部署）
 
 - 对齐官方 Legacy WeaponDecal：接通 style 6 的三张纹理、色调/缩放/镜头偏移，PS30 组合头改七种 style；客户端补第一人称 viewmodelglitterscale 覆盖，第三人称保留原值。SM2b 保留旧 Shader 并降级为普通贴纸。

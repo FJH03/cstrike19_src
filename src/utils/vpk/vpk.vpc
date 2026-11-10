@@ -5,7 +5,8 @@
 //-----------------------------------------------------------------------------
 
 $Macro SRCDIR		"..\.."
-$Macro OUTBINDIR	"$SRCDIR\..\game\bin"
+$Macro OUTBINDIR	"$SRCDIR\..\game\bin"		[$WIN32]
+$Macro OUTBINDIR	"$SRCDIR\..\game\bin\x64"	[$WIN64]
 
 $Include "$SRCDIR\vpc_scripts\source_exe_con_win32_base.vpc"
 
@@ -41,10 +42,10 @@ $Project "Vpk"
 	
 	$Folder	"Link Libraries"
 	{
-		$File	"$SRCDIR\lib\public\bitmap.lib"
-		$File	"$SRCDIR\lib\public\mathlib.lib"
-		$File	"$SRCDIR\lib\public\vpklib.lib"
-		$File	"$SRCDIR\lib\public\tier2.lib"
+		$File	"$LIBPUBLIC\bitmap.lib"
+		$File	"$LIBPUBLIC\mathlib.lib"
+		$File	"$LIBPUBLIC\vpklib.lib"
+		$File	"$LIBPUBLIC\tier2.lib"
 	}
 }
 

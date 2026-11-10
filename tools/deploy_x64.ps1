@@ -4,6 +4,7 @@
 #  Layout (matches launcher_main / GAMEBIN x64 fallback):
 #    game\csgo_win64.exe / csgo_win64.dat / srcds_x64.exe -> <dst>\
 #    game\bin\x64\*.dll                                   -> <dst>\bin\x64\
+#    game\bin\x64\vpk.exe                                 -> <dst>\bin\x64\
 #    game\csgo\bin\x64\*.dll                              -> <dst>\csgo\bin\x64\
 #
 #  game\ only carries *our* build outputs.  The prebuilt runtime modules
@@ -71,6 +72,13 @@ foreach ($pair in @(@('bin\x64', 'bin\x64'), @('csgo\bin\x64', 'csgo\bin\x64')))
         Copy-Item $f.FullName $to -Force
         $files += [pscustomobject]@{ Src = $f.FullName; Dst = (Join-Path $to $f.Name) }
     }
+}
+
+$vpk = Join-Path $Src 'bin\x64\vpk.exe'
+if (Test-Path -LiteralPath $vpk) {
+    $out = Join-Path $Dst 'bin\x64\vpk.exe'
+    Copy-Item -LiteralPath $vpk -Destination $out -Force
+    $files += [pscustomobject]@{ Src = $vpk; Dst = $out }
 }
 
 Write-Output ("copied {0} files -> {1}" -f $files.Count, $Dst)

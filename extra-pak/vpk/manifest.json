@@ -1,0 +1,856 @@
+{
+  "format": 1,
+  "chunk_mib": 64,
+  "files": [
+    {
+      "path": "materials/effects/sparkle_color_cube_hdr.vtf",
+      "size": 1048656,
+      "sha256": "a058586e9dd2caffa140c6a918a9f8a6e3b16803f552323989d06dd0afd050d5",
+      "crc32": "1a7dbf58"
+    },
+    {
+      "path": "materials/effects/squares_glitter_normal.vtf",
+      "size": 1398332,
+      "sha256": "224cee3a5219070db9ef96c8e52dd548fd7c17f398a3c730f6548b4386028621",
+      "crc32": "c8a6a036"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/anodized_multi/ali_tile.vtf",
+      "size": 699296,
+      "sha256": "3387ee94a6bb8cc492132543e15afcb0eac0e7d418ac9b2f65ff4ac3393eff46",
+      "crc32": "8951d546"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/anodized_multi/island_flower_bloom.vtf",
+      "size": 699296,
+      "sha256": "2d5a31898ea279a07aa8c92cf3ab9ff7983ab735ac163b1a5b7586cf7caeebb8",
+      "crc32": "3f1fb2b6"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/anodized_multi/jormungandr.vtf",
+      "size": 2796448,
+      "sha256": "9b940273d8c1a30134fa99a85014e6867b5a646ced1044795b91c54f25181ca0",
+      "crc32": "a4de6f36"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/anodized_multi/numbers_flipped.vtf",
+      "size": 699296,
+      "sha256": "fdfb2f4539b2d221884bae8b30fcdbc30befaa311e1e697eb75167d414a5b926",
+      "crc32": "e44c9858"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/anodized_multi/smoke.vtf",
+      "size": 1398360,
+      "sha256": "635caa246cec55d5ec5782a565ccea902149d3ba7bfd647fe1094c9998d09202",
+      "crc32": "19d170e1"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/ak47_cogthings.vtf",
+      "size": 5592664,
+      "sha256": "259ee77038c742fc700aba7ad2eda0d98ed721eb9c7ec18bffdfae724b29ea1c",
+      "crc32": "a525bc6a"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/ak47_cogthings_normal.vtf",
+      "size": 2796448,
+      "sha256": "b3f4785061098fe898ae2165ff0369d9f8e1fa3462507f9c942f32407e71e735",
+      "crc32": "b4f1756e"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/ak47_nightwish.vtf",
+      "size": 5592664,
+      "sha256": "351d899f8f5e5d2f422c794633d7226f34a83fefb6e0d2bf608ba670f0d6d23a",
+      "crc32": "b67a4a2f"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/ak_head_shot_holo.vtf",
+      "size": 5592664,
+      "sha256": "ef0a97d1d23803ed457bb1c6e3494f98477da4dde7e3016ef85870abb38d7a7e",
+      "crc32": "9bbed88b"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/deag_printstream.vtf",
+      "size": 5592664,
+      "sha256": "eeac3328db6e20a9b6ac77286f3795102c743161fd272ea48628b487b14dcd08",
+      "crc32": "ea628b65"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/deag_printstream_normal.vtf",
+      "size": 2796448,
+      "sha256": "c4e5930dfed4544143baf0e4d4b972b9f3e6a9d3bf264dcc0d388ce34a226850",
+      "crc32": "4842e4d9"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/deagle_kitch.vtf",
+      "size": 5592664,
+      "sha256": "16b2115e3c8e8ddb9529ea43b8b532f86ab0e9ca404841244eb629a3dbc5f657",
+      "crc32": "963abd22"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/g3sg1_glade.vtf",
+      "size": 5592664,
+      "sha256": "dc36afe534e39b7d925842ec73fdf34c04d1bea7524009493b042f8e85d3e14c",
+      "crc32": "46e404f7"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a1s_printstream.vtf",
+      "size": 5592664,
+      "sha256": "6350b65fdeeec6704355a9fe0fb4f8fadba6a14d10e8f982d0e3c8f981efa3ae",
+      "crc32": "17fb5e65"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a1s_printstream_normal.vtf",
+      "size": 2796448,
+      "sha256": "1cb2c09806ad84eaeb141baf294f7941a350d856d60f3b546513c7fca3ca54fa",
+      "crc32": "eaaac4a7"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a4_love.vtf",
+      "size": 5592664,
+      "sha256": "777a04834b5c2c01c3242109fd8815247d6a8b77907a751d008ce11a08a48f93",
+      "crc32": "4473a77c"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a4_love_normal.vtf",
+      "size": 2796448,
+      "sha256": "0be9992fb23fb8dc985038d47d9fc01567250badf3333f131175e5f13fef6a29",
+      "crc32": "ec498a00"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a4_queenfairy.vtf",
+      "size": 5592664,
+      "sha256": "b7204b0738d64df8b7dc224d81bd3a910efb40759b85e58e0bc825175bc927f5",
+      "crc32": "43de9178"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/m4a4_queenfairy_normal.vtf",
+      "size": 2796448,
+      "sha256": "18aae4b2a5510f346f54faad8283d827ed828edd5a0578f51de6c0ff73cec111",
+      "crc32": "cc6ee481"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/mac10_nacre.vtf",
+      "size": 5592664,
+      "sha256": "c205f1f16fd85975da74b3b6e9f8aafc202eee8697e74e572f7cfa69b15e49c2",
+      "crc32": "a983259c"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/mac10_nacre_normal.vtf",
+      "size": 2796448,
+      "sha256": "94d8cf9976a75cd6017a9d1ce619ac549cf018dd7080cc6a224da883a1a1038d",
+      "crc32": "693750f5"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/negev_ultralight.vtf",
+      "size": 5592664,
+      "sha256": "f271e0463be948b774b53fc8569a50080fea9d84fdba772ac755ac3ac64e4cd2",
+      "crc32": "a564fefc"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/negev_ultralight_normal.vtf",
+      "size": 5592664,
+      "sha256": "5176c911937896a7eb2a6eb10a57609d583bd8e864491d7000de97a7c94c26d4",
+      "crc32": "d8ea3dd1"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/usp_krokos.vtf",
+      "size": 5592664,
+      "sha256": "5b40face30053f915cb604e90c357a119d327be1ef84e234bdf48b8c7faf764b",
+      "crc32": "35d0d7c7"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/usp_printstream.vtf",
+      "size": 5592640,
+      "sha256": "eecf82aa1f22024f73d21a975d9816f697e10b02ae83cf39370a1c8cc34293c5",
+      "crc32": "fc99935a"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/custom/workshop/usp_printstream_normal.vtf",
+      "size": 5592640,
+      "sha256": "50187c1fae5e611184f89fc93a55fe003ce8fc0cfaae83b6e8228125cd2127dd",
+      "crc32": "14168347"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/awp_gungnir.vtf",
+      "size": 5592664,
+      "sha256": "04f71459978b464250fb8dc266a9aaab46eb3c4abfe4b99fa5d8688be82fb88e",
+      "crc32": "269e5141"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/awp_gungnir_normal.vtf",
+      "size": 2796448,
+      "sha256": "57751267b34825014d6ed0f1bbcc0ce7d72510c296105650fa8b5addf350a09e",
+      "crc32": "bfae50c8"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/m4a1_vertigo.vtf",
+      "size": 5592640,
+      "sha256": "7e8eea57ea8559aff0dd4036f1e0cb53f6652d427dfd4fadae6dc1f00db28b00",
+      "crc32": "f64d707c"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/m4a1_vertigo_normal.vtf",
+      "size": 2796424,
+      "sha256": "1b80d011fe90c8e2c80a33f38285f83b050e2cf3554d195b059a2682b05d31c7",
+      "crc32": "0477d696"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/m4a4_coalition.vtf",
+      "size": 5592664,
+      "sha256": "439a7672261ba096358e30b1dbfa6e52a427ce12a965d818c02db53b2418d76f",
+      "crc32": "c3295752"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/m4a4_coalition_normal.vtf",
+      "size": 2796448,
+      "sha256": "e40f1deff5aad4489710637b1933b7b796d4c628d3980abfc9f76177ed8c6011",
+      "crc32": "4279df9b"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/mag7_goold.vtf",
+      "size": 5592664,
+      "sha256": "582567d97dd82d341807dc6b93fad792d13e5c170c39f20c48f99f91df1c17c5",
+      "crc32": "fe2ef8b5"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/mag7_goold_normal.vtf",
+      "size": 2796448,
+      "sha256": "3279a12da273a5fa554c516081ce60af0ce7c061615e63e8407b5fb9b48550bd",
+      "crc32": "e0ab0c37"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/awp_exoskeleton.vtf",
+      "size": 5592664,
+      "sha256": "ec92538e0238c7294535ad8cfc2a8c9993bafa99f85fae0efe3e5045a341c7ab",
+      "crc32": "33dbe36e"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/awp_exoskeleton_normal.vtf",
+      "size": 2796448,
+      "sha256": "932ef933791738a7dbaa4978d7b72951387ae0581f8aa8e2b8a4817e3da2f666",
+      "crc32": "25170524"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/glock_polymer.vtf",
+      "size": 5592664,
+      "sha256": "eaa5bb6e11790bf84425e61c7874038c6fc1da29b7181d647532733394ffb14f",
+      "crc32": "1d0f9cb7"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/glock_polymer_normal.vtf",
+      "size": 2796448,
+      "sha256": "71eb9329bf651f940a127e1bf87d3c7a73e39951178bf0b1ad00f1e3a1f2aa02",
+      "crc32": "106779d6"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/mp9_starlight.vtf",
+      "size": 5592664,
+      "sha256": "a19136587cd80867e5eacb299329571d5fa43b8870794297dcef02cbcf0638c9",
+      "crc32": "cbe89773"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/mp9_starlight_normal.vtf",
+      "size": 2796448,
+      "sha256": "a78f5147985f7adcd6ee97b03004a353aab1cd5f4702bf12823f4aa55190c19d",
+      "crc32": "f1557360"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/revolver_purple_elite.vtf",
+      "size": 5592664,
+      "sha256": "adb0f849f3eedafe4fba032b7c89021784cf8bc1433e37a1f732aba194947670",
+      "crc32": "3364ad7d"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/gunsmith/workshop/revolver_purple_elite_normal.vtf",
+      "size": 2796448,
+      "sha256": "37c9f42dd40299bf6bdc703730f5914620bb5192661d324680fb8c1f0f8416c9",
+      "crc32": "067b71ee"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints/hydrographic/geometric_steps.vtf",
+      "size": 699296,
+      "sha256": "8f64ee4449c54f9e993b5a80d60e6ac85f7b6e08af0755acf1534f8cda142857",
+      "crc32": "5f330f76"
+    },
+    {
+      "path": "materials/models/weapons/customization/paints_gloves/specialist_fbi.vmt",
+      "size": 2277,
+      "sha256": "58247ff124c587ddd9b5275760db51289d987ce55fde89ef9e0e92b073d5548b",
+      "crc32": "15cfd7d9"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/snow_glitter.vmt",
+      "size": 2233,
+      "sha256": "31348619de42336337b4a57abca56f79e0cfccb6a4185d8c67ff932fc807869d",
+      "crc32": "b0edb5b3"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/snow_glitter_base.vtf",
+      "size": 1398360,
+      "sha256": "0e088640fea4085e3c30e9902463e86d2216e3cf3aaa3bd839cc779df37cc2a2",
+      "crc32": "a3b08a45"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/snow_glitter_mask.vtf",
+      "size": 1398360,
+      "sha256": "1e2035a59126259bac8ce07124b8bea4c71bfd937c8ba1332b52e0c58e468872",
+      "crc32": "5560b987"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/snow_glitter_normal.vtf",
+      "size": 699296,
+      "sha256": "efba8823931a52663ef1f266b282112b1697359ddf68dd862b98416caf8039f4",
+      "crc32": "8e02c461"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/street_artist_glitter.vmt",
+      "size": 2260,
+      "sha256": "e94f3208df8b5012bc7d2c7b3df0ea4adb657228d5079fd89989266d79ffa1e4",
+      "crc32": "7260022f"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/street_artist_glitter_base.vtf",
+      "size": 1398360,
+      "sha256": "74e95aac989c8f097526977a3d00c2d67f9d27823351e2faf7e83ac2a2ebb3c6",
+      "crc32": "6655cad2"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/street_artist_glitter_mask.vtf",
+      "size": 1398360,
+      "sha256": "2bcc1be3f342f55e33c7e326b8e606fa05e743d27bb6181bfc7e4332f76ebdc2",
+      "crc32": "c53c17cb"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/community2022/street_artist_glitter_normal.vtf",
+      "size": 1398360,
+      "sha256": "dfeccba525d555c85b7714a6fca91c0427ad773106d7a67587f2e06f6ef91042",
+      "crc32": "bc5face0"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/blue_gem_glitter.vmt",
+      "size": 2260,
+      "sha256": "d0badfe52bae49617e828896a6bd90d591f5e9f4f147e3c3d7507eee7f36c67e",
+      "crc32": "678a02d3"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/blue_gem_glitter_base.vtf",
+      "size": 4194512,
+      "sha256": "c48b7f6fc9d0ccff74261a4dd27bf1856959862691e18f535b674c9f0a35144c",
+      "crc32": "da5e3af3"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/blue_gem_glitter_mask.vtf",
+      "size": 4194512,
+      "sha256": "6ddde6d1b697d0f8ac9bd8b52b0dbd5163299de9d3bc373f3a1ac6e39c3a7212",
+      "crc32": "1dd8167a"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/blue_gem_normal_map.vtf",
+      "size": 4194512,
+      "sha256": "cc61cd01e833ce6db929c2818823154017a260f95d046adbcfe73ceb1097dcd4",
+      "crc32": "8d092fd2"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/boom_glitter.vmt",
+      "size": 2208,
+      "sha256": "4fd128d55771a09f5e845828c8d2c00ad6e2c99cb77f9318b0d5390c1f3d02d3",
+      "crc32": "0b271653"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/boom_glitter_base.vtf",
+      "size": 4194512,
+      "sha256": "5872f87fa2f784f6299c1e38ab797540caf43ca66ea74f52b36f9d354acc0d03",
+      "crc32": "225c3ec5"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/boom_glitter_mask.vtf",
+      "size": 4194512,
+      "sha256": "d550b09bd7d8e255405d288a20dd0edf0bb1a904239539c8abd27b9253ab4cc1",
+      "crc32": "e3654153"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/csgo10/boom_normal_map.vtf",
+      "size": 4194512,
+      "sha256": "5381c14f4e5155868ef8b0d4a7913846eb8a15da17656c6cd4c31964e2092fa6",
+      "crc32": "742887df"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/ence.vtf",
+      "size": 349784,
+      "sha256": "2158c6ddcb8d1ab5950f0f9cf01ec0deee4ddfcb0fe9929f30a1663306ec8fb2",
+      "crc32": "dd1258ff"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/ence_glitter.vmt",
+      "size": 653,
+      "sha256": "f93af105b24958eec3f31f87970e33222de246c072b0f492074c8cfe49c46fe0",
+      "crc32": "66543d1e"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/ence_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "aefd3c98a85dbde07276bc664971af524ac6cfc950383df19c6d36bb789154dd",
+      "crc32": "fb367623"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/faze.vtf",
+      "size": 349784,
+      "sha256": "6041a18e4d588467c266687c3937c01110a859ad131438d6280bb36fb996394a",
+      "crc32": "bd01f305"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/faze_glitter.vmt",
+      "size": 653,
+      "sha256": "aaf9d3cd2d25e77bc2809098ca5f362ec683acaf10df86ed6d4b27bf7a191999",
+      "crc32": "d452f61a"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/faze_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "fa1c45bcda92f89431b9f0b6c6b6a6435fc7fadad170ae3b0493e5f60fd6aa82",
+      "crc32": "cbe874c3"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/fntc.vtf",
+      "size": 349784,
+      "sha256": "62cf8e97a62c559cb5b7a5687d54e455e174c0b54405a589e6b92189d82ff2b3",
+      "crc32": "fec222dd"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/fntc_glitter.vmt",
+      "size": 653,
+      "sha256": "880330294b9a541ae882d877d1f1b9b22c3fabfbcba2362307972a5899ab3a99",
+      "crc32": "2fe96176"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/fntc_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "34d9d6b5fef61d1614f03ad1790998d66687878529a9bc819362e28dc03d0d8d",
+      "crc32": "1752a61b"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/furi.vtf",
+      "size": 349784,
+      "sha256": "21eb951a2feb22d80be1f13f2e2eca23d912d36a37e09abc1cec98a6b7c62841",
+      "crc32": "0eddb05c"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/furi_glitter.vmt",
+      "size": 653,
+      "sha256": "93bf477ac1e7cc6957e20292c583addd21e7fcfaddf23d75cef8fcdf9823ab8a",
+      "crc32": "95f8710b"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/furi_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "ad455f2faad43f160b4446296cf2a820d675fa305b038e06207d4f362d499b0a",
+      "crc32": "b219dae6"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/g2.vtf",
+      "size": 349784,
+      "sha256": "53a9a82716e8f614082a3449753b7e64fac26227d9886909794668bef4654485",
+      "crc32": "ea87d21d"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/g2_glitter.vmt",
+      "size": 649,
+      "sha256": "21fce06915f93b00e0fd58863d5906581f9fb44dfad00070454da0f7cd1f0b84",
+      "crc32": "44d5bab7"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/g2_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "0e49f720bb7a6fb1500184230dc6dff7c5cf474cb9bf27ad408763808ba4c2bd",
+      "crc32": "9841bb43"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/hero.vtf",
+      "size": 349784,
+      "sha256": "95462fce969664dbe429b69a8c5ff7146412c87914348d7b62882d18bfce95e8",
+      "crc32": "0b11420a"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/hero_glitter.vmt",
+      "size": 653,
+      "sha256": "65e897db0aa466424a216d35b29649ccb2e95489469499572e62fa7753a7ded4",
+      "crc32": "c711ed60"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/hero_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "8728f024641f1a6956a312edee21aea53315ef68cf0260a8225b97f4647b92e8",
+      "crc32": "5a18554a"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/liq.vtf",
+      "size": 349784,
+      "sha256": "2c427b4d3b3c8c4912cfed2e2db4d1343d045be6f266ad2efca8818b10a7257d",
+      "crc32": "5a0c0599"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/liq_glitter.vmt",
+      "size": 651,
+      "sha256": "d58a173f4946296b3ed14b35c11a19891449db93a762e232d512f7fa4acbe88f",
+      "crc32": "7a950f1e"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/liq_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "55bfc64ee9376b1f30b590ad4ca0a49df8c01bcd28ca1d9f6a9640137db283a8",
+      "crc32": "ba936128"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mngz.vtf",
+      "size": 349784,
+      "sha256": "3fc824a33369770bf177ae9d73e218554938ea342a2db7994b080243960e9244",
+      "crc32": "e33f5330"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mngz_glitter.vmt",
+      "size": 653,
+      "sha256": "e4ac1f5a370ff174acaf1ab102b61c06fb688208bf20d0efdcebc3fdad63d2ed",
+      "crc32": "ebd68a35"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mngz_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "8325d2d5e219600ec9ab8d1eca6c79f54c3180fe83c0cd44d59034bc0b7c7511",
+      "crc32": "f8ff79af"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mouz.vtf",
+      "size": 349784,
+      "sha256": "5b54eaba4e2924dd0988de2f83a537db1942a64f30445f01b2cae714e2d037f3",
+      "crc32": "834680ed"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mouz_glitter.vmt",
+      "size": 653,
+      "sha256": "49b2353b48ae724cdf583be947124e46dccb83f17c39a9fa38b1d7a89470337d",
+      "crc32": "836874c9"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/mouz_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "e6417bff946fb35aff4781d1841b6c45ae45ead90f488f3c53685f9b136bf570",
+      "crc32": "b771d5d8"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/navi.vtf",
+      "size": 349784,
+      "sha256": "edb43194af62eca2eeb0a29bfa17b0e2e8c45ae331422ddcd5477f379123102f",
+      "crc32": "245000c8"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/navi_glitter.vmt",
+      "size": 653,
+      "sha256": "b207d109e3f062e7768f10deb32e3beae5857637a74fd9a7f8eafede0e96379d",
+      "crc32": "5151a851"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/navi_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "0a9cafcefbadd9499b789eb113283f0961a40c474ce17afc92b542b628933fca",
+      "crc32": "4218c354"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/nip.vtf",
+      "size": 349784,
+      "sha256": "9fe86a0d89465ad7113fa07a63bf8ce028a4933bed20a3efd984c83d0443d7a0",
+      "crc32": "10a8912b"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/nip_glitter.vmt",
+      "size": 651,
+      "sha256": "3ac83c8b4c317d7f6eff57e43702ebe72982a9320cc99d067b6539e1ac66c8e1",
+      "crc32": "2ae463e3"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/nip_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "ed0c418fbf915ac7a43e72f54e089dfcf56d5a2be9718e6112d76777d43ab217",
+      "crc32": "04ffbb71"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/vita.vtf",
+      "size": 349784,
+      "sha256": "be1a644ee2b3d6863cd5c4ba20d21fe353ebab948d22ff44930e50597e81f42f",
+      "crc32": "45568033"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/vita_glitter.vmt",
+      "size": 653,
+      "sha256": "3c4c7cb07d19749941364f9eee7b04fbdfea85beff863165e1302882e8971fe8",
+      "crc32": "d847bc44"
+    },
+    {
+      "path": "materials/models/weapons/customization/stickers/paris2023/vita_glitter_mask.vtf",
+      "size": 349784,
+      "sha256": "9281fc24091c0505f422259ff36dc4cc8803923bda6e32c2e86b9430a9e71c1f",
+      "crc32": "c888f70c"
+    },
+    {
+      "path": "materials/panorama/images/icons/csgo2019_killfeed/blind_kill.svg",
+      "size": 2487,
+      "sha256": "4b1767189e6bb7c63b5f1f8eddbfeac8036939b48ab681c22347f8fe983f0802",
+      "crc32": "52f58cd4"
+    },
+    {
+      "path": "materials/panorama/images/icons/csgo2019_killfeed/flashbang_assist.svg",
+      "size": 2301,
+      "sha256": "c98fc72304a3a81bedc007fe44da969ea511a4e3afcc6a5ef44eb945dc499241",
+      "crc32": "233b1dca"
+    },
+    {
+      "path": "materials/panorama/images/icons/csgo2019_killfeed/inair.svg",
+      "size": 1462,
+      "sha256": "d465969e6038d23d3ff0346e55f43d3e57394c9b8126ff84677a2f3e4b7f22fb",
+      "crc32": "cf3836a0"
+    },
+    {
+      "path": "materials/panorama/images/icons/csgo2019_killfeed/noscope.svg",
+      "size": 2676,
+      "sha256": "0afb54046a801a0bb7e20079a4c4c8a7398df4e2bacac784747308eb6aeea59f",
+      "crc32": "9773f232"
+    },
+    {
+      "path": "materials/panorama/images/icons/csgo2019_killfeed/smoke_kill.svg",
+      "size": 3875,
+      "sha256": "30a5509c7613f7524e4432187045caa4caf493b055b2201270fe6136d9e97f0e",
+      "crc32": "80f38c50"
+    },
+    {
+      "path": "resource/csgo2019_killfeed_events.res",
+      "size": 588,
+      "sha256": "3e1dbe3b7f03b545bb11ebf009e475d16536af7bf8e4d7023ca67d0b5ee3e74f",
+      "crc32": "e766f0b7"
+    },
+    {
+      "path": "resource/flash/econ/stickers/community2022/snow_glitter.png",
+      "size": 14282,
+      "sha256": "4d2c3092768e75977a3919d64b61e42cf762ee762bca6566dfa24af586f79852",
+      "crc32": "d9872769"
+    },
+    {
+      "path": "resource/flash/econ/stickers/community2022/snow_glitter_large.png",
+      "size": 47512,
+      "sha256": "e17320af143d186d03e98a64841d5600cc63881a1c11b5768b63434c982a958d",
+      "crc32": "8a95e2ee"
+    },
+    {
+      "path": "resource/flash/econ/stickers/community2022/street_artist_glitter.png",
+      "size": 13913,
+      "sha256": "7fea3b29196aec429fc20d89b4a960a1f6e1260bd127f2e7539258ce99cee774",
+      "crc32": "691e9db2"
+    },
+    {
+      "path": "resource/flash/econ/stickers/community2022/street_artist_glitter_large.png",
+      "size": 46868,
+      "sha256": "784efc6f860a59cdd0dd531e8a19f04636b425677fed053f36125f9ada58888c",
+      "crc32": "d1b000a8"
+    },
+    {
+      "path": "resource/flash/econ/stickers/csgo10/blue_gem_glitter.png",
+      "size": 13504,
+      "sha256": "691f70f4fd37c40fad118b7f3929170db9991d7cce8d801ef1c8b93469088488",
+      "crc32": "3ea220c3"
+    },
+    {
+      "path": "resource/flash/econ/stickers/csgo10/blue_gem_glitter_large.png",
+      "size": 45889,
+      "sha256": "ffdbe8bd08c8307a087770b102881e91b1b8c219a3d21244b5fd356ee0fd97a7",
+      "crc32": "62f5a141"
+    },
+    {
+      "path": "resource/flash/econ/stickers/csgo10/boom_glitter.png",
+      "size": 14867,
+      "sha256": "9c124a3e4df8119e2e9ee47502732e27f6f19aaf297d7a0fa44020f013ef5fc2",
+      "crc32": "be835d72"
+    },
+    {
+      "path": "resource/flash/econ/stickers/csgo10/boom_glitter_large.png",
+      "size": 48348,
+      "sha256": "f197de3d0494b97a34fbffb47c6058edc736b2247824761c0c3bb3441fd5eaed",
+      "crc32": "479cd2a4"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/ence_glitter.png",
+      "size": 14535,
+      "sha256": "f78091e67d94a978ad2723e0cdf25b8860b122f6bedd5b03a48d4c849af51a63",
+      "crc32": "6c0c138b"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/ence_glitter_large.png",
+      "size": 44692,
+      "sha256": "d800b851ef1e8e6b59bcc7e2b6f205905a65c2a3a670d0a347d5d47f6a324085",
+      "crc32": "4e3def6e"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/faze_glitter.png",
+      "size": 9312,
+      "sha256": "421776af1e0a634569988ead819ddd204ec213ae6634262837fe4c1f87ed8746",
+      "crc32": "c9c3bcc8"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/faze_glitter_large.png",
+      "size": 27856,
+      "sha256": "89b7baf7501cd3ae36f72a377241cd6c94d2a149735091fccdfe0675d627bcc7",
+      "crc32": "782caa68"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/fntc_glitter.png",
+      "size": 9999,
+      "sha256": "0614babc000331e7485241b08aa5904d5744f0449bdec9e4f36a7c805890940c",
+      "crc32": "cc053820"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/fntc_glitter_large.png",
+      "size": 29885,
+      "sha256": "e03e88254340575b3af89017c839d7fb3128c14f8c7a372e923412a18ca4fc13",
+      "crc32": "37c29b73"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/furi_glitter.png",
+      "size": 14972,
+      "sha256": "f79af211b75b5f04bcf0d530326fdef04ffa82a3b1fd8190ab20cb0f2d3e52cc",
+      "crc32": "80323f1d"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/furi_glitter_large.png",
+      "size": 48478,
+      "sha256": "7dcdd5eac8c619e63eb2d167354d82f7f40fbfac1522f4de4936799ec5a4d7c9",
+      "crc32": "be868bf6"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/g2_glitter.png",
+      "size": 12658,
+      "sha256": "085d4c9297bc9e2f608abbc4ec2c28a6b8f3cf8c5ae24073c54aba7a69eb1465",
+      "crc32": "55b0f8f6"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/g2_glitter_large.png",
+      "size": 40827,
+      "sha256": "502fa25537aaae7a1072e54b4bb0ac0a6e998ddd21bbbdcb20d25cdfccdeee46",
+      "crc32": "d90a4bec"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/hero_glitter.png",
+      "size": 13397,
+      "sha256": "d60a2bdb03a794dd93cbf9de744830d0cb91d7acfb905fa2a4be81096405b0bb",
+      "crc32": "ea2d235d"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/hero_glitter_large.png",
+      "size": 39084,
+      "sha256": "253bf5974d3948209c3b222be08757a640bbc11883619f2c815faab2a1993b28",
+      "crc32": "1b7d0121"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/liq_glitter.png",
+      "size": 12895,
+      "sha256": "5dbb44f62720d58d320cb05656ea42bd8958e5929e424a6fc1b42c255ac8a606",
+      "crc32": "b9eb07bd"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/liq_glitter_large.png",
+      "size": 39249,
+      "sha256": "caa4cfaeffd27d88e45aaa5aaa42b45680e1f5f052804d3ecd8e9fe4c03b50f3",
+      "crc32": "d1a51375"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/mngz_glitter.png",
+      "size": 13627,
+      "sha256": "9986ffbbff67bc0f7e58d46a69bd00e8ce91467aaf04f894ee11520c85f1d442",
+      "crc32": "e58e7c02"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/mngz_glitter_large.png",
+      "size": 44093,
+      "sha256": "d449ffb5162479f24d9a41acfb16773d58b2899906c42b2c3762be3d6213b108",
+      "crc32": "643f2e08"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/mouz_glitter.png",
+      "size": 7788,
+      "sha256": "a222b442bfffd0dd78e68f1aec74ee63fc1eb4041723612c6905c8d6757e6236",
+      "crc32": "a00d858e"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/mouz_glitter_large.png",
+      "size": 22306,
+      "sha256": "808e4516953f422f49445ffc4d57546863851455aeb0b409a41a1279931ecd76",
+      "crc32": "611d48f8"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/navi_glitter.png",
+      "size": 10416,
+      "sha256": "ffd2ae364963fc9c52ebc901eb8845c951de310da457866511e1b4ec75d707be",
+      "crc32": "c53c7d7d"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/navi_glitter_large.png",
+      "size": 29992,
+      "sha256": "730ed8a6f0c37d7e385a39622479e03a847dbe7f9aa03546b6ce437abf233008",
+      "crc32": "d06fd007"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/nip_glitter.png",
+      "size": 12229,
+      "sha256": "a05428ba33de2e12bf10810f0807d00a248ae606cd9a90e92f9d94a605bbe78b",
+      "crc32": "3d2c180b"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/nip_glitter_large.png",
+      "size": 38500,
+      "sha256": "7b43919a034a9c7080dc41dcb6e226b9ef07b05a1712adb821743ba7616961e5",
+      "crc32": "3ec3a668"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/vita_glitter.png",
+      "size": 12566,
+      "sha256": "dbf5dab4a2c86e695873694107f5aa11c43042a8301ac4697d9f9be4e81501d8",
+      "crc32": "d768ba66"
+    },
+    {
+      "path": "resource/flash/econ/stickers/paris2023/vita_glitter_large.png",
+      "size": 38706,
+      "sha256": "a168adf8b714c67e5ff706dca866ee70ff609c1b45e5918d5a1e02fb3d866cd6",
+      "crc32": "97534ae0"
+    },
+    {
+      "path": "scripts/game_sounds_csgo2019.txt",
+      "size": 363,
+      "sha256": "812ff298442a2c1c705f29eabd07698596c41619d1d8d607a791cfa07543dddd",
+      "crc32": "54b30006"
+    },
+    {
+      "path": "sound/csgo2019/items/flashlight1.wav",
+      "size": 2504,
+      "sha256": "466da51f1db904bac6c2418e0853aa223bdc5b2a5ec27f8f4e2c4468951d2cce",
+      "crc32": "9594a80f"
+    }
+  ],
+  "archives": [
+    {
+      "path": "csgo2019_extra_000.vpk",
+      "size": 78648564,
+      "sha256": "34f384cbb260fbab40b0056081ed12fcc75be2d5e09fc5fe8533c6321734aa0b"
+    },
+    {
+      "path": "csgo2019_extra_001.vpk",
+      "size": 72705232,
+      "sha256": "d3a7372fe3ad11b7875df04cc995835eafef6eee857c70e9fb0b70e1ddb4a916"
+    },
+    {
+      "path": "csgo2019_extra_002.vpk",
+      "size": 67988183,
+      "sha256": "db67903959bd82daa66052e4d2d89ea1252b37b23260acbf8852ec5afe8f9ca8"
+    },
+    {
+      "path": "csgo2019_extra_dir.vpk",
+      "size": 11630,
+      "sha256": "7b8c618b63c80a020ea8b43f1280312703338b109ad0cdfc82742618b74fd2fa"
+    }
+  ]
+}
