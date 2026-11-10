@@ -763,11 +763,17 @@ CBaseEntity	*C_BasePlayer::GetObserverTarget() const	// returns players targer o
 
 void UpdateWorldmodelVisibility( C_BasePlayer *player )
 {
+	player->CreateShadow();
+	C_BaseEntity *pWearable = player->GetWearable();
+	if ( pWearable )
+		pWearable->UpdateVisibility();
+
 	for ( int i = 0; i < player->WeaponCount(); i++ )
 	{
 		CBaseCombatWeapon *pWeapon = player->GetWeapon(i);
 		if ( pWeapon )
 		{
+			pWeapon->UpdateVisibility();
 			CBaseWeaponWorldModel *pWeaponWorldModel = pWeapon->GetWeaponWorldModel();
 			if ( pWeaponWorldModel )
 			{
@@ -2635,6 +2641,10 @@ void C_BasePlayer::ThirdPersonSwitch( bool bThirdperson )
 {
 	// We've switch from first to third, or vice versa.
 	UpdateVisibility();
+	UpdateWorldmodelVisibility( this );
+	C_BasePlayer *pObserverTarget = ToBasePlayer( GetObserverTarget() );
+	if ( pObserverTarget && pObserverTarget != this )
+		UpdateWorldmodelVisibility( pObserverTarget );
 }
 
 //-----------------------------------------------------------------------------

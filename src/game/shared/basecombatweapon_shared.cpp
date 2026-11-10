@@ -34,6 +34,9 @@
 #include "input.h"
 #include "hltvreplaysystem.h"
 #include "model_types.h"
+#if defined( CSTRIKE15 )
+#include "c_cs_player.h"
+#endif
 
 #endif
 
@@ -413,6 +416,12 @@ bool CBaseWeaponWorldModel::ShouldDraw( void )
 	if ( !pWeaponParentOwner || !pWeaponParentOwner->IsPlayer() || !pWeaponParent->GetOwner()->ShouldDraw() || HasDormantOwner() )
 		return false; // don't draw if our parent weapon is unheld, or held by a dormant or invisible player
 
+#if defined( CSTRIKE15 )
+	C_CSPlayer *pCSPlayer = ToCSPlayer( pWeaponParentOwner );
+	if ( pCSPlayer && pCSPlayer->IsFirstPersonBodyView() )
+		return false;
+#endif
+
 	// <sergiy> 2016/01/05 - there was a bug here, where (at least in replay, possibly in other spectator type situations) the weapon owner would substitute his active weapon with the active weapon of the observer target. 
 	//                       This is seemingly done to simplify the code that deals with local player's active weapon (e.g. ironsight and effects rendering): GetLocalPlayer()->GetActiveWeapon(), when in the In-Eye mode, will always return the weapon to use for local effects (the one in the hands of the observer target).
 	CBaseCombatWeapon *pParentWeaponPlayerPrimary;
@@ -428,6 +437,7 @@ bool CBaseWeaponWorldModel::ShouldDraw( void )
 		return false; // don't draw if it's not the primary weapon
 	}
 
+#if !defined( CSTRIKE15 )
 	C_BasePlayer * player = C_BasePlayer::GetLocalPlayer();
 	if ( player && 
 		 player->IsObserver() &&
@@ -438,6 +448,7 @@ bool CBaseWeaponWorldModel::ShouldDraw( void )
 	{
 		return false; // don't draw if we're spectating the parent player owner in first-person
 	}
+#endif
 
 	if ( IsEffectActive(EF_NODRAW) && ( pWeaponParent->m_flNextPrimaryAttack > gpGlobals->curtime || pWeaponParent->m_flNextSecondaryAttack > gpGlobals->curtime ) )
 	{

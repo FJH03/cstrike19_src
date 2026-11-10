@@ -103,6 +103,9 @@ bool CEconWearable::ShouldDraw()
 	C_BasePlayer *pOwner = ToBasePlayer( GetOwnerEntity() );
 	if ( !pOwner || !pOwner->IsAlive() || pOwner->IsDormant() || !pOwner->ShouldDraw() )
 		return false;
+	C_CSPlayer *pCSPlayer = ToCSPlayer( pOwner );
+	if ( pCSPlayer && pCSPlayer->IsFirstPersonBodyView() )
+		return false;
 	return BaseClass::ShouldDraw();
 }
 

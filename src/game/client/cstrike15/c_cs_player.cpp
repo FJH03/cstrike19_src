@@ -120,6 +120,8 @@ extern CMoveData *g_pMoveData;
 
 #include "c_props.h"
 #include "model_types.h"
+#include "toolframework_client.h"
+#include "viewrender.h"
 
 #include "cs_client_gamestats.h"
 
@@ -2085,7 +2087,7 @@ public:
 
 			if ( pParentPlayer->m_hContactShadowLeft.Get() == this || pParentPlayer->m_hContactShadowRight.Get() == this )
 			{
-				return BaseClass::ShouldDraw() && pParentPlayer->ShouldDraw();
+				return !pParentPlayer->IsFirstPersonBodyView() && BaseClass::ShouldDraw() && pParentPlayer->ShouldDraw();
 			}
 		}
 
@@ -2230,6 +2232,8 @@ ConVar cl_weapon_clip_thinwalls_debug("cl_weapon_clip_thinwalls_debug", "0", FCV
 ConVar cl_weapon_clip_thinwalls_lock( "cl_weapon_clip_thinwalls_lock", "0", FCVAR_CHEAT | FCVAR_REPLICATED );
 float *	C_CSPlayer::GetRenderClipPlane( void )
 {
+	if ( IsFirstPersonBodyView() )
+		return NULL;
 	// Players that are on the other side of thin surfaces like doors poke through.
 	// This experimental solution places a clipping plane at the extent of a player's 
 	// weapon, to try and keep the renderable part of the player behind thin obstacles 
@@ -4292,8 +4296,31 @@ bool C_CSPlayer::RenderLocalScreenSpaceEffect( CStrikeScreenSpaceEffect effect, 
 	return false;
 }
 
+static void PlayerLegsChanged( IConVar *variable, const char *oldValue, float oldFloat )
+{
+	if ( !gpGlobals )
+		return;
+	for ( int playerIndex = 1; playerIndex <= gpGlobals->maxClients; ++playerIndex )
+	{
+		C_CSPlayer *player = ToCSPlayer( UTIL_PlayerByIndex( playerIndex ) );
+		if ( player )
+			player->UpdateVisibility();
+	}
+}
+
+ConVar cl_player_legs( "cl_player_legs", "1", FCVAR_CLIENTDLL | FCVAR_ARCHIVE | FCVAR_RELEASE, "Draw the first-person player's legs, including in-eye spectators.", PlayerLegsChanged );
+static int s_nFirstPersonLegsDrawCount = 0;
+static int s_nFirstPersonLegsDrawEntity = 0;
+static int s_nFirstPersonLegsHiddenBones = 0;
+
 int C_CSPlayer::DrawModel( int flags, const RenderableInstance_t &instance )
 {
+	if ( IsFirstPersonBodyView() )
+	{
+		if ( !ShouldDrawFirstPersonLegs() || CurrentViewID() != VIEW_MAIN || ( flags & STUDIO_SHADOWDEPTHTEXTURE ) )
+			return 0;
+		return C_BaseAnimating::DrawModel( flags, instance );
+	}
 	if ( IsAnimLODflagSet(ANIMLODFLAG_OUTSIDEVIEWFRUSTUM) || IsDormant() || !IsVisible() )
 	{
 
@@ -4318,6 +4345,9 @@ int C_CSPlayer::DrawModel( int flags, const RenderableInstance_t &instance )
 		return 0;
 	}
 
+	C_BasePlayer *viewer = C_BasePlayer::GetLocalPlayer();
+	if ( viewer && viewer->GetObserverTarget() == this && viewer->GetObserverMode() == OBS_MODE_IN_EYE )
+		return C_BaseAnimating::DrawModel( flags, instance );
 	return BaseClass::DrawModel( flags, instance );
 }
 
@@ -4715,7 +4745,7 @@ public:
 		if ( pMoveParent && pMoveParent->IsPlayer() )
 		{
 			C_CSPlayer *pCSPlayer = static_cast<C_CSPlayer *>( pMoveParent );
-			if ( pCSPlayer && ( pCSPlayer->IsAnimLODflagSet(ANIMLODFLAG_OUTSIDEVIEWFRUSTUM) || pCSPlayer->IsDormant() || !pCSPlayer->IsVisible() ) )
+			if ( pCSPlayer && ( pCSPlayer->IsFirstPersonBodyView() || pCSPlayer->IsAnimLODflagSet(ANIMLODFLAG_OUTSIDEVIEWFRUSTUM) || pCSPlayer->IsDormant() || !pCSPlayer->IsVisible() ) )
 				return false;
 		}
 
@@ -4730,10 +4760,7 @@ public:
 
 };
 
-void C_CSPlayer::CreateAddonModel( int i )
-{
-	/* Removed for partner depot */
-}
+#include "cs_player_addons.inc"
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -4964,7 +4991,7 @@ void C_CSPlayer::UpdateAddonModels( bool bForce )
 		iCurAddonBits &= ~ADDON_CLIENTSIDE_GHOST; // halloween
 
 	// Don't put addon models on the local player unless in third person.
-	if ( IsLocalPlayer( this ) && !ShouldDrawLocalPlayer() )
+	if ( IsFirstPersonBodyView() )
 		iCurAddonBits = 0;
 
 	// If a local player is observing this entity in first-person mode, get rid of its addons.
@@ -4972,7 +4999,7 @@ void C_CSPlayer::UpdateAddonModels( bool bForce )
 	{
 		ACTIVE_SPLITSCREEN_PLAYER_GUARD( hh );
 		C_BasePlayer *pPlayer = C_BasePlayer::GetLocalPlayer();
-		if ( pPlayer && pPlayer->GetObserverMode() == OBS_MODE_IN_EYE && pPlayer->GetObserverTarget() == this )
+		if ( pPlayer && IsFirstPersonBodyView( hh ) )
 			iCurAddonBits = 0;
 	}
 
@@ -7043,7 +7070,7 @@ void C_CSPlayer::SetFireAnimation( PLAYER_ANIM playerAnim )
 
 ShadowType_t C_CSPlayer::ShadowCastType( void ) 
 {
-	if ( !IsVisible() )
+	if ( !IsVisible() || IsFirstPersonBodyView() )
 		 return SHADOWS_NONE;
 
 	return SHADOWS_RENDER_TO_TEXTURE_DYNAMIC;
@@ -7195,8 +7222,7 @@ void C_CSPlayer::ProcessMuzzleFlashEvent()
 		CBasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
 
 		// We don't want to show third person muzzle flash effects for this player if the splitscreen viewer is looking at this player in first person mode.
-		bool viewingInFirstPersonMode = ( pLocalPlayer == this && !pLocalPlayer->ShouldDraw() ) ||
-										( pLocalPlayer && pLocalPlayer->GetObserverTarget() == this && pLocalPlayer->GetObserverMode() == OBS_MODE_IN_EYE && !pLocalPlayer->IsInObserverInterpolation() );
+		bool viewingInFirstPersonMode = IsFirstPersonBodyView( hh );
 
 		if ( !viewingInFirstPersonMode )
 		{
@@ -7255,6 +7281,107 @@ const QAngle& C_CSPlayer::EyeAngles()
 	}
 }
 
+bool C_CSPlayer::IsFirstPersonBodyView( int nSlot )
+{
+	if ( nSlot < 0 )
+		nSlot = GET_ACTIVE_SPLITSCREEN_SLOT();
+	C_BasePlayer *viewer = GetSplitScreenViewPlayer( nSlot );
+	if ( !viewer || !IsAlive() || IsDormant() || IsPlayerGhost() || IsRagdoll() || GetTeamNumber() == TEAM_SPECTATOR )
+		return false;
+	if ( viewer->IsInObserverInterpolation() || ( ToolsEnabled() && ToolFramework_IsThirdPersonCamera() ) )
+		return false;
+	C_BaseEntity *viewEntity = viewer->GetViewEntity();
+	if ( viewEntity && viewEntity != viewer && viewEntity != this )
+		return false;
+	return BaseClass::GetPlayerRenderMode( nSlot ) == PLAYER_RENDER_FIRSTPERSON;
+}
+
+bool C_CSPlayer::ShouldDrawFirstPersonLegs( int nSlot )
+{
+	return cl_player_legs.GetBool() && IsFirstPersonBodyView( nSlot );
+}
+
+bool C_CSPlayer::ShouldSuppressForSplitScreenPlayer( int nSlot )
+{
+	if ( ShouldDrawFirstPersonLegs( nSlot ) )
+		return C_BaseAnimating::ShouldSuppressForSplitScreenPlayer( nSlot );
+	C_BasePlayer *viewer = GetSplitScreenViewPlayer( nSlot );
+	if ( viewer && viewer->GetObserverTarget() == this && viewer->IsInObserverInterpolation() )
+		return C_BaseAnimating::ShouldSuppressForSplitScreenPlayer( nSlot );
+	return BaseClass::ShouldSuppressForSplitScreenPlayer( nSlot );
+}
+
+bool C_CSPlayer::BuildFirstPersonLegsRenderBones( const matrix3x4_t *sourceBones, matrix3x4_t *renderBones )
+{
+	CStudioHdr *studio = GetModelPtr();
+	if ( !sourceBones || !studio || studio->numbones() > MAXSTUDIOBONES )
+		return false;
+	int head = LookupBone( "head_0" );
+	int pelvis = LookupBone( "pelvis" );
+	int leftLeg = LookupBone( "leg_upper_L" );
+	int rightLeg = LookupBone( "leg_upper_R" );
+	if ( head < 0 ) head = LookupBone( "ValveBiped.Bip01_Head1" );
+	if ( pelvis < 0 ) pelvis = LookupBone( "ValveBiped.Bip01_Pelvis" );
+	if ( leftLeg < 0 ) leftLeg = LookupBone( "ValveBiped.Bip01_L_Thigh" );
+	if ( rightLeg < 0 ) rightLeg = LookupBone( "ValveBiped.Bip01_R_Thigh" );
+	if ( head < 0 || pelvis < 0 || leftLeg < 0 || rightLeg < 0 )
+		return false;
+	Vector forward, up;
+	AngleVectors( MainViewAngles( GET_ACTIVE_SPLITSCREEN_SLOT() ), &forward, NULL, &up );
+	Vector offset = MainViewOrigin( GET_ACTIVE_SPLITSCREEN_SLOT() ) - up * 7.0f - forward * 3.0f - sourceBones[head].GetOrigin();
+	Vector collapse = sourceBones[pelvis].GetOrigin() + offset;
+	int hidden = 0;
+	for ( int bone = 0; bone < studio->numbones(); ++bone )
+	{
+		bool keep = bone == pelvis;
+		for ( int parent = bone; parent >= 0 && !keep; parent = studio->pBone( parent )->parent )
+		{
+			if ( !V_strnicmp( studio->pBone( parent )->pszName(), "prp_", 4 ) )
+				break;
+			keep = parent == leftLeg || parent == rightLeg;
+		}
+		MatrixCopy( sourceBones[bone], renderBones[bone] );
+		if ( keep )
+		{
+			renderBones[bone].SetOrigin( sourceBones[bone].GetOrigin() + offset );
+		}
+		else
+		{
+			V_memset( &renderBones[bone], 0, sizeof( renderBones[bone] ) );
+			renderBones[bone].SetOrigin( collapse );
+			++hidden;
+		}
+	}
+	++s_nFirstPersonLegsDrawCount;
+	s_nFirstPersonLegsDrawEntity = entindex();
+	s_nFirstPersonLegsHiddenBones = hidden;
+	return true;
+}
+
+CON_COMMAND( csgo2019_legs_status, "Print first-person body rendering and view-mode diagnostics." )
+{
+	C_CSPlayer *viewer = C_CSPlayer::GetLocalCSPlayer();
+	Msg( "[legs] enabled=%d draws=%d entity=%d hiddenbones=%d observer=%d\n", cl_player_legs.GetBool(),
+		s_nFirstPersonLegsDrawCount, s_nFirstPersonLegsDrawEntity, s_nFirstPersonLegsHiddenBones,
+		viewer ? viewer->GetObserverMode() : -1 );
+	for ( int playerIndex = 1; playerIndex <= gpGlobals->maxClients; ++playerIndex )
+	{
+		C_CSPlayer *player = ToCSPlayer( UTIL_PlayerByIndex( playerIndex ) );
+		if ( player && ( player == viewer || ( viewer && viewer->GetObserverTarget() == player ) ) )
+		{
+			Msg( "[legs] player=%d alive=%d firstperson=%d legs=%d world=%d draw=%d shadow=%d\n", playerIndex,
+				player->IsAlive(), player->IsFirstPersonBodyView(), player->ShouldDrawFirstPersonLegs(),
+				player->ShouldDrawLocalPlayer(), player->ShouldDraw(), player->ShadowCastType() );
+			CBaseCombatWeapon *weapon = player->GetActiveWeapon();
+			CBaseWeaponWorldModel *worldModel = weapon ? weapon->GetWeaponWorldModel() : NULL;
+			C_BaseViewModel *viewModel = player->GetViewModel( 0 );
+			C_BaseEntity *wearable = player->GetWearable();
+			Msg( "[legs] viewmodel=%d worldmodel=%d wearable=%d\n", viewModel && viewModel->ShouldDraw(),
+				worldModel && worldModel->ShouldDraw(), wearable && wearable->ShouldDraw() );
+		}
+	}
+}
+
 bool C_CSPlayer::ShouldDraw( void )
 {
 	C_CSPlayer *pLocalPlayer = C_CSPlayer::GetLocalCSPlayer();
@@ -7269,6 +7396,8 @@ bool C_CSPlayer::ShouldDraw( void )
 
 	if( GetTeamNumber() == TEAM_SPECTATOR )
 		return false;
+	if ( ShouldDrawFirstPersonLegs() )
+		return C_BaseAnimating::ShouldDraw();
 
 	if( IsLocalPlayer( this ) )
 	{
@@ -7289,7 +7418,7 @@ bool C_CSPlayer::ShouldDraw( void )
 	// don't draw players we're observing in first-person
 	if ( pLocalPlayer && pLocalPlayer->GetObserverTarget() == ToBasePlayer(this) && pLocalPlayer->GetObserverMode() == OBS_MODE_IN_EYE )
 	{
-		return false;
+		return !IsFirstPersonBodyView() && C_BaseAnimating::ShouldDraw();
 	}
 
 	if ( CSGameRules() && CSGameRules()->IsPlayingSurvival() && GetMoveParent() )
@@ -7363,7 +7492,7 @@ void C_CSPlayer::ReevauluateAnimLOD( int boneMask )
 
 		if ( !bFirstSetup )
 		{
-			if ( !IsVisible() || IsDormant() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer()) || !ShouldDraw() )
+			if ( !IsVisible() || IsDormant() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer() && !ShouldDrawFirstPersonLegs()) || !ShouldDraw() )
 			{
 				// always do cheap bone setup for an invisible local player
 				SetAnimLODflag( ANIMLODFLAG_INVISIBLELOCALPLAYER );
@@ -7715,7 +7844,7 @@ void C_CSPlayer::DoExtraBoneProcessing( CStudioHdr *pStudioHdr, BoneVector pos[]
 	if ( !m_bUseNewAnimstate || !m_PlayerAnimStateCSGO || IsAnimLODflagSet(ANIMLODFLAG_DORMANT|ANIMLODFLAG_INVISIBLELOCALPLAYER|ANIMLODFLAG_OUTSIDEVIEWFRUSTUM) )
 		return;
 	
-	if ( !IsVisible() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer()) || !ShouldDraw() )
+	if ( !IsVisible() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer() && !ShouldDrawFirstPersonLegs()) || !ShouldDraw() )
 		return;
 
 	mstudioikchain_t *pLeftFootChain = NULL;
@@ -7897,7 +8026,7 @@ void C_CSPlayer::BuildTransformations( CStudioHdr *pHdr, BoneVector *pos, BoneQu
 	if ( !m_bUseNewAnimstate || !m_PlayerAnimStateCSGO )
 		return;
 	
-	if ( !IsVisible() || IsDormant() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer()) || !ShouldDraw() )
+	if ( !IsVisible() || IsDormant() || (IsLocalPlayer( this ) && !ShouldDrawLocalPlayer() && !ShouldDrawFirstPersonLegs()) || !ShouldDraw() )
 		return;
 
 	if ( boneMask == BONE_USED_BY_ATTACHMENT )
@@ -8136,7 +8265,7 @@ void C_CSPlayer::DropPhysicsMag( const char *options )
 	// Instead, first try to drop the mag slightly above the origin of the player.
 	// However if the player is looking nearly straight down, they'll still see the mag appear. If this is the case,
 	// drop the mags from 10 units behind their eyes. This means the mag ALWAYS drops in from "off-screen"
-	if ( ( IsLocalPlayer() && !ShouldDraw() ) || GetSpectatorMode() == OBS_MODE_IN_EYE )
+	if ( IsFirstPersonBodyView() )
 	{
 		if ( EyeAngles().x < 42.0f ) //not looking extremely vertically downward
 		{
@@ -8767,6 +8896,8 @@ void C_CSPlayer::UpdateObserverTargetVisibility( void ) const
 	{
 		extern void UpdateViewmodelVisibility( C_BasePlayer *player );
 		UpdateViewmodelVisibility( pObservedPlayer );
+		extern void UpdateWorldmodelVisibility( C_BasePlayer *player );
+		UpdateWorldmodelVisibility( pObservedPlayer );
 		pObservedPlayer->UpdateVisibility();
 
 		C_CSPlayer *pLocalPlayer = C_CSPlayer::GetLocalCSPlayer();

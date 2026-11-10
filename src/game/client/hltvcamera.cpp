@@ -1164,15 +1164,11 @@ void C_HLTVCamera::SetPrimaryTarget( int nEntity )
 	C_BasePlayer *pOldPlayer = ToBasePlayer( ClientEntityList().GetEnt( m_iLastTarget1 ) );
 	if ( pOldPlayer )
 	{
-		// Update view model visibility
-		for ( int i = 0; i < MAX_VIEWMODELS; i++ )
-		{
-			CBaseViewModel *vm = pOldPlayer->GetViewModel( i );
-			if ( !vm )
-				continue;
-			vm->UpdateVisibility();
-		}
+		pOldPlayer->OnObserverModeChange( true );
 	}
+	C_BasePlayer *pNewPlayer = ToBasePlayer( ClientEntityList().GetEnt( m_iTarget1 ) );
+	if ( pNewPlayer )
+		pNewPlayer->OnObserverModeChange( true );
 
 	m_flLastDistance = m_flDistance;
 	m_flLastAngleUpdateTime = -1;

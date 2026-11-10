@@ -2465,7 +2465,7 @@ bool CWeaponCSBase::OnFireEvent( C_BaseViewModel *pViewModel, const Vector& vOri
 	{
 		C_CSPlayer *pPlayer = ToCSPlayer( GetOwner() );
 		
-		if ( !pPlayer )
+		if ( !pPlayer || !pPlayer->IsFirstPersonBodyView( nSlot ) )
 			return true;
 
 		if( pPlayer && pPlayer->GetFOV() != pPlayer->GetDefaultFOV() && pPlayer->m_bIsScoped && DoesHideViewModelWhenZoomed() )
@@ -2476,8 +2476,6 @@ bool CWeaponCSBase::OnFireEvent( C_BaseViewModel *pViewModel, const Vector& vOri
 		if ( pLocalPlayer && pLocalPlayer->GetObserverTarget() == pPlayer && pLocalPlayer->GetObserverMode() == OBS_MODE_IN_EYE && pLocalPlayer->GetObserverInterpState() == C_BasePlayer::OBSERVER_INTERP_TRAVELING )
 			return true;
 
-		bool bLocalThirdPerson = ( (pPlayer == pLocalPlayer) && pPlayer->ShouldDraw() );
-
 		Vector origin;
 		int iAttachmentIndex = GetMuzzleAttachmentIndex_1stPerson( pViewModel );
 		const char *pszEffect = GetMuzzleFlashEffectName_1stPerson();
@@ -2485,8 +2483,7 @@ bool CWeaponCSBase::OnFireEvent( C_BaseViewModel *pViewModel, const Vector& vOri
 		if ( pszEffect && Q_strlen( pszEffect ) > 0 && iAttachmentIndex >= 0 )
 		{
 			// The view model fixes up the split screen visibility of any effects spawned off of it.
-			if ( !bLocalThirdPerson )
-				DispatchParticleEffect( pszEffect, PATTACH_POINT_FOLLOW, pViewModel, iAttachmentIndex, false, nSlot );
+			DispatchParticleEffect( pszEffect, PATTACH_POINT_FOLLOW, pViewModel, iAttachmentIndex, false, nSlot );
 			
 			// we can't trust this position
 			//pViewModel->GetAttachment( iAttachmentIndex, origin );
@@ -2516,6 +2513,8 @@ bool CWeaponCSBase::OnFireEvent( C_BaseViewModel *pViewModel, const Vector& vOri
 	else if ( event == AE_CLIENT_EJECT_BRASS )
 	{
 		C_CSPlayer *pPlayer = ToCSPlayer( GetOwner() );
+		if ( !pPlayer || !pPlayer->IsFirstPersonBodyView( nSlot ) )
+			return true;
 		if( pPlayer && pPlayer->GetFOV() != pPlayer->GetDefaultFOV() && pPlayer->m_bIsScoped && DoesHideViewModelWhenZoomed() )
 			return true;
 
@@ -2536,12 +2535,8 @@ bool CWeaponCSBase::OnFireEvent( C_BaseViewModel *pViewModel, const Vector& vOri
 		if ( pszEffect && Q_strlen( pszEffect ) > 0 && iAttachmentIndex >= 0 )
 		{
 
-			C_BasePlayer* pLocalPlayer = C_BasePlayer::GetLocalPlayer();
-			bool bLocalThirdPerson = ( (pPlayer == pLocalPlayer) && pPlayer->ShouldDraw() );
-
 			// The view model fixes up the split screen visibility of any effects spawned off of it.
-			if ( !bLocalThirdPerson )
-				DispatchParticleEffect( pszEffect, PATTACH_POINT_FOLLOW, pViewModel, iAttachmentIndex, false, nSlot );
+			DispatchParticleEffect( pszEffect, PATTACH_POINT_FOLLOW, pViewModel, iAttachmentIndex, false, nSlot );
 		}
 
 		return true;

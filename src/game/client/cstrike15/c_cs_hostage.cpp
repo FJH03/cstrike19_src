@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Client side C_CHostage class 
 //
@@ -108,17 +108,18 @@ bool C_HostageCarriableProp::ShouldDraw( void )
 	if ( !pOwner )
 		return false;
 
-	C_BasePlayer *pViewedPlayer = GetLocalOrInEyeCSPlayer();
+	C_CSPlayer *pViewedPlayer = GetLocalOrInEyeCSPlayer();
 	C_CSPlayer *pLocalPlayer = C_CSPlayer::GetLocalCSPlayer();
 
 	// carried by local player?
 	if ( pOwner == pViewedPlayer )
 	{
-		if ( pLocalPlayer->GetObserverMode() == OBS_MODE_IN_EYE )
+		if ( pViewedPlayer->IsFirstPersonBodyView() )
 			return false;
 
 		// 3rd person mode
-		return pViewedPlayer->ShouldDrawLocalPlayer();
+		if ( pViewedPlayer == pLocalPlayer )
+			return pViewedPlayer->ShouldDrawLocalPlayer();
 	}
 
 	return BaseClass::ShouldDraw();

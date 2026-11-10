@@ -30,6 +30,10 @@
 #include "mathlib/volumeculler.h"
 #include "iinput.h"
 
+#if defined( CSTRIKE15 )
+#include "c_cs_player.h"
+#endif
+
 #if defined(_PS3)
 #include "ps3/spu_job_shared.h"
 #include "buildrenderables_PS3.h"
@@ -3540,6 +3544,23 @@ void CClientLeafSystem::BuildRenderablesListForCSMView( const SetupRenderInfo_t 
 			continue;
 		if ( pInfo->m_Flags & ( RENDER_FLAGS_DISABLE_RENDERING | RENDER_FLAGS_RENDER_WITH_VIEWMODELS ) )
 			continue;
+#if defined( CSTRIKE15 )
+		IClientUnknown *pUnknown = pInfo->m_pRenderable->GetIClientUnknown();
+		bool bFirstPersonBody = false;
+		for ( C_BaseEntity *pEntity = pUnknown ? pUnknown->GetBaseEntity() : NULL; pEntity; pEntity = pEntity->GetMoveParent() )
+		{
+			C_CSPlayer *pPlayer = ToCSPlayer( pEntity );
+			if ( !pPlayer && pEntity->IsBaseCombatWeapon() )
+				pPlayer = ToCSPlayer( pEntity->MyCombatWeaponPointer()->GetOwner() );
+			if ( pPlayer && pPlayer->IsFirstPersonBodyView() )
+			{
+				bFirstPersonBody = true;
+				break;
+			}
+		}
+		if ( bFirstPersonBody )
+			continue;
+#endif
 		if ( !bShadowEntities )
 		{
 			if ( ( pInfo->m_nModelType == RENDERABLE_MODEL_ENTITY ) || ( pInfo->m_nModelType == RENDERABLE_MODEL_STUDIOMDL ) )

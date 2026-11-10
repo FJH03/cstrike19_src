@@ -383,6 +383,10 @@ public:
 	CUtlVector< C_BaseParticleEntity* > m_SmokeGrenades;
 
 	virtual bool ShouldDraw( void );
+	bool IsFirstPersonBodyView( int nSlot = -1 );
+	bool ShouldDrawFirstPersonLegs( int nSlot = -1 );
+	virtual bool ShouldSuppressForSplitScreenPlayer( int nSlot ) OVERRIDE;
+	bool BuildFirstPersonLegsRenderBones( const matrix3x4_t *sourceBones, matrix3x4_t *renderBones );
 	virtual bool UpdateDispatchLayer( CAnimationLayer *pLayer, CStudioHdr *pWeaponStudioHdr, int iSequence ) OVERRIDE;
 	virtual void AccumulateLayers( IBoneSetup &boneSetup, BoneVector pos[], BoneQuaternion q[], float currentTime );
 	bool UpdateLayerWeaponDispatch( C_AnimationLayer *pLayer, int iSequence );
@@ -448,7 +452,7 @@ public:
 
 	virtual bool ShouldReceiveProjectedTextures( int flags )
 	{
-		return ( this != C_BasePlayer::GetLocalPlayer() || IsTaunting() || ShouldDraw() );
+		return !IsFirstPersonBodyView() && ( this != C_BasePlayer::GetLocalPlayer() || IsTaunting() || ShouldDraw() );
 	}
 
 	void ClearSoundEvents()

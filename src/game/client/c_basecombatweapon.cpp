@@ -379,6 +379,12 @@ bool C_BaseCombatWeapon::ShouldSuppressForSplitScreenPlayer( int nSlot )
 	
 	C_BaseCombatCharacter *pOwner = GetOwner();
 	
+#if defined( CSTRIKE15 )
+	C_CSPlayer *pCSPlayer = ToCSPlayer( pOwner );
+	if ( pCSPlayer && pCSPlayer->IsFirstPersonBodyView( nSlot ) )
+		return true;
+#endif
+
 	// If the owner of this weapon is not allowed to draw in this split screen slot, then don't draw the weapon either.
 	if ( pOwner && pOwner->ShouldSuppressForSplitScreenPlayer( nSlot ) )
 	{
@@ -406,6 +412,12 @@ bool C_BaseCombatWeapon::ShouldDraw( void )
 
 	if ( IsEffectActive( EF_NODRAW ) )
 		return false;
+
+#if defined( CSTRIKE15 )
+	C_CSPlayer *pCSPlayer = ToCSPlayer( GetOwner() );
+	if ( pCSPlayer && pCSPlayer->IsFirstPersonBodyView() )
+		return false;
+#endif
 
 	// weapon has no owner, always draw it
 	if ( !GetOwner() && !IsViewModel() )
@@ -447,6 +459,12 @@ bool C_BaseCombatWeapon::IsFirstPersonSpectated( void )
 	C_BasePlayer *localplayer = C_BasePlayer::GetLocalPlayer();
 	if ( localplayer && localplayer->IsObserver() && GetOwner() )
 	{
+#if defined( CSTRIKE15 )
+		C_CSPlayer *pCSPlayer = ToCSPlayer( GetOwner() );
+		if ( pCSPlayer )
+			return pCSPlayer->IsFirstPersonBodyView();
+#endif
+
 		// don't draw weapon if chasing this guy as spectator
 		// we don't check that in ShouldDraw() since this may change
 		// without notification 

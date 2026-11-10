@@ -6,6 +6,9 @@
 //===========================================================================//
 #include "cbase.h"
 #include "c_baseanimating.h"
+#if defined( CSTRIKE15 )
+#include "c_cs_player.h"
+#endif
 #include "c_sprite.h"
 #include "model_types.h"
 #include "bone_setup.h"
@@ -5029,6 +5032,16 @@ void C_BaseAnimating::DoInternalDrawModel( IMatRenderContext *pRenderContext, Cl
 {
 	if ( pState)
 	{
+#if defined( CSTRIKE15 )
+		C_CSPlayer *player = ToCSPlayer( this );
+		if ( player && player->ShouldDrawFirstPersonLegs() )
+		{
+			CMatRenderData<matrix3x4_t> renderBones( pRenderContext, MAXSTUDIOBONES );
+			if ( player->BuildFirstPersonLegsRenderBones( pBoneToWorldArray, renderBones.Base() ) )
+				modelrender->DrawModelExecute( pRenderContext, *pState, *pInfo, renderBones.Base() );
+		}
+		else
+#endif
 		modelrender->DrawModelExecute( pRenderContext, *pState, *pInfo, pBoneToWorldArray );
 	}
 

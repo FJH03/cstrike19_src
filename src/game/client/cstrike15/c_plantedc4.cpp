@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -211,7 +211,7 @@ void C_PlantedC4::ClientThink( void )
 		DestroyDefuserRopes(); // we're still being defused, but the defusing player changed
 
 	C_CSPlayer *pLocalPlayer = GetHudPlayer();
-	if ( pDefusingPlayer && ( pDefusingPlayer != pLocalPlayer || pLocalPlayer->ShouldDraw() ) )
+	if ( pDefusingPlayer && ( pDefusingPlayer->IsFirstPersonBodyView() || pDefusingPlayer != pLocalPlayer || pLocalPlayer->ShouldDraw() ) )
 	{
 		if ( m_hDefuserRopes.Count() == 0 )
 		{

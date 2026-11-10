@@ -2887,7 +2887,7 @@ void CCSPlayer::CreateWeaponTracer( Vector vecStart, Vector vecEnd )
 		C_BaseViewModel *pViewModel = GetViewModel(0);
 
 		CBaseWeaponWorldModel *pWeaponWorldModel = NULL;
-		if ( pActiveWeapon && ( !pViewModel || this->ShouldDraw() ) )
+		if ( pActiveWeapon && !IsFirstPersonBodyView() )
 			pWeaponWorldModel = pActiveWeapon->GetWeaponWorldModel();
 
 		if ( pWeaponWorldModel && pWeaponWorldModel->HasDormantOwner() )
@@ -2901,10 +2901,11 @@ void CCSPlayer::CreateWeaponTracer( Vector vecStart, Vector vecEnd )
 			if ( iAttachment > 0 )
 				pWeaponWorldModel->GetAttachment( iAttachment, vecStart );
 		}
-		else if ( pViewModel )
+		else if ( pViewModel && IsFirstPersonBodyView() )
 		{
 			iAttachment = pViewModel->LookupAttachment( "1" );
-			pViewModel->GetAttachment( iAttachment, vecStart );
+			if ( iAttachment > 0 )
+				pViewModel->GetAttachment( iAttachment, vecStart );
 		}
 
 		// bail if we're at the origin

@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 //
 // Purpose:  Panorama menu for survival buymenu
 //
@@ -51,7 +51,7 @@ C_CSPlayer *GetActualTabletPlayerOwnerWithBuyMenuOpen( void )
 	CBaseCombatWeapon* pCurrentWep = pHudPlayer->GetActiveWeapon();
 	CBaseCombatWeapon* pTabletWep = pHudPlayer->Weapon_OwnsThisType( "weapon_tablet" );
 
-	if ( pCurrentWep && pCurrentWep == pTabletWep && pTabletWep && static_cast<CTablet*>(pTabletWep)->ShouldBuyMenuBeOpen() && !pHudPlayer->ShouldDraw() )
+	if ( pCurrentWep && pCurrentWep == pTabletWep && pTabletWep && static_cast<CTablet*>(pTabletWep)->ShouldBuyMenuBeOpen() && pHudPlayer->IsFirstPersonBodyView() )
 	{
 		return pHudPlayer;
 	}
