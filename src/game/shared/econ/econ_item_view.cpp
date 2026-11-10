@@ -2363,6 +2363,11 @@ void CEconItemView::GenerateStickerMaterials( void )
 				//now combine the keyvalues - this will produce the final sticker material params
 				pFirstPersonKeyValues->MergeFrom( pSpecificStickerMaterialKeyValues, KeyValues::MERGE_KV_UPDATE );
 
+				// Official Legacy applies the viewmodel scale override after merging the sticker VMT.
+				pFirstPersonKeyValues->SetFloat( "$glitterscale",
+					pSpecificStickerMaterialKeyValues->GetFloat( "$viewmodelglitterscale",
+						pSpecificStickerMaterialKeyValues->GetFloat( "$glitterscale", 1.0f ) ) );
+
 
 				//now add the relevant sticker slot proxy list
 				KeyValues *pFirstPersonStickerProxyKeyValues = new KeyValues("vmt");

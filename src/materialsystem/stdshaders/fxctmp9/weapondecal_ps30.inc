@@ -1,3 +1,5 @@
+// Official Legacy SM3 VCS uses seven DECALSTYLE values; keep the mixed-radix
+// weights below in sync with weapondecal_ps30.vcs. ps20b keeps its own layout.
 // ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
 // ( $CASCADED_SHADOW_MAPPING == 0 ) && ( $DYN_CSM_ENABLED == 1 )
 // ( $HIGHLIGHT == 1 ) 
@@ -8,6 +10,7 @@
 // ( $ALPHAMASK == 1 ) && ( $HIGHLIGHT == 1 )
 // ( $ALPHAMASK == 1 ) && ( $PEEL == 1 )
 // ( $NORMALMAP == 1 ) && ( ( $DECALSTYLE == 0 ) || ( $DECALSTYLE == 1 ) || ( $DECALSTYLE == 2 ) )
+// ( $NORMALMAP == 0 ) && ( $DECALSTYLE == 6 )
 // defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
 // defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
 // defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
@@ -100,7 +103,7 @@ private:
 public:
 	void SetDECALSTYLE( int i )
 	{
-		Assert( i >= 0 && i <= 5 );
+		Assert( i >= 0 && i <= 6 );
 		m_nDECALSTYLE = i;
 #ifdef _DEBUG
 		m_bDECALSTYLE = true;
@@ -108,7 +111,7 @@ public:
 	}
 	void SetDECALSTYLE( bool i )
 	{
-		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 5 );
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 6 );
 		m_nDECALSTYLE = i ? 1 : 0;
 #ifdef _DEBUG
 		m_bDECALSTYLE = true;
@@ -273,7 +276,7 @@ public:
 		bool bAllStaticVarsDefined = m_bPHONG && m_bPHONGEXPONENTTEXTURE && m_bCUBEMAP && m_bDECALSTYLE && m_bTHIRDPERSON && m_bCASCADED_SHADOW_MAPPING && m_bALPHAMASK && m_bDESATBASETINT && m_bNORMALMAP;
 		Assert( bAllStaticVarsDefined );
 #endif // _DEBUG
-		return ( 60 * m_nPHONG ) + ( 120 * m_nPHONGEXPONENTTEXTURE ) + ( 240 * m_nCUBEMAP ) + ( 480 * m_nDECALSTYLE ) + ( 2880 * m_nTHIRDPERSON ) + ( 5760 * m_nCASCADED_SHADOW_MAPPING ) + ( 11520 * m_nALPHAMASK ) + ( 23040 * m_nDESATBASETINT ) + ( 46080 * m_nNORMALMAP ) + 0;
+		return ( 60 * m_nPHONG ) + ( 120 * m_nPHONGEXPONENTTEXTURE ) + ( 240 * m_nCUBEMAP ) + ( 480 * m_nDECALSTYLE ) + ( 3360 * m_nTHIRDPERSON ) + ( 6720 * m_nCASCADED_SHADOW_MAPPING ) + ( 13440 * m_nALPHAMASK ) + ( 26880 * m_nDESATBASETINT ) + ( 53760 * m_nNORMALMAP ) + 0;
 	}
 };
 #define shaderStaticTest_weapondecal_ps30 psh_forgot_to_set_static_PHONG + psh_forgot_to_set_static_PHONGEXPONENTTEXTURE + psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_DECALSTYLE + psh_forgot_to_set_static_THIRDPERSON + psh_forgot_to_set_static_CASCADED_SHADOW_MAPPING + psh_forgot_to_set_static_ALPHAMASK + psh_forgot_to_set_static_DESATBASETINT + psh_forgot_to_set_static_NORMALMAP + 0
@@ -414,7 +417,7 @@ static const ShaderComboInformation_t s_StaticComboArray_weapondecal_ps30[9] =
 	{ "PHONG", 0, 1 },
 	{ "PHONGEXPONENTTEXTURE", 0, 1 },
 	{ "CUBEMAP", 0, 1 },
-	{ "DECALSTYLE", 0, 5 },
+	{ "DECALSTYLE", 0, 6 },
 	{ "THIRDPERSON", 0, 1 },
 	{ "CASCADED_SHADOW_MAPPING", 0, 1 },
 	{ "ALPHAMASK", 0, 1 },

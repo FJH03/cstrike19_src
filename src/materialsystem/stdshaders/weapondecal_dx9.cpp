@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Shader for decals on weapon models
 //
@@ -22,6 +22,12 @@ DEFINE_FALLBACK_SHADER( WeaponDecal, WeaponDecal_dx9 )
 	SHADER_PARAM( NORMALMAP, SHADER_PARAM_TYPE_TEXTURE, "dev/flatnormal", "Normal Map" )
 	SHADER_PARAM( HOLOSPECTRUM, SHADER_PARAM_TYPE_TEXTURE, "", "RGB: Hologram spectrum texture" )
 	SHADER_PARAM( HOLOMASK, SHADER_PARAM_TYPE_TEXTURE, "", "RGB: Hologram mask texture: R " )
+	SHADER_PARAM( GLITTERNORMAL, SHADER_PARAM_TYPE_TEXTURE, "dev/flatnormal", "Glitter microfacet normal texture" )
+	SHADER_PARAM( GLITTERMASK, SHADER_PARAM_TYPE_TEXTURE, "white", "Glitter coverage mask" )
+	SHADER_PARAM( GLITTERCUBE, SHADER_PARAM_TYPE_TEXTURE, "env_cubemap", "Glitter color cubemap" )
+	SHADER_PARAM( GLITTERTINT, SHADER_PARAM_TYPE_VEC3, "[ 1 1 1 ]", "Linear glitter tint" )
+	SHADER_PARAM( GLITTERSCALE, SHADER_PARAM_TYPE_FLOAT, "1.0", "Glitter texture scale" )
+	SHADER_PARAM( TOWARDCAMERAPUSH, SHADER_PARAM_TYPE_FLOAT, "0.05", "Decal offset toward the camera" )
 	SHADER_PARAM( GRUNGETEXTURE, SHADER_PARAM_TYPE_TEXTURE, "shader/PosTexture", "RGB: Tiling grunge A: spec, black dulls the paint finish" )
 	SHADER_PARAM( WEARTEXTURE, SHADER_PARAM_TYPE_TEXTURE, "shader/PosTexture", "RGB: Greyscale wear speed factor, white wears soonest" )
 	SHADER_PARAM( ANISODIRTEXTURE, SHADER_PARAM_TYPE_TEXTURE, "black", "RG give direction vector, A masks specularity" )
@@ -76,6 +82,12 @@ DEFINE_FALLBACK_SHADER( WeaponDecal, WeaponDecal_dx9 )
 	info.m_nExpTexture = EXPTEXTURE;
 	info.m_nHologramSpectrum = HOLOSPECTRUM;
 	info.m_nHologramMask = HOLOMASK;
+	info.m_nGlitterNormal = GLITTERNORMAL;
+	info.m_nGlitterMask = GLITTERMASK;
+	info.m_nGlitterCube = GLITTERCUBE;
+	info.m_nGlitterTint = GLITTERTINT;
+	info.m_nGlitterScale = GLITTERSCALE;
+	info.m_nTowardCameraPush = TOWARDCAMERAPUSH;
 	info.m_nGrungeTexture = GRUNGETEXTURE;
 	info.m_nWearTexture = WEARTEXTURE;
 	info.m_nAnisoDirTexture = ANISODIRTEXTURE;

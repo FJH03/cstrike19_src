@@ -114,6 +114,18 @@ def make_catalog(schema_path, stattrak_per_definition=0):
         if key.isdigit() and int(key) > 0:
             add(music_items[0], int(key), 2, 'music', music.get('name', ''))
 
+    for key, sticker in schema.get('sticker_kits', {}).items():
+        if not key.isdecimal() or not 0 < int(key) <= 65535:
+            continue
+        name = sticker.get('name', '')
+        material = sticker.get('sticker_material', '')
+        graffiti = name.lower().startswith('spray_') or (
+            int(sticker.get('tournament_event_id', 0)) > 0
+            and not int(sticker.get('tournament_player_id', 0))
+            and name.lower().endswith('_graffiti') and material.lower().endswith('_graffiti'))
+        if material and not graffiti:
+            add(1209, int(key), 3, 'sticker', 'sticker / ' + name, wear=0.0)
+
     if stattrak_per_definition:
         # Use ordinary weapon-case contents. Collection/souvenir skins and
         # gloves do not become StatTrak merely because an icon exists.
@@ -193,9 +205,11 @@ def merge_inventory(catalog, path, apply):
     for item in catalog['items']:
         definition, extra, kind = (int(item[name]) for name in ('definition', 'extra', 'kind'))
         wear, stattrak = float(item['wear']), bool(item['stattrak'])
-        if not (0 < definition <= 65535 and 0 <= extra <= 65535 and kind in (0, 1, 2)
+        if not (0 < definition <= 65535 and 0 <= extra <= 65535 and kind in (0, 1, 2, 3)
                 and math.isfinite(wear) and 0 <= wear <= 1):
             raise ValueError('Invalid catalog item: ' + str(item))
+        if kind == 3 and (definition != 1209 or not extra or stattrak):
+            raise ValueError('Invalid sticker catalog item: ' + str(item))
         key = (definition, extra, kind, stattrak)
         if key in owned:
             continue

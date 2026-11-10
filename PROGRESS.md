@@ -4,8 +4,15 @@
 > 硬性要求、构建部署红线在 `AGENTS.md`。
 > 当前部署为 x64，安装目录 `E:\csgo_2019`；64 位构建与引擎移植见 `X64_PORT.md`。
 
+## Legacy 闪耀贴纸 Shader（2026-11-10，已部署）
+
+- 对齐官方 Legacy WeaponDecal：接通 style 6 的三张纹理、色调/缩放/镜头偏移，PS30 组合头改七种 style；客户端补第一人称 viewmodelglitterscale 覆盖，第三人称保留原值。SM2b 保留旧 Shader 并降级为普通贴纸。
+- 两件官方 VS/PS 已并入 extra-pak 的 Shader 分卷包，两张默认纹理保留在 extra-pak/csgo；均已部署。x64 client/stdshader 编译通过，构建/game/安装 SHA256 一致，分别为 F01364D8…7B0FD1A5 / 7132A254…63ABAC36。资源路径及恢复见 tools/SHADERS.md。
+- 29 次原生 D3D9Ex 离屏绘制通过，旧 style 3/4/5 六组对照最大像素差 0；实际客户端确认六参数、三采样器、c50/c11 与成功 Draw，真绑定 VS/PS 字节码匹配官方成品。无注入客户端启动/退出正常，正式库存及配装未被探针改动；本轮未追加贴纸库存。
+
 ## Legacy 珠光与 Shader 工具链（2026-11-10，已部署）
 
+- 已核对珠光库存 12004～12010：7 款均为 style 7，CustomWeapon 四件及 Phong VS/PS 与官方 Legacy 成品一致；法线、高光遮罩、珠光和 FastPath 参数链已覆盖，无需补 Shader。正式客户端原生查询确认 VS/PS 3.0、DX95；本次为代码/字节码及运行配置核对，未新增逐款画面验收。
 - 按用户授权复用本地官方 Legacy 1.38.8.1 VCS，直接覆盖安装目录散装 `platform/shaders/fxc/phong_ps30.vcs`；SM3 Phong 统一使用它，零值由 Shader 保留原色。全量源码 Shader 编译已停止，临时 HLSL 移植已撤掉；工具保留，TMP 由用户统一清理。
 - C++ 接通 schema → 合成材质/缓存键 → `c42.w`，原始数值不缩放、默认零，沿用原组合 INC；已移除独立名称选择及新增生成头依赖。
 - 官方与原版 42,624 个静态 ID、1,655,424 个合法组合及编号语义一致；新增输入由原 2019 VS 提供，常量/采样器绑定兼容。412,212 份 canonical 字节码验证通过。

@@ -14138,6 +14138,258 @@
 			{
 				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_printstream_heavy"
 			}
+			"1162140"
+			{
+				"icon_path"		"econ/default_generated/weapon_mac10_cu_mac10_nacre_light"
+			}
+			"1162141"
+			{
+				"icon_path"		"econ/default_generated/weapon_mac10_cu_mac10_nacre_medium"
+			}
+			"1162142"
+			{
+				"icon_path"		"econ/default_generated/weapon_mac10_cu_mac10_nacre_heavy"
+			}
+			"4045728"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_krokos_light"
+			}
+			"4045729"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_krokos_medium"
+			}
+			"4045730"
+			{
+				"icon_path"		"econ/default_generated/weapon_usp_silencer_cu_usp_krokos_heavy"
+			}
+			"506788"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_nightwish_light"
+			}
+			"506789"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_nightwish_medium"
+			}
+			"506790"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_nightwish_heavy"
+			}
+			"506792"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak_head_shot_holo_light"
+			}
+			"506793"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak_head_shot_holo_medium"
+			}
+			"506794"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak_head_shot_holo_heavy"
+			}
+			"572332"
+			{
+				"icon_path"		"econ/default_generated/weapon_aug_am_bloom_blue_light"
+			}
+			"572333"
+			{
+				"icon_path"		"econ/default_generated/weapon_aug_am_bloom_blue_medium"
+			}
+			"572334"
+			{
+				"icon_path"		"econ/default_generated/weapon_aug_am_bloom_blue_heavy"
+			}
+			"637872"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_gungnir_light"
+			}
+			"637873"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_gungnir_medium"
+			}
+			"637874"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_gungnir_heavy"
+			}
+			"1293236"
+			{
+				"icon_path"		"econ/default_generated/weapon_p90_am_jorm_blue_light"
+			}
+			"1293237"
+			{
+				"icon_path"		"econ/default_generated/weapon_p90_am_jorm_blue_medium"
+			}
+			"1293238"
+			{
+				"icon_path"		"econ/default_generated/weapon_p90_am_jorm_blue_heavy"
+			}
+			"2276280"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_am_stained_glass_light"
+			}
+			"2276281"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_am_stained_glass_medium"
+			}
+			"2276282"
+			{
+				"icon_path"		"econ/default_generated/weapon_mp9_am_stained_glass_heavy"
+			}
+			"1883068"
+			{
+				"icon_path"		"econ/default_generated/weapon_negev_cu_negev_ultralight_light"
+			}
+			"1883069"
+			{
+				"icon_path"		"econ/default_generated/weapon_negev_cu_negev_ultralight_medium"
+			}
+			"1883070"
+			{
+				"icon_path"		"econ/default_generated/weapon_negev_cu_negev_ultralight_heavy"
+			}
+			"1096640"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_queenfairy_light"
+			}
+			"1096641"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_queenfairy_medium"
+			}
+			"1096642"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_queenfairy_heavy"
+			}
+			"637892"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_exoskeleton_light"
+			}
+			"637893"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_exoskeleton_medium"
+			}
+			"637894"
+			{
+				"icon_path"		"econ/default_generated/weapon_awp_gs_awp_exoskeleton_heavy"
+			}
+			"703432"
+			{
+				"icon_path"		"econ/default_generated/weapon_famas_am_numbers_magenta_light"
+			}
+			"703433"
+			{
+				"icon_path"		"econ/default_generated/weapon_famas_am_numbers_magenta_medium"
+			}
+			"703434"
+			{
+				"icon_path"		"econ/default_generated/weapon_famas_am_numbers_magenta_heavy"
+			}
+			"3980236"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_am_m4a1s_bluesmoke_light"
+			}
+			"3980237"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_am_m4a1s_bluesmoke_medium"
+			}
+			"3980238"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_silencer_am_m4a1s_bluesmoke_heavy"
+			}
+			"310224"
+			{
+				"icon_path"		"econ/default_generated/weapon_glock_gs_glock_polymer_light"
+			}
+			"310225"
+			{
+				"icon_path"		"econ/default_generated/weapon_glock_gs_glock_polymer_medium"
+			}
+			"310226"
+			{
+				"icon_path"		"econ/default_generated/weapon_glock_gs_glock_polymer_heavy"
+			}
+			"1096660"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_love_light"
+			}
+			"1096661"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_love_medium"
+			}
+			"1096662"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_cu_m4a4_love_heavy"
+			}
+			"1096664"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_gs_m4a4_coalition_light"
+			}
+			"1096665"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_gs_m4a4_coalition_medium"
+			}
+			"1096666"
+			{
+				"icon_path"		"econ/default_generated/weapon_m4a1_gs_m4a4_coalition_heavy"
+			}
+			"1817564"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_hy_geometric_steps_pearl_light"
+			}
+			"1817565"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_hy_geometric_steps_pearl_medium"
+			}
+			"1817566"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_hy_geometric_steps_pearl_heavy"
+			}
+			"768992"
+			{
+				"icon_path"		"econ/default_generated/weapon_g3sg1_cu_g3sg1_glade_light"
+			}
+			"768993"
+			{
+				"icon_path"		"econ/default_generated/weapon_g3sg1_cu_g3sg1_glade_medium"
+			}
+			"768994"
+			{
+				"icon_path"		"econ/default_generated/weapon_g3sg1_cu_g3sg1_glade_heavy"
+			}
+			"506852"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_cogthings_light"
+			}
+			"506853"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_cogthings_medium"
+			}
+			"506854"
+			{
+				"icon_path"		"econ/default_generated/weapon_ak47_cu_ak47_cogthings_heavy"
+			}
+			"4242408"
+			{
+				"icon_path"		"econ/default_generated/weapon_revolver_gs_revolver_purple_elite_light"
+			}
+			"4242409"
+			{
+				"icon_path"		"econ/default_generated/weapon_revolver_gs_revolver_purple_elite_medium"
+			}
+			"4242410"
+			{
+				"icon_path"		"econ/default_generated/weapon_revolver_gs_revolver_purple_elite_heavy"
+			}
+			"1817580"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_gs_mag7_goold_light"
+			}
+			"1817581"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_gs_mag7_goold_medium"
+			}
+			"1817582"
+			{
+				"icon_path"		"econ/default_generated/weapon_mag7_gs_mag7_goold_heavy"
+			}
 		}
 	}
 	"prefabs"
@@ -138414,6 +138666,554 @@
 			"wear_remap_max"		"0.850000"
 			"pearlescent"		"100.000000"
 		}
+		"12007"
+		{
+			"name"		"cu_mac10_nacre"
+			"description_string"		"#PaintKit_cu_mac10_nacre"
+			"description_tag"		"#PaintKit_cu_mac10_nacre_Tag"
+			"style"		"7"
+			"pattern"		"workshop/mac10_nacre"
+			"use_normal"		"1"
+			"normal"		"workshop/mac10_nacre_normal"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"215"
+			"phongintensity"		"55"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"55.000000"
+		}
+		"12008"
+		{
+			"name"		"cu_usp_krokos"
+			"description_string"		"#PaintKit_cu_usp_krokos"
+			"description_tag"		"#PaintKit_cu_usp_krokos_Tag"
+			"style"		"7"
+			"pattern"		"workshop/usp_krokos"
+			"use_normal"		"0"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"255"
+			"phongintensity"		"30"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.700000"
+			"pearlescent"		"100.000000"
+		}
+		"12009"
+		{
+			"name"		"cu_ak47_nightwish"
+			"description_string"		"#PaintKit_cu_ak47_nightwish"
+			"description_tag"		"#PaintKit_cu_ak47_nightwish_Tag"
+			"style"		"7"
+			"pattern"		"workshop/ak47_nightwish"
+			"use_normal"		"0"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"255"
+			"phongintensity"		"30"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"50.000000"
+		}
+		"12010"
+		{
+			"name"		"cu_ak_head_shot_holo"
+			"description_string"		"#PaintKit_cu_ak_head_shot_holo"
+			"description_tag"		"#PaintKit_cu_ak_head_shot_holo_Tag"
+			"style"		"7"
+			"pattern"		"workshop/ak_head_shot_holo"
+			"use_normal"		"0"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"180"
+			"phongintensity"		"75"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"50.000000"
+		}
+		"12011"
+		{
+			"name"		"am_bloom_blue"
+			"description_string"		"#PaintKit_am_bloom_blue"
+			"description_tag"		"#PaintKit_am_bloom_blue_Tag"
+			"style"		"5"
+			"pattern"		"island_flower_bloom"
+			"color0"		"67 67 67"
+			"color1"		"33 17 0"
+			"color2"		"25 85 153"
+			"color3"		"27 94 107"
+			"pattern_scale"		"6.320000"
+			"phongexponent"		"75"
+			"phongalbedoboost"		"25"
+			"view_model_exponent_override_size"		"512"
+			"ignore_weapon_size_scale"		"0"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"1.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"65.000000"
+			"pattern_rotate_end"		"-65.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.500000"
+			"pearlescent"		"12.000000"
+		}
+		"12012"
+		{
+			"name"		"gs_awp_gungnir"
+			"description_string"		"#PaintKit_gs_awp_gungnir"
+			"description_tag"		"#PaintKit_gs_awp_gungnir_Tag"
+			"style"		"9"
+			"pattern"		"awp_gungnir"
+			"use_normal"		"1"
+			"normal"		"awp_gungnir_normal"
+			"color0"		"141 141 141 255"
+			"color1"		"187 198 203 255"
+			"color2"		"91 108 130 255"
+			"color3"		"119 132 131 255"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"130"
+			"phongintensity"		"29"
+			"phongalbedoboost"		"195"
+			"view_model_exponent_override_size"		"256"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.600000"
+			"pearlescent"		"0.500000"
+		}
+		"12013"
+		{
+			"name"		"am_jorm_blue"
+			"description_string"		"#PaintKit_am_jorm_blue"
+			"description_tag"		"#PaintKit_am_jorm_blue_Tag"
+			"style"		"5"
+			"pattern"		"jormungandr"
+			"color0"		"18 18 18 255"
+			"color1"		"73 73 84 255"
+			"color2"		"29 61 85 255"
+			"color3"		"121 146 156 255"
+			"pattern_scale"		"4.500000"
+			"phongexponent"		"35"
+			"phongalbedoboost"		"55"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"0"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.500000"
+			"pattern_offset_x_end"		"1.500000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"360.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.500000"
+			"pearlescent"		"-2.000000"
+		}
+		"12014"
+		{
+			"name"		"am_stained_glass"
+			"description_string"		"#PaintKit_am_stained_glass"
+			"description_tag"		"#PaintKit_am_stained_glass_Tag"
+			"style"		"5"
+			"pattern"		"ali_tile"
+			"color0"		"53 6 13 255"
+			"color1"		"0 0 0 255"
+			"color2"		"21 26 86 255"
+			"color3"		"15 44 76 255"
+			"pattern_scale"		"2.000000"
+			"phongexponent"		"15"
+			"phongalbedoboost"		"40"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"1.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"50.000000"
+			"pattern_rotate_end"		"80.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.500000"
+			"pearlescent"		"-1.000000"
+		}
+		"12015"
+		{
+			"name"		"cu_negev_ultralight"
+			"description_string"		"#PaintKit_cu_negev_ultralight"
+			"description_tag"		"#PaintKit_cu_negev_ultralight_Tag"
+			"style"		"7"
+			"pattern"		"workshop/negev_ultralight"
+			"use_normal"		"1"
+			"normal"		"workshop/negev_ultralight_normal"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"140"
+			"phongintensity"		"255"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.790000"
+			"pearlescent"		"2.000000"
+		}
+		"12016"
+		{
+			"name"		"cu_m4a4_queenfairy"
+			"description_string"		"#PaintKit_cu_m4a4_queenfairy"
+			"description_tag"		"#PaintKit_cu_m4a4_queenfairy_Tag"
+			"style"		"7"
+			"pattern"		"workshop/m4a4_queenfairy"
+			"use_normal"		"1"
+			"normal"		"workshop/m4a4_queenfairy_normal"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"255"
+			"phongintensity"		"5"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.730000"
+			"pearlescent"		"2.000000"
+		}
+		"12017"
+		{
+			"name"		"gs_awp_exoskeleton"
+			"description_string"		"#PaintKit_gs_awp_exoskeleton"
+			"description_tag"		"#PaintKit_gs_awp_exoskeleton_Tag"
+			"style"		"9"
+			"pattern"		"workshop/awp_exoskeleton"
+			"use_normal"		"1"
+			"normal"		"workshop/awp_exoskeleton_normal"
+			"color0"		"96 140 184"
+			"color1"		"143 163 163"
+			"color2"		"130 163 163"
+			"color3"		"204 160 73"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"160"
+			"phongintensity"		"80"
+			"phongalbedoboost"		"64"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"1.500000"
+		}
+		"12018"
+		{
+			"name"		"am_numbers_magenta"
+			"description_string"		"#PaintKit_am_numbers_magenta"
+			"description_tag"		"#PaintKit_am_numbers_magenta_Tag"
+			"style"		"5"
+			"pattern"		"numbers_flipped"
+			"color0"		"18 30 78 255"
+			"color1"		"95 27 27 255"
+			"color2"		"7 7 5 255"
+			"color3"		"8 12 26 255"
+			"pattern_scale"		"1.200000"
+			"phongexponent"		"25"
+			"phongalbedoboost"		"36"
+			"ignore_weapon_size_scale"		"0"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"1.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.550000"
+			"pearlescent"		"-1.500000"
+		}
+		"12019"
+		{
+			"name"		"am_m4a1s_bluesmoke"
+			"description_string"		"#PaintKit_am_m4a1s_bluesmoke"
+			"description_tag"		"#PaintKit_am_m4a1s_bluesmoke_Tag"
+			"style"		"5"
+			"pattern"		"smoke"
+			"color0"		"75 147 255"
+			"color1"		"4 9 61"
+			"color2"		"33 33 33"
+			"color3"		"4 30 80"
+			"pattern_scale"		"2.000000"
+			"phongexponent"		"120"
+			"phongalbedoboost"		"60"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"1.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"-20.000000"
+			"pattern_rotate_end"		"20.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.080000"
+			"pearlescent"		"-0.300000"
+		}
+		"12020"
+		{
+			"name"		"gs_glock_polymer"
+			"description_string"		"#PaintKit_gs_glock_polymer"
+			"description_tag"		"#PaintKit_gs_glock_polymer_Tag"
+			"style"		"9"
+			"pattern"		"workshop/glock_polymer"
+			"use_normal"		"1"
+			"normal"		"workshop/glock_polymer_normal"
+			"color0"		"62 43 32"
+			"color1"		"156 148 135"
+			"color2"		"132 107 86"
+			"color3"		"50 28 28"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"128"
+			"phongintensity"		"153"
+			"phongalbedoboost"		"4"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"-0.500000"
+		}
+		"12021"
+		{
+			"name"		"cu_m4a4_love"
+			"description_string"		"#PaintKit_cu_m4a4_love"
+			"description_tag"		"#PaintKit_cu_m4a4_love_Tag"
+			"style"		"7"
+			"pattern"		"workshop/m4a4_love"
+			"use_normal"		"1"
+			"normal"		"workshop/m4a4_love_normal"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"200"
+			"phongintensity"		"25"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.790000"
+			"pearlescent"		"10.000000"
+		}
+		"12022"
+		{
+			"name"		"gs_m4a4_coalition"
+			"description_string"		"#PaintKit_gs_m4a4_coalition"
+			"description_tag"		"#PaintKit_gs_m4a4_coalition_Tag"
+			"style"		"9"
+			"pattern"		"m4a4_coalition"
+			"use_normal"		"1"
+			"normal"		"m4a4_coalition_normal"
+			"color1"		"222 222 222"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"190"
+			"phongintensity"		"18"
+			"phongalbedoboost"		"8"
+			"view_model_exponent_override_size"		"256"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"0.600000"
+		}
+		"12023"
+		{
+			"name"		"hy_geometric_steps_pearl"
+			"description_string"		"#PaintKit_hy_geometric_steps_pearl"
+			"description_tag"		"#PaintKit_hy_geometric_steps_pearl_Tag"
+			"style"		"2"
+			"pattern"		"geometric_steps"
+			"color0"		"36 42 44"
+			"color1"		"19 19 20"
+			"color2"		"37 36 35"
+			"color3"		"183 166 112"
+			"pattern_scale"		"2.660000"
+			"phongexponent"		"200"
+			"phongintensity"		"120"
+			"ignore_weapon_size_scale"		"0"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"1.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"1.000000"
+			"pattern_rotate_start"		"300.000000"
+			"pattern_rotate_end"		"330.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.370000"
+			"pearlescent"		"18.000000"
+		}
+		"12024"
+		{
+			"name"		"cu_g3sg1_glade"
+			"description_string"		"#PaintKit_cu_g3sg1_glade"
+			"description_tag"		"#PaintKit_cu_g3sg1_glade_Tag"
+			"style"		"7"
+			"pattern"		"workshop/g3sg1_glade"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"255"
+			"phongintensity"		"30"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"-15.000000"
+		}
+		"12025"
+		{
+			"name"		"cu_ak47_cogthings"
+			"description_string"		"#PaintKit_cu_ak47_cogthings"
+			"description_tag"		"#PaintKit_cu_ak47_cogthings_Tag"
+			"style"		"7"
+			"pattern"		"workshop/ak47_cogthings"
+			"use_normal"		"1"
+			"normal"		"workshop/ak47_cogthings_normal"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"255"
+			"phongintensity"		"50"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"1"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"0.770000"
+			"pearlescent"		"1.000000"
+		}
+		"12026"
+		{
+			"name"		"gs_revolver_purple_elite"
+			"description_string"		"#PaintKit_gs_revolver_purple_elite"
+			"description_tag"		"#PaintKit_gs_revolver_purple_elite_Tag"
+			"style"		"9"
+			"pattern"		"workshop/revolver_purple_elite"
+			"use_normal"		"1"
+			"normal"		"workshop/revolver_purple_elite_normal"
+			"color0"		"129 129 129"
+			"color1"		"179 179 179"
+			"color2"		"143 118 175"
+			"color3"		"104 144 105"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"200"
+			"phongintensity"		"10"
+			"phongalbedoboost"		"15"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"0.500000"
+		}
+		"12027"
+		{
+			"name"		"gs_mag7_goold"
+			"description_string"		"#PaintKit_gs_mag7_goold"
+			"description_tag"		"#PaintKit_gs_mag7_goold_Tag"
+			"style"		"9"
+			"pattern"		"mag7_goold"
+			"use_normal"		"1"
+			"normal"		"mag7_goold_normal"
+			"color0"		"235 205 153"
+			"color1"		"255 255 255"
+			"color2"		"123 123 123"
+			"color3"		"147 140 103"
+			"pattern_scale"		"1.000000"
+			"phongexponent"		"150"
+			"phongintensity"		"21"
+			"phongalbedoboost"		"4"
+			"view_model_exponent_override_size"		"1024"
+			"ignore_weapon_size_scale"		"1"
+			"only_first_material"		"0"
+			"pattern_offset_x_start"		"0.000000"
+			"pattern_offset_x_end"		"0.000000"
+			"pattern_offset_y_start"		"0.000000"
+			"pattern_offset_y_end"		"0.000000"
+			"pattern_rotate_start"		"0.000000"
+			"pattern_rotate_end"		"0.000000"
+			"wear_remap_min"		"0.000000"
+			"wear_remap_max"		"1.000000"
+			"pearlescent"		"0.680000"
+		}
 	}
 	"items"
 	{
@@ -138565,5 +139365,181 @@
 		"cu_deag_printstream"		"legendary"
 		"cu_m4a1s_printstream"		"legendary"
 		"cu_usp_printstream"		"legendary"
+		"cu_mac10_nacre"		"legendary"
+		"cu_usp_krokos"		"mythical"
+		"cu_ak47_nightwish"		"legendary"
+		"cu_ak_head_shot_holo"		"legendary"
+		"am_bloom_blue"		"mythical"
+		"gs_awp_gungnir"		"legendary"
+		"am_jorm_blue"		"mythical"
+		"am_stained_glass"		"mythical"
+		"cu_negev_ultralight"		"rare"
+		"cu_m4a4_queenfairy"		"mythical"
+		"gs_awp_exoskeleton"		"rare"
+		"am_numbers_magenta"		"mythical"
+		"am_m4a1s_bluesmoke"		"mythical"
+		"gs_glock_polymer"		"uncommon"
+		"cu_m4a4_love"		"legendary"
+		"gs_m4a4_coalition"		"legendary"
+		"hy_geometric_steps_pearl"		"mythical"
+		"cu_g3sg1_glade"		"mythical"
+		"cu_ak47_cogthings"		"mythical"
+		"gs_revolver_purple_elite"		"mythical"
+		"gs_mag7_goold"		"rare"
+	}
+	"sticker_kits"
+	{
+		"5935"
+		{
+			"name"		"csgo10_blue_gem_glitter"
+			"item_name"		"#StickerKit_csgo10_blue_gem_glitter"
+			"description_string"		"#StickerKit_desc_csgo10_blue_gem_glitter"
+			"sticker_material"		"csgo10/blue_gem_glitter"
+			"item_rarity"		"mythical"
+		}
+		"5936"
+		{
+			"name"		"csgo10_boom_glitter"
+			"item_name"		"#StickerKit_csgo10_boom_glitter"
+			"description_string"		"#StickerKit_desc_csgo10_boom_glitter"
+			"sticker_material"		"csgo10/boom_glitter"
+			"item_rarity"		"mythical"
+		}
+		"6602"
+		{
+			"name"		"community2022_snow_glitter"
+			"item_name"		"#StickerKit_community2022_snow_glitter"
+			"description_string"		"#StickerKit_desc_community2022_snow_glitter"
+			"sticker_material"		"community2022/snow_glitter"
+			"item_rarity"		"mythical"
+		}
+		"6603"
+		{
+			"name"		"community2022_street_artist_glitter"
+			"item_name"		"#StickerKit_community2022_street_artist_glitter"
+			"description_string"		"#StickerKit_desc_community2022_street_artist_glitter"
+			"sticker_material"		"community2022/street_artist_glitter"
+			"item_rarity"		"mythical"
+		}
+		"6609"
+		{
+			"name"		"paris2023_team_fntc_glitter"
+			"item_name"		"#StickerKit_paris2023_team_fntc_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/fntc_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"6"
+		}
+		"6613"
+		{
+			"name"		"paris2023_team_navi_glitter"
+			"item_name"		"#StickerKit_paris2023_team_navi_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/navi_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"12"
+		}
+		"6617"
+		{
+			"name"		"paris2023_team_furi_glitter"
+			"item_name"		"#StickerKit_paris2023_team_furi_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/furi_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"85"
+		}
+		"6621"
+		{
+			"name"		"paris2023_team_vita_glitter"
+			"item_name"		"#StickerKit_paris2023_team_vita_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/vita_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"89"
+		}
+		"6625"
+		{
+			"name"		"paris2023_team_hero_glitter"
+			"item_name"		"#StickerKit_paris2023_team_hero_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/hero_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"95"
+		}
+		"6641"
+		{
+			"name"		"paris2023_team_nip_glitter"
+			"item_name"		"#StickerKit_paris2023_team_nip_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/nip_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"1"
+		}
+		"6645"
+		{
+			"name"		"paris2023_team_g2_glitter"
+			"item_name"		"#StickerKit_paris2023_team_g2_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/g2_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"59"
+		}
+		"6673"
+		{
+			"name"		"paris2023_team_liq_glitter"
+			"item_name"		"#StickerKit_paris2023_team_liq_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/liq_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"48"
+		}
+		"6677"
+		{
+			"name"		"paris2023_team_faze_glitter"
+			"item_name"		"#StickerKit_paris2023_team_faze_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/faze_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"61"
+		}
+		"6681"
+		{
+			"name"		"paris2023_team_ence_glitter"
+			"item_name"		"#StickerKit_paris2023_team_ence_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/ence_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"84"
+		}
+		"6689"
+		{
+			"name"		"paris2023_team_mouz_glitter"
+			"item_name"		"#StickerKit_paris2023_team_mouz_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/mouz_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"106"
+		}
+		"6701"
+		{
+			"name"		"paris2023_team_mngz_glitter"
+			"item_name"		"#StickerKit_paris2023_team_mngz_glitter"
+			"description_string"		"#EventItemDesc_paris2023_sticker_team"
+			"sticker_material"		"paris2023/mngz_glitter"
+			"item_rarity"		"mythical"
+			"tournament_event_id"		"21"
+			"tournament_team_id"		"122"
+		}
 	}
 }

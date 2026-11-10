@@ -61,6 +61,12 @@ void InitParamsWeaponDecal( CBaseVSShader *pShader, IMaterialVar** params, const
 	SET_PARAM_FLOAT_IF_NOT_DEFINED( info.m_nGrungeScale, kDefaultGrungeScale );
 
 	SET_PARAM_FLOAT_IF_NOT_DEFINED( info.m_nDesatBaseTint, kDefaultDesatBaseTint );
+	SET_PARAM_STRING_IF_NOT_DEFINED( info.m_nGlitterNormal, kDefaultGlitterNormal );
+	SET_PARAM_STRING_IF_NOT_DEFINED( info.m_nGlitterCube, kDefaultGlitterCube );
+	SET_PARAM_STRING_IF_NOT_DEFINED( info.m_nGlitterMask, kDefaultGlitterMask );
+	SET_PARAM_VEC_IF_NOT_DEFINED( info.m_nGlitterTint, kDefaultGlitterTint, 3 );
+	SET_PARAM_FLOAT_IF_NOT_DEFINED( info.m_nGlitterScale, kDefaultGlitterScale );
+	SET_PARAM_FLOAT_IF_NOT_DEFINED( info.m_nTowardCameraPush, kDefaultTowardCameraPush );
 
 	//SET_FLAGS( MATERIAL_VAR_ALPHATEST );
 	SET_FLAGS( MATERIAL_VAR_ALPHA_MODIFIED_BY_PROXY );
@@ -68,7 +74,8 @@ void InitParamsWeaponDecal( CBaseVSShader *pShader, IMaterialVar** params, const
 	//SET_FLAGS( MATERIAL_VAR_DECAL );
 	SET_FLAGS2( MATERIAL_VAR2_SUPPORTS_HW_SKINNING );
 	SET_FLAGS2( MATERIAL_VAR2_LIGHTING_VERTEX_LIT );
-	if ( params[info.m_nDecalStyle]->GetIntValue() == 4 )
+	const int nDecalStyle = params[info.m_nDecalStyle]->GetIntValue();
+	if ( nDecalStyle >= 3 && nDecalStyle <= 6 )
 	{
 		SET_FLAGS2( MATERIAL_VAR2_NEEDS_TANGENT_SPACES );
 	}
@@ -117,6 +124,12 @@ void InitWeaponDecal( CBaseVSShader *pShader, IMaterialVar** params, WeaponDecal
 	{
 		pShader->LoadTexture( info.m_nAnisoDirTexture );
 	}
+	if ( params[info.m_nDecalStyle]->GetIntValue() == 6 )
+	{
+		pShader->LoadTexture( info.m_nGlitterNormal );
+		pShader->LoadTexture( info.m_nGlitterCube );
+		pShader->LoadTexture( info.m_nGlitterMask );
+	}
 }
 
 class CWeaponDecal_DX9_Context : public CBasePerMaterialContextData
@@ -146,10 +159,15 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 	bool bHighlight			= ( info.m_nHighlight		!= -1 ) && ( params[info.m_nHighlight]->GetFloatValue() > 0 );
 	bool bPeel				= ( info.m_nPeel			!= -1 ) && ( params[info.m_nPeel]->GetFloatValue() > 0 ) && bHighlight == false;
 	int nDecalStyle = params[info.m_nDecalStyle]->GetIntValue();
+	const bool bGlitter = nDecalStyle == 6 && g_pHardwareConfig->SupportsPixelShaders_3_0();
+	// Legacy only supplies glitter bytecode for SM3. Keep the SM2b style index valid.
+	if ( nDecalStyle == 6 && !bGlitter )
+		nDecalStyle = 1;
 	bool bAlphaMask			= ( info.m_nAlphaMask	!= -1 ) && ( params[info.m_nAlphaMask]->GetIntValue() == 1 );
 	bool bSFM = ( ToolsEnabled() && IsPlatformWindowsPC() && g_pHardwareConfig->SupportsPixelShaders_3_0() ) ? true : false;
 	bool bDesatBaseTint		= ( info.m_nDesatBaseTint	!= -1 ) && ( params[info.m_nDesatBaseTint]->GetFloatValue() > 0 );
-	bool bNormalMap			= ( info.m_nNormalMap != -1 ) && params[info.m_nNormalMap]->IsTexture() && ( ( nDecalStyle == 3 ) || ( nDecalStyle == 4 ) || ( nDecalStyle == 5 ) );
+	// All Legacy style-6 combinations require tangent space (NORMALMAP=1).
+	bool bNormalMap			= bGlitter || ( ( info.m_nNormalMap != -1 ) && params[info.m_nNormalMap]->IsTexture() && ( ( nDecalStyle == 3 ) || ( nDecalStyle == 4 ) || ( nDecalStyle == 5 ) ) );
 
 	//bool bFlashlight = pShader->UsingFlashlight( params );
 
@@ -236,15 +254,15 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER5, true );		// [sRGB] Grunge
 			}
-			if( bHologramSpectrum )
+			if( bHologramSpectrum || bGlitter )
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER6, true );		// Hologram spectrum or normal map
 			}
-			if( bHologramMask )
+			if( bHologramMask || bGlitter )
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER7, true );		// Hologram spectrum
 			}
-			if ( bAnisoDirTexture )
+			if ( bAnisoDirTexture || bGlitter )
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER10, true );		// Anisotropy Direction map
 			}
@@ -308,7 +326,11 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 				}
 			}
 
-			float fvVsConst2[4] = { flAspectRatioHeight, 0.0f, 0.0f, 0.0f };
+			// The Legacy VS uses c50.y instead of a hardcoded 0.05 camera offset,
+			// and c50.z to generate the glitter UV in TEXCOORD7.
+			float fvVsConst2[4] = { flAspectRatioHeight,
+				params[info.m_nTowardCameraPush]->GetFloatValue(),
+				params[info.m_nGlitterScale]->GetFloatValue(), 0.0f };
 			pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, fvVsConst2, 1 );
 
 			if ( bBaseTexture )
@@ -323,7 +345,7 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER2, TEXTURE_BINDFLAGS_NONE, info.m_nExpTexture, -1 );
 			}
-			if( bNormalMap && ( nDecalStyle == 3 || nDecalStyle == 4 || nDecalStyle == 5 ) )
+			if( bNormalMap )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER8, TEXTURE_BINDFLAGS_NONE, info.m_nNormalMap, -1 );
 			}
@@ -339,17 +361,23 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER9, TEXTURE_BINDFLAGS_SRGBREAD, info.m_nGrungeTexture, -1 );
 			}
-			if ( bHologramSpectrum && ( nDecalStyle != 4 ) && ( nDecalStyle != 5 ) )
+			if ( bHologramSpectrum && ( nDecalStyle != 4 ) && ( nDecalStyle != 5 ) && !bGlitter )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER6, TEXTURE_BINDFLAGS_SRGBREAD, info.m_nHologramSpectrum, -1 );
 			}
-			if( bHologramMask )
+			if( bHologramMask && !bGlitter )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER7, TEXTURE_BINDFLAGS_NONE, info.m_nHologramMask, -1 );
 			}
-			if ( bAnisoDirTexture )
+			if ( bAnisoDirTexture && !bGlitter )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER10, TEXTURE_BINDFLAGS_NONE, info.m_nAnisoDirTexture, -1 );
+			}
+			if ( bGlitter )
+			{
+				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER6, TEXTURE_BINDFLAGS_NONE, info.m_nGlitterNormal, -1 );
+				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER7, TEXTURE_BINDFLAGS_SRGBREAD, info.m_nGlitterCube, -1 );
+				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER10, TEXTURE_BINDFLAGS_NONE, info.m_nGlitterMask, -1 );
 			}
 			//pContextData->m_SemiStaticCmdsOut.SetPixelShaderTextureTransform( 10, info.m_nBaseTextureTransform );
 			pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER5, TEXTURE_BINDFLAGS_NONE, TEXTURE_NORMALIZATION_CUBEMAP_SIGNED );
@@ -410,6 +438,13 @@ void DrawWeaponDecal(  CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 									SrgbGammaToLinear( params[info.m_nColorTint2]->GetVecValue()[1] / 255.0 ), 
 									SrgbGammaToLinear( params[info.m_nColorTint2]->GetVecValue()[2] / 255.0 ), 
 									SrgbGammaToLinear( params[info.m_nColorTint3]->GetVecValue()[2] / 255.0 ) };
+			if ( bGlitter )
+			{
+				const float *pGlitterTint = params[info.m_nGlitterTint]->GetVecValue();
+				fvConst11[0] = pGlitterTint[0];
+				fvConst11[1] = pGlitterTint[1];
+				fvConst11[2] = pGlitterTint[2];
+			}
 			pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant( 11, fvConst11, 1 );
 			
 			float fvConst13[4] = {	SrgbGammaToLinear( params[info.m_nColorTint4]->GetVecValue()[0] / 255.0 ), 

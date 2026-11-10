@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 
 #ifndef WEAPONDECAL_HELPER_H
 #define WEAPONDECAL_HELPER_H
@@ -40,6 +40,12 @@ struct WeaponDecalVars_t
 	int m_nExpTexture;
 	int m_nHologramSpectrum;
 	int m_nHologramMask;
+	int m_nGlitterNormal;
+	int m_nGlitterMask;
+	int m_nGlitterCube;
+	int m_nGlitterTint;
+	int m_nGlitterScale;
+	int m_nTowardCameraPush;
 	int m_nGrungeTexture;
 	int m_nWearTexture;
 	int m_nAnisoDirTexture;
@@ -109,6 +115,14 @@ static const int	 kDefaultAlphaMask				= 0;
 //static const float   kDefaultFastWearThreshold		= 0.0f;
 static const float	 kDefaultGrungeScale			= 2.0f;
 static const float	 kDefaultDesatBaseTint			= 0.0f;
+
+// Official Legacy WeaponDecal defaults and VS/PS constant packing.
+static const char *kDefaultGlitterNormal = "effects/squares_glitter_normal";
+static const char *kDefaultGlitterCube = "effects/sparkle_color_cube_hdr";
+static const char *kDefaultGlitterMask = "white";
+static const float kDefaultGlitterTint[3] = { 1.0f, 1.0f, 1.0f };
+static const float kDefaultGlitterScale = 1.0f;
+static const float kDefaultTowardCameraPush = 0.05f;
 
 void InitParamsWeaponDecal( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, WeaponDecalVars_t &info );
 

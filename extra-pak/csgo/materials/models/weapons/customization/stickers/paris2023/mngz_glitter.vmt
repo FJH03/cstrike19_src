@@ -1,0 +1,20 @@
+weapondecal
+{
+    $decalstyle "6" // glitter
+    $basetexture "models\weapons\customization\stickers\paris2023\mngz"
+    $normalmap	 "effects\flat_normal"
+    $unwearstrength "0.06"
+    $colortint "[ 220 220 220 ]"
+    $wearbias "0.02"
+    $envmap "env_cubemap"
+    $envmaptint "[ 1.3 1.3 1.3 ]"
+    $phong "1"
+    $phongexponent "0.2"
+    $phongalbedoboost "2"
+    $glitternormal "effects\squares_glitter_normal"
+    $glittercube "effects\sparkle_color_cube_hdr"
+    $glittermask "models\weapons\customization\stickers\paris2023\mngz_glitter_mask"
+    $glitterscale "2.5"
+    $viewmodelglitterscale "2"
+    $glittertint "[ 4 4 4 ]"
+}
