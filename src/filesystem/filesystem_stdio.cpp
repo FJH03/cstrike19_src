@@ -669,7 +669,7 @@ bool CFileSystem_Stdio::GetOptimalIOConstraints( FileHandle_t hFile, unsigned *p
 #ifdef SUPPORT_VPK
 	if ( fh && fh->m_VPKHandle  )
 	{
-		return false;
+		return CBaseFileSystem::GetOptimalIOConstraints( hFile, pOffsetAlign, pSizeAlign, pBufferAlign );
 	}
 #endif
 	if ( hFile && UseOptimalBufferAllocation() )

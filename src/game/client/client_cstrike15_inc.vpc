@@ -863,6 +863,16 @@ $Project "$PROJNAME"
 
 				$File	"cstrike15/panorama/csgo_survival_buymenu.cpp"				[$SURVIVAL_MODE_ENABLED]
 				$File	"cstrike15/panorama/csgo_survival_buymenu.h"				[$SURVIVAL_MODE_ENABLED]
+				$File	"cstrike15/panorama/csgo_tablet_panolayer.cpp"				[$SURVIVAL_MODE_ENABLED]
+				$File	"cstrike15/panorama/csgo_tablet_panolayer.h"				[$SURVIVAL_MODE_ENABLED]
+				$File	"cstrike15/panorama/csgo_legacy_radials.cpp"
+				$File	"cstrike15/panorama/csgo_legacy_radials.h"
+				$File	"cstrike15/panorama/csgo_legacy_crosshair.cpp"
+				$File	"cstrike15/panorama/csgo_legacy_crosshair.h"
+				$File	"cstrike15/panorama/csgo_legacy_ui_misc.cpp"
+				$File	"cstrike15/panorama/csgo_legacy_ui_misc.h"
+				$File	"cstrike15/panorama/csgo_legacy_rules_hud.cpp"
+				$File	"cstrike15/panorama/csgo_legacy_rules_hud.h"
 
 				$File	"cstrike15/panorama/csgo_survival_playerremainingcounter.cpp"	[$SURVIVAL_MODE_ENABLED]
 				$File	"cstrike15/panorama/csgo_survival_playerremainingcounter.h"		[$SURVIVAL_MODE_ENABLED]
@@ -958,6 +968,12 @@ $Project "$PROJNAME"
 				$File	"cstrike15/uicomponents/uicomponent_partylist.cpp" [$PANORAMA_ENABLE]
 				$File	"cstrike15/uicomponents/uicomponent_partylist.functions.inc" [$PANORAMA_ENABLE]
 				$File	"cstrike15/uicomponents/uicomponent_partylist.h" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_tournaments.cpp" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_tournaments.functions.inc" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_tournaments.h" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_deepstats.cpp" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_deepstats.functions.inc" [$PANORAMA_ENABLE]
+				$File	"cstrike15/uicomponents/uicomponent_deepstats.h" [$PANORAMA_ENABLE]
 
 				$File	"cstrike15/uicomponents/uicomponent_inventory.cpp" [$PANORAMA_ENABLE]
 				$File	"cstrike15/uicomponents/uicomponent_inventory.functions.inc" [$PANORAMA_ENABLE]

@@ -32,6 +32,33 @@ REGISTER_PANEL2D_FACTORY( CCSGO_HudWinPanel, CSGOHudWinPanel );
 
 DEFINE_PANORAMA_EVENT_DOC( HudWinPanelShowEvent, "reason for which the panel is shown", "Fired when hud win panel is shown." );
 
+// Legacy 10562A00 uses one const protobuf-message pointer, not a JSON string.
+// This protocol revision has no RoundImpactScoreData message/producer. Register
+// its native-only event metadata without constructing or dispatching fake data.
+class CCSUsrMsg_RoundImpactScoreData;
+static panorama::IUIEvent *ParseRoundImpactScoreReportEvent( panorama::IUIPanel *, const char *, const char ** )
+{
+	// Official Legacy parser 101A4270 also rejects string-created events.
+	return NULL;
+}
+
+static CUtlString FormatRoundImpactScoreReportEventArgs( const char *pchArgNames )
+{
+	const char *types[] = { panorama::GetUIEventParamTypeName< const CCSUsrMsg_RoundImpactScoreData * >() };
+	return panorama::FormatEventArgsCore( types, ARRAYSIZE( types ), pchArgNames );
+}
+
+static struct CRegisterRoundImpactScoreReportEvent
+{
+	panorama::CPanoramaSymbol symbol;
+	CRegisterRoundImpactScoreReportEvent()
+	{
+		panorama::RegisterUIEvent( &symbol, "HudWinPanel_ShowRoundImpactScoreReport", 1, false,
+			ParseRoundImpactScoreReportEvent, FormatRoundImpactScoreReportEventArgs,
+			NULL, NULL, NULL, "report", "Server-provided round impact score report.", panorama::k_eEventDocFlagNone );
+	}
+} s_RegisterRoundImpactScoreReportEvent;
+
 
 extern bool IsTakingAFreezecamScreenshot();
 extern ConVar cl_draw_only_deathnotices;

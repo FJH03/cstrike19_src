@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 //
 // Purpose:  Panorama menu for selecting team
 //
@@ -14,6 +14,8 @@
 #include "clientsteamcontext.h"
 #include "uicomponents/uicomponent_gamestate.h"
 #include "gametypes/igametypes.h"
+#include "cstrike15_item_inventory.h"
+#include "cs_gamerules.h"
 #include "engine/IEngineSound.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -25,6 +27,8 @@ using namespace panorama;
 REGISTER_PANEL2D_FACTORY( CCSGO_TeamSelectMenu, CSGOTeamSelectMenu );
 
 DEFINE_PANORAMA_EVENT_DOC( CSGOShowTeamSelectMenu, "bool", "Show or hide the team select menu." );
+// Official Legacy client.dll registration RVA 50E360: one mockdata string.
+DEFINE_PANORAMA_EVENT_DOC( CSGOShowTeamSelectMenu_Test, "mockdata string", "Show the team select menu with mock data passed in." );
 DEFINE_PANORAMA_EVENT_DOC( PlayerTeamChanged, "", "Fired when a player switches to a valid team." );
 DEFINE_PANORAMA_EVENT_DOC( LocalPlayerTeamChanged, "", "Fired when the local player switches to a valid team." );
 DEFINE_PANORAMA_EVENT_DOC( ServerForcingTeamJoin, "", "Fired when the server starts a countdown to force the local player on a team." );
@@ -77,6 +81,8 @@ void CCSGO_TeamSelectMenu::SetupJavascriptObjectTemplate()
 	RegisterJSMethod( "BuildDebugPanel", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::BuildDebugPanel ) );
 	RegisterJSMethod( "GetPlayerModelCT", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::GetCTModel ) );
 	RegisterJSMethod( "GetPlayerModelTerrorist", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::GetTModel ) );
+	RegisterJSMethod( "GetPlayerItemCT", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::GetPlayerItemCT ) );
+	RegisterJSMethod( "GetPlayerItemTerrorist", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::GetPlayerItemTerrorist ) );
 	RegisterJSMethod( "GetTeamNumber", PANORAMA_DELEGATE( &CCSGO_TeamSelectMenu::GetTeamNumber ) );
 }
 
@@ -276,6 +282,34 @@ const char* CCSGO_TeamSelectMenu::GetCTModel() const
 const char* CCSGO_TeamSelectMenu::GetTModel() const
 {
 	return m_strTModel;
+}
+
+// Official Legacy client.dll natives 0x1050DB40 / 0x1050DC40 return the
+// character definition's model_player string (schema helper 0x1050F4C0), not
+// an owned/faux item ID. Default-slot characters use the map's faction model.
+const char* CCSGO_TeamSelectMenu::GetPlayerItemForTeam( int team ) const
+{
+	const char *fallback=team==TEAM_CT ? GetCTModel() : GetTModel();
+	if ( CSGameRules() && CSGameRules()->IsPlayingSurvival() ) return fallback;
+	C_CSPlayer *player=C_CSPlayer::GetLocalCSPlayer();
+	CSteamID steamID;
+	if ( !player || !player->GetSteamID(&steamID) || !CSInventoryManager() ) return fallback;
+	const CEconItemView *item=CSInventoryManager()->GetItemInLoadoutForTeam(team,LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,&steamID);
+	if ( !item || !item->IsValid() ) return fallback;
+	const CEconItemDefinition *definition=item->GetStaticData();
+	if ( !definition || definition->IsDefaultSlotItem() ) return fallback;
+	const char *model=definition->GetBasePlayerDisplayModel();
+	return model ? model : "";
+}
+
+const char* CCSGO_TeamSelectMenu::GetPlayerItemCT() const
+{
+	return GetPlayerItemForTeam(TEAM_CT);
+}
+
+const char* CCSGO_TeamSelectMenu::GetPlayerItemTerrorist() const
+{
+	return GetPlayerItemForTeam(TEAM_TERRORIST);
 }
 
 int CCSGO_TeamSelectMenu::GetTeamNumber( void ) const

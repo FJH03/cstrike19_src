@@ -4,11 +4,7 @@
 
 #include "BaseVSShader.h"
 #include "shaderlib/commandbuilder.h"
-
-#include "character_vs30.inc"
-#include "character_ps30.inc"
-#include "character_vs20.inc"
-#include "character_ps20b.inc"
+#include "character_legacy2023.h"
 
 #include "../materialsystem_global.h"
 
@@ -21,6 +17,36 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 	BEGIN_SHADER_PARAMS
 
 		SHADER_PARAM( BUMPMAP, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+
+		// Official Legacy Character additions. Patch constants are c110..c115.
+		SHADER_PARAM( HUESHIFTAMOUNT, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECALBACKINGTEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+		SHADER_PARAM( DECALMASKTEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+		SHADER_PARAM( DECAL0TEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+		SHADER_PARAM( DECAL0COORDX, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL0COORDY, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL0SCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL0SQUASH, SHADER_PARAM_TYPE_FLOAT, "1", "" )
+		SHADER_PARAM( DECAL0ROTATION, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL0BACKINGSCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL0HIGHLIGHT, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1TEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+		SHADER_PARAM( DECAL1COORDX, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1COORDY, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1SCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1SQUASH, SHADER_PARAM_TYPE_FLOAT, "1", "" )
+		SHADER_PARAM( DECAL1ROTATION, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1BACKINGSCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL1HIGHLIGHT, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2TEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+		SHADER_PARAM( DECAL2COORDX, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2COORDY, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2SCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2SQUASH, SHADER_PARAM_TYPE_FLOAT, "1", "" )
+		SHADER_PARAM( DECAL2ROTATION, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2BACKINGSCALE, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( DECAL2HIGHLIGHT, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+
 		SHADER_PARAM( MASKS1, SHADER_PARAM_TYPE_TEXTURE, "", "" )
 		SHADER_PARAM( METALNESS, SHADER_PARAM_TYPE_FLOAT, "", "" )
 		SHADER_PARAM( WARPINDEX, SHADER_PARAM_TYPE_FLOAT, "", "" )
@@ -543,6 +569,10 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 
 	SHADER_INIT
 	{
+		const int patchTextures[] = { DECALBACKINGTEXTURE, DECALMASKTEXTURE,
+			DECAL0TEXTURE, DECAL1TEXTURE, DECAL2TEXTURE };
+		for ( int i = 0; i < ARRAYSIZE(patchTextures); ++i )
+			if ( params[patchTextures[i]]->IsDefined() ) LoadTexture( patchTextures[i] );
 		LoadTexture( BASETEXTURE );
 
 		if ( params[BUMPMAP]->IsDefined() )
@@ -649,9 +679,10 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 		bool bHasFakeRim = params[FAKERIMBOOST]->IsDefined() && ( params[FAKERIMBOOST]->GetFloatValue() > 0 );
 
 		bool bPreview = params[PREVIEW]->IsDefined() && ( params[PREVIEW]->GetIntValue() > 0 );
+		if ( bPreview )
+			Error( "Legacy Character VCS has no composite-preview combinations; use the CustomCharacter shader.\n" );
 		bool bPattern = bPreview && IsTextureSet( PATTERN, params );
 		bool bHasCustomPaint = bPattern && params[CUSTOMPAINTJOB]->IsDefined() && ( params[CUSTOMPAINTJOB]->GetIntValue() > 0 );
-		bool bHasAlloverPaint = bPattern && params[ALLOVERPAINTJOB]->IsDefined() && ( params[ALLOVERPAINTJOB]->GetIntValue() > 0 );
 
 		bool bHasAO = bPreview && IsTextureSet( AO, params );
 		bool bHasMaterialMask = bPreview && IsTextureSet( MATERIALMASK, params );
@@ -702,44 +733,28 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 			}
 
 			// Vertex Shader
-			DECLARE_STATIC_VERTEX_SHADER( character_vs30 );
-			SET_STATIC_VERTEX_SHADER_COMBO( USEBOUNCECOLOR, bHasBounceColor );
-			SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT, bHasFlashlight );
-            SET_STATIC_VERTEX_SHADER_COMBO( FLATTEN_STATIC_CONTROL_FLOW, !bUseStaticControlFlow );
-			SET_STATIC_VERTEX_SHADER( character_vs30 );
+			const bool pixelFog = g_pHardwareConfig->SupportsPixelShaders_2_b() && !IS_FLAG_SET(MATERIAL_VAR_VERTEXFOG);
+			pShaderShadow->SetVertexShader( "character_vs30", CharacterLegacy2023::VertexStatic(
+				bHasBounceColor, bHasFlashlight, !bUseStaticControlFlow, pixelFog ) );
 
 			// Pixel Shader
-			DECLARE_STATIC_PIXEL_SHADER( character_ps30 );
-			SET_STATIC_PIXEL_SHADER_COMBO( MASKS1, bHasMasks1 );
-			SET_STATIC_PIXEL_SHADER_COMBO( MASKS2, bHasMasks2 );
-			SET_STATIC_PIXEL_SHADER_COMBO( FRESNELRANGESTEXTURE, bHasFresnelRangesTexture );
-			SET_STATIC_PIXEL_SHADER_COMBO( PHONGWARPTEXTURE, bHasPhongWarpTexture );
-			SET_STATIC_PIXEL_SHADER_COMBO( ENVMAP, bHasEnvmap );
-			SET_STATIC_PIXEL_SHADER_COMBO( AMBIENTREFLECTION, bHasAmbientReflection );
-			SET_STATIC_PIXEL_SHADER_COMBO( USEBOUNCECOLOR, bHasBounceColor );
-			SET_STATIC_PIXEL_SHADER_COMBO( ANISOTROPY, bHasAnisotropy );
-			SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHAPHONGMASK, bBaseAlphaPhongMask );
-			SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHAENVMASK, bBaseAlphaEnvMask );
-			SET_STATIC_PIXEL_SHADER_COMBO( BUMPALPHAENVMASK, bBumpAlphaEnvMask );
-			SET_STATIC_PIXEL_SHADER_COMBO( SHADOWSATURATION, bHasShadowSaturation );
-			SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHASELFILLUMMASK, bBaseAlphaSelfIllumMask );
-			SET_STATIC_PIXEL_SHADER_COMBO( FAKERIM, bHasFakeRim && !bHasFlashlight );
-			SET_STATIC_PIXEL_SHADER_COMBO( CASCADED_SHADOW_MAPPING, bSupportsCSM );
-			SET_STATIC_PIXEL_SHADER_COMBO( CSM_MODE, nCSMQualityComboValue);
-			SET_STATIC_PIXEL_SHADER_COMBO( DOPREVIEW, bPreview );
-			SET_STATIC_PIXEL_SHADER_COMBO( USEPATTERN, bPattern + bHasCustomPaint + ( 2 * bHasAlloverPaint ) );
-			SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHT, bHasFlashlight );
-			SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHTDEPTHFILTERMODE, nShadowFilterMode );
-			SET_STATIC_PIXEL_SHADER( character_ps30 );
+			CharacterLegacy2023::PixelStatic index = { nCSMQualityComboValue, bHasFresnelRangesTexture,
+				bHasPhongWarpTexture, bHasEnvmap, bHasAmbientReflection, bHasBounceColor, bHasAnisotropy,
+				bBaseAlphaPhongMask, bBaseAlphaEnvMask, bBumpAlphaEnvMask, bHasShadowSaturation,
+				bBaseAlphaSelfIllumMask, bHasFakeRim && !bHasFlashlight, bSupportsCSM,
+				bHasFlashlight, int(nShadowFilterMode) };
+			pShaderShadow->SetPixelShader( "character_ps30", index.GetIndex() );
 
+			pShaderShadow->EnableTexture( SHADER_SAMPLER9, true );
+			pShaderShadow->EnableTexture( SHADER_SAMPLER10, true );
+			pShaderShadow->EnableTexture( SHADER_SAMPLER13, true );
+			pShaderShadow->EnableTexture( SHADER_SAMPLER14, true );
+			pShaderShadow->EnableTexture( SHADER_SAMPLER15, true );
 			// Base texture
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
 			// Bump map
 			pShaderShadow->EnableTexture( SHADER_SAMPLER1, true );
-			if ( bHasMasks2 )
-			{
-				pShaderShadow->EnableTexture( SHADER_SAMPLER3, true );
-			}
+			pShaderShadow->EnableTexture( SHADER_SAMPLER3, true );
 			if ( bHasFresnelRangesTexture )
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER4, true );
@@ -857,9 +872,16 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 					BindTexture(SHADER_SAMPLER10, TEXTURE_BINDFLAGS_NONE, MASKS1, -1);
 				}
 			}
+			else
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER10, TEXTURE_BINDFLAGS_NONE, TEXTURE_CHAR_MASKS1 );
 			if ( bHasMasks2 )
 			{
 				BindTexture( SHADER_SAMPLER3, TEXTURE_BINDFLAGS_NONE, MASKS2, -1 );
+			}
+			else
+			{
+				if ( IsTextureSet(DECALMASKTEXTURE,params) ) BindTexture( SHADER_SAMPLER3, TEXTURE_BINDFLAGS_NONE, DECALMASKTEXTURE );
+				else pShaderAPI->BindStandardTexture( SHADER_SAMPLER3, TEXTURE_BINDFLAGS_NONE, TEXTURE_CHAR_MASKS2 );
 			}
 			if ( bHasFresnelRangesTexture )
 			{
@@ -947,24 +969,44 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 				BindTexture( SHADER_SAMPLER15, TEXTURE_BINDFLAGS_NONE, NOISE, -1 );
 			}
 
+			// Legacy patch samplers and constants are part of the fixed 2023 ABI.
+			{
+				const int patchTextures[] = { DECAL0TEXTURE, DECALBACKINGTEXTURE, DECAL1TEXTURE, DECAL2TEXTURE };
+				const Sampler_t samplers[] = { SHADER_SAMPLER9, SHADER_SAMPLER13, SHADER_SAMPLER14, SHADER_SAMPLER15 };
+				for ( int i = 0; i < ARRAYSIZE(patchTextures); ++i )
+				{
+					if ( IsTextureSet(patchTextures[i],params) ) BindTexture( samplers[i], TEXTURE_BINDFLAGS_SRGBREAD, patchTextures[i] );
+					else pShaderAPI->BindStandardTexture( samplers[i], TEXTURE_BINDFLAGS_NONE, TEXTURE_BLACK_ALPHA_ZERO );
+				}
+				const int patchParams[3][8] = {
+					{ DECAL0TEXTURE, DECAL0COORDX, DECAL0COORDY, DECAL0SCALE, DECAL0SQUASH, DECAL0ROTATION, DECAL0HIGHLIGHT, DECAL0BACKINGSCALE },
+					{ DECAL1TEXTURE, DECAL1COORDX, DECAL1COORDY, DECAL1SCALE, DECAL1SQUASH, DECAL1ROTATION, DECAL1HIGHLIGHT, DECAL1BACKINGSCALE },
+					{ DECAL2TEXTURE, DECAL2COORDX, DECAL2COORDY, DECAL2SCALE, DECAL2SQUASH, DECAL2ROTATION, DECAL2HIGHLIGHT, DECAL2BACKINGSCALE } };
+				for ( int i = 0; i < 3; ++i )
+				{
+					const int *p = patchParams[i];
+					float values[8] = { params[p[1]]->GetFloatValue(), params[p[2]]->GetFloatValue(),
+						IsTextureSet(p[0],params) ? params[p[3]]->GetFloatValue() : 0.0f, params[p[4]]->GetFloatValue(),
+						params[p[5]]->GetFloatValue(), params[p[6]]->GetFloatValue(), params[p[7]]->GetFloatValue(),
+						i == 0 && !bHasMasks2 && IsTextureSet(DECALMASKTEXTURE,params) ? 1.0f : 0.0f };
+					pShaderAPI->SetPixelShaderConstant( 110 + 2*i, values, 2 );
+				}
+			}
+
 			int numBones = ShaderApiFast( pShaderAPI )->GetCurrentNumBones();
 			LightState_t lightState = { 0, false, false };
 			ShaderApiFast( pShaderAPI )->GetDX9LightState( &lightState );
 
 			MaterialFogMode_t fogType = ShaderApiFast( pShaderAPI )->GetSceneFogMode();
-			bool bWriteDepthToAlpha;
 			bool bWriteWaterFogToAlpha;
 			bool bFullyOpaque = !bIsTranslucent && !( IS_FLAG_SET( MATERIAL_VAR_VERTEXALPHA ) ) && !( IS_FLAG_SET( MATERIAL_VAR_ALPHATEST ) );
 			if( bFullyOpaque ) 
 			{
-				bWriteDepthToAlpha = false;
 				bWriteWaterFogToAlpha = (fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z);
-				AssertMsg( !(bWriteDepthToAlpha && bWriteWaterFogToAlpha), "Can't write two values to alpha at the same time." );
 			}
 			else
 			{
 				//can't write a special value to dest alpha if we're actually using as-intended alpha
-				bWriteDepthToAlpha = false;
 				bWriteWaterFogToAlpha = false;
 			}
 
@@ -982,23 +1024,16 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 			#endif
 
 			// Vertex Shader
-			DECLARE_DYNAMIC_VERTEX_SHADER( character_vs30 );
-			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, numBones > 0 );
-			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
-			SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, nNumLights );
-			SET_DYNAMIC_VERTEX_SHADER( character_vs30 );
+			pShaderAPI->SetVertexShaderIndex( CharacterLegacy2023::VertexDynamic( int(vertexCompression),
+				numBones > 0, bUseStaticControlFlow ? 0 : MIN(2,nNumLights), fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) );
 			
 			SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, AMBIENTREFLECTIONBOUNCECENTER );
 			SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_1, ENTITYORIGIN );
 			SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, FAKERIMLIGHTSCALEMINMAX );
 
 			// Pixel Shader
-			DECLARE_DYNAMIC_PIXEL_SHADER( character_ps30 );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS, nNumLights );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( DYN_CSM_ENABLED, (bCSMEnabled) );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bWriteDepthToAlpha );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA, bWriteWaterFogToAlpha );
-			SET_DYNAMIC_PIXEL_SHADER( character_ps30 );
+			pShaderAPI->SetPixelShaderIndex( CharacterLegacy2023::PixelDynamic( nNumLights,
+				bCSMEnabled, bWriteWaterFogToAlpha, fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) );
 
 			float vEyePos[4] = { 0, 0, 0, 0 };
 			ShaderApiFast( pShaderAPI )->GetWorldSpaceCameraPosition( vEyePos );
@@ -1029,7 +1064,9 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 			vParams[3] = params[SHADOWRIMBOOST]->GetFloatValue();
 			pShaderAPI->SetPixelShaderConstant( 11, vParams, 1 );
 
-			SetPixelShaderConstant( 12, FRESNELRANGES );
+			params[FRESNELRANGES]->GetVecValue( vParams, 3 );
+			vParams[3] = params[HUESHIFTAMOUNT]->GetFloatValue() * (360.0f * (M_PI_F / 180.0f));
+			pShaderAPI->SetPixelShaderConstant( 12, vParams, 1 );
 
 			SetPixelShaderConstant( 102, SHADOWTINT );
 

@@ -26,6 +26,7 @@ public:
 
 	bool SetCategorySortAndFilters( const char* szCategory, const char* szSubCategory = "any", const char* szGroup = "any", const char* szSort = nullptr, const char* szFilterString = nullptr, const char* szSubStringFilter = nullptr );
 	int GetItemCount( void ) const { return m_vecItems.Count(); }
+	const char *GetItem( int nIndex ) const;
 
 protected:
 	// CPanel2D overrides

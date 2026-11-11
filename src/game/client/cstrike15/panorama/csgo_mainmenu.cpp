@@ -36,6 +36,7 @@ REGISTER_PANEL2D_FACTORY( CCSGO_MainMenu, CSGOMainMenu )
 //
 
 DECLARE_PANORAMA_EVENT0( CSGOShowMainMenu );
+DECLARE_PANORAMA_EVENT0( CSGOMainInitBackgroundMovie );
 DECLARE_PANORAMA_EVENT0( CSGOHideMainMenu );
 DECLARE_PANORAMA_EVENT0( CSGOQuit );
 DECLARE_PANORAMA_EVENT0( CSGOQuitConfirmed );
@@ -55,6 +56,8 @@ DECLARE_PANORAMA_EVENT0( CSGOMainMenuSwitchTeams );
 
 DEFINE_PANORAMA_EVENT( CSGOSettings );
 DEFINE_PANORAMA_EVENT( CSGOShowMainMenu );
+// Official Legacy client.dll RVA 4EA450: zero arguments.
+DEFINE_PANORAMA_EVENT( CSGOMainInitBackgroundMovie );
 DEFINE_PANORAMA_EVENT( CSGOHideMainMenu );
 DEFINE_PANORAMA_EVENT( CSGOQuit );
 DEFINE_PANORAMA_EVENT( CSGOQuitConfirmed );
@@ -129,6 +132,54 @@ CON_COMMAND( csgo_ui_smoke, "Check restored Panorama bindings; optional 'trainin
 		return;
 	}
 	// The description and tags must follow edits to a view already queried by UI.
+	if ( args.ArgC() >= 3 && !V_stricmp( args[1], "loadout" ) )
+	{
+		const char *slot = args[2];
+		if ( V_strcmp( slot, "spray0" ) && V_strcmp( slot, "musickit" ) && V_strcmp( slot, "flair0" )
+			&& V_strcmp( slot, "customplayer" ) && V_strcmp( slot, "melee" ) && V_strcmp( slot, "clothing_hands" ) ) return;
+		const int team = args.ArgC() > 3 && atoi( args[3] ) == TEAM_TERRORIST ? TEAM_TERRORIST : TEAM_CT;
+		CFmtStrN<8192> script;
+		script.Format( R"JS((function () {
+    var root = $.GetContextPanel(), slot = '%s', team = %d, tries = 0;
+    $.DispatchEvent('OpenInventory');
+    function select() {
+        var tabs = root.FindChildTraverse('LoadoutSlotSelectionRadios');
+        if (!tabs) {
+            if (++tries < 30) $.Schedule(0.2, select);
+            else $.Msg('[loadout page] FAIL missing loadout');
+            return;
+        }
+        var ct = root.FindChildTraverse('LoadoutTeamCt'), t = root.FindChildTraverse('LoadoutTeamT');
+        if (ct && t) { ct.checked = team === 3; t.checked = team === 2; }
+        $.DispatchEvent('ShowLoadoutForItem', slot === 'spray0' ? 'spray' : slot, slot, team);
+        $.Schedule(1.0, function () {
+            var list = root.FindChildTraverse('LoadoutItemList');
+            var model = root.FindChildTraverse('LoadoutSingleItemModel');
+            var label = root.FindChildTraverse('LoadoutSingleItemLabel');
+            var slotTeam = slot === 'spray0' || slot === 'musickit' || slot === 'flair0' ? 'noteam' : team === 2 ? 't' : 'ct';
+            var selected = tabs.Children().filter(function (tab) { return tab.checked; });
+            var rarities = {}, rarityColors = {}, rarityTypes = {};
+            if (slot === 'customplayer' && list) for (var i = 0; i < list.count; ++i) {
+                var item = list.GetItem(i), rarity = InventoryAPI.GetItemRarity(item);
+                if (!InventoryAPI.IsFauxItemID(item)) {
+                    rarities[rarity] = (rarities[rarity] || 0) + 1;
+                    rarityColors[rarity] = InventoryAPI.GetItemRarityColor(item);
+                    rarityTypes[rarity] = InventoryAPI.GetItemType(item);
+                }
+            }
+            $.Msg('[loadout page] ' + JSON.stringify({slot:slot, team:slotTeam,
+                selected:selected.length ? selected[0].GetAttributeString('data-slot','') : '', rarities:rarities, rarityColors:rarityColors, rarityTypes:rarityTypes,
+                id:LoadoutAPI.GetItemID(slotTeam, slot), count:list ? list.count : -1,
+                preview:model ? model.visible : false, title:label ? label.text : '',
+                shuffleQuery:typeof LoadoutAPI.IsShuffleEnabled}));
+        });
+    }
+    $.Schedule(0.3, select);
+})())JS", slot, team );
+		UIEngine()->RunScript( pMenu->UIPanel(), script.Get(), "csgo_ui_smoke_loadout", 0, 0, false, false );
+		return;
+	}
+
 	CEconItemView cacheProbe;
 	cacheProbe.Init( 7, AE_UNIQUE, AE_USE_SCRIPT_VALUE, 0 );
 	char szOriginal[ 256 ], szRenamed[ 256 ], szRestored[ 256 ];
@@ -457,6 +508,15 @@ CCSGO_MainMenu::~CCSGO_MainMenu()
 void CCSGO_MainMenu::Update(void)
 {
 	DispatchPendingMyPersonaInventoryUpdate();
+	if ( m_pMainMenuMovie )
+	{
+		ConVarRef moviePreference( "ui_mainmenu_bkgnd_movie_CC4ECB9", true );
+		if ( moviePreference.IsValid() && V_strcmp( m_sBackgroundMoviePreference.Get(), moviePreference.GetString() ) )
+		{
+			m_sBackgroundMoviePreference = moviePreference.GetString();
+			DispatchEvent( CSGOMainInitBackgroundMovie(), NULL );
+		}
+	}
 	IUIWindow *pWindow = GetParentWindow();
 	if ( pWindow && pWindow->BIsVisible() )
 	{
@@ -800,6 +860,11 @@ void CCSGO_MainMenu::LoadBackgroundMovie()
 	m_pMainMenuMovie = panorama::panel_cast<CMoviePlayer *>(m_pMainMenuMovieParent->FindChildInLayoutFile( "MainMenuMovie" ));
 	if ( m_pMainMenuMovie )
 	{
+		// Legacy's snippet has an empty src; its handler reads the user's real
+		// ui_mainmenu_bkgnd_movie preference and initializes movie + ambient sound.
+		ConVarRef moviePreference( "ui_mainmenu_bkgnd_movie_CC4ECB9", true );
+		if ( moviePreference.IsValid() ) m_sBackgroundMoviePreference = moviePreference.GetString();
+		DispatchEvent( CSGOMainInitBackgroundMovie(), NULL );
 		m_pMainMenuMovie->Play();
 	}
 }

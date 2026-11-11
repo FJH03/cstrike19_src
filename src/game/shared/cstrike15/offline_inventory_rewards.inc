@@ -132,7 +132,10 @@ static void OfflineNormalizeWeaponRarity( CSOEconItem &item )
 		return;
 	}
 	const CEconItemDefinition *definition=GetItemSchema()->GetItemDefinition(item.def_index());
-	if ( definition && (item.def_index()==1314 || OfflineRewardCommodityPin(definition)) )
+	const bool character = definition &&
+		!V_strcmp( definition->GetRawDefinition()->GetString( "item_sub_position", "" ), "customplayer" ) &&
+		!definition->GetRawDefinition()->GetBool( "legacy_character", false );
+	if ( definition && (item.def_index()==1314 || OfflineRewardCommodityPin(definition) || character) )
 	{
 		if ( definition->GetRarity()>=1 && definition->GetRarity()<=7 ) item.set_rarity(definition->GetRarity());
 		return;

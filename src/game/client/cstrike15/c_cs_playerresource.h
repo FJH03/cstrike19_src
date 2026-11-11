@@ -67,6 +67,7 @@ struct C_CS_PlayerResourceLatchableGameState
 	const char		*GetClanTag( int index );
 	int				GetActiveCoinRank( int iIndex );
 	int				GetMusicID( int iIndex );
+	int				GetCharacterDefIndex( int iIndex );
 	int			    GetLifetime( int index );
 
 	int GetPersonaDataPublicLevel( int iIndex );
@@ -128,6 +129,7 @@ protected:
 
 	int		m_nActiveCoinRank[MAX_PLAYERS + 1];
 	int		m_nMusicID[MAX_PLAYERS + 1];
+	int		m_nCharacterDefIndex[MAX_PLAYERS + 1];
 
 	int m_nPersonaDataPublicLevel[MAX_PLAYERS + 1];
 	int m_nPersonaDataPublicCommendsLeader[MAX_PLAYERS + 1];

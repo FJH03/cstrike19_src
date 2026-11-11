@@ -35,10 +35,14 @@ struct sMergedItemData
 
 struct sCameraPreset
 {
+	sCameraPreset() : m_pos( vec3_origin ), m_pivot( vec3_origin ), m_ang( vec3_angle ),
+		m_fov( 0.0f ), m_pivotOffset( vec3_origin ), m_nPivotBone( -1 ) {}
 	Vector m_pos;			
 	Vector m_pivot;		// orbit pivot pos
 	QAngle m_ang;
 	float  m_fov;
+	Vector m_pivotOffset;
+	int m_nPivotBone;
 };
 
 // separate class to support adding multiple characters for example and having a scene consist of multiple merged mdl's as opposed to one
@@ -229,7 +233,9 @@ public:
 	void GetRenderCaptureCameraPositionAndAngles( Vector &vecPos, QAngle &angDir );
 
 	void UpdateCameraPreset0();
-	void UpdateCameraPreset( int idx, const Vector &vecPos, const Vector &vecPivot, const QAngle &angDir, const float &fov );
+	void UpdateCameraPreset( int idx, const Vector &vecPos, const Vector &vecPivot, const QAngle &angDir, const float &fov, const char *pszPivotBone = NULL );
+	void SetCameraPivotBone( CUI_SceneItem *pItem, const char *pszBone );
+	void UpdateCameraPresetBones();
 	sCameraPreset *SetCameraPreset( int nPreset, bool bBlend );
 	sCameraPreset *NextCameraPreset();
 	sCameraPreset *PrevCameraPreset();
@@ -365,6 +371,7 @@ protected:
 
 	CUtlVector< sCameraPreset > m_aCameraPresets;
 	int m_nCurrCameraPreset;
+	int m_iCameraPivotBone;
 	int m_nLastCameraPreset;
 
 private:

@@ -5,6 +5,7 @@
 
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( void,		ConsoleCommand )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( void,		GetMouseEnableBindingName )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool,		GetEngineSoundSystemsRunning )
 
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( string,		GetSettingString )
 // ARGUMENTS	"key"

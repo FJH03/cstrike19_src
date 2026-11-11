@@ -572,7 +572,15 @@ class CColorMeshData
 public:
 	void DestroyResource()
 	{
-		g_pFileSystem->AsyncFinish( m_hAsyncControl, true );
+		// The callback marks the IO complete before its final cache unlock,
+		// including failed reads. At that point no callback mesh writes remain.
+		// Waiting for that callback's job while evicting from another IO callback
+		// can deadlock their job mutexes. The queue retains its own job reference
+		// until ServiceJobAndRelease returns, so releasing our control is safe.
+		if ( !m_nAsyncReadComplete )
+		{
+			g_pFileSystem->AsyncFinish( m_hAsyncControl, true );
+		}
 		g_pFileSystem->AsyncRelease( m_hAsyncControl );
 
 		// release the array of meshes
@@ -614,6 +622,7 @@ public:
 		data->m_bHasInvalidVB = false;
 		data->m_bColorMeshValid = false;
 		data->m_bNeedsRetry = false;
+		data->m_nAsyncReadComplete = 1;
 		data->m_hAsyncControl = NULL;
 		data->m_fnHandle = params.m_fnHandle;
 
@@ -726,6 +735,9 @@ public:
 	unsigned int		m_bHasInvalidVB : 1;
 	unsigned int		m_bColorMeshValid : 1;
 	unsigned int		m_bNeedsRetry : 1;
+	// Separate from the rendering bitfields so their RMW stores cannot lose
+	// the IO-completion publication from a callback thread.
+	CInterlockedInt		m_nAsyncReadComplete;
 	FileNameHandle_t	m_fnHandle;
 };
 
@@ -4472,11 +4484,13 @@ cleanUp:
 		m_CachedStaticPropColorData.Insert( pStaticPropContext->m_szFilename, pStaticPropContext->m_ColorMeshHandle );
 	}
 
-	// mark as completed in single atomic operation
+	// Both success and error paths finish here. The existing low quality mesh
+	// remains usable on read failure; this also marks that no more writes remain.
 	pStaticPropContext->m_pColorMeshData->m_bColorMeshValid = true;
+	pStaticPropContext->m_pColorMeshData->m_nAsyncReadComplete = 1;
+	AssertMsgOnce( CacheGet( pStaticPropContext->m_ColorMeshHandle, false ), "ERROR! Failed to cache static prop color data!" );
+	// Unlock may immediately evict this resource. Do not access it afterwards.
 	CacheUnlock( pStaticPropContext->m_ColorMeshHandle );
-	
-	AssertMsgOnce( CacheGet( pStaticPropContext->m_ColorMeshHandle ), "ERROR! Failed to cache static prop color data!" );
 
 	delete pStaticPropContext;
 
@@ -4560,6 +4574,7 @@ bool CModelRender::LoadStaticPropColorData( IHandleEntity *pProp, DataCacheHandl
 	// mark as invalid, async callback will set upon completion
 	// prevents rendering during async transfer into locked mesh, otherwise d3drip
 	pColorMeshData->m_bColorMeshValid = false;
+	pColorMeshData->m_nAsyncReadComplete = 0;
 
 	// async load high quality lighting from file
 	// can't optimal async yet, because need flat ppColorMesh[], so use callback to distribute
@@ -4629,7 +4644,12 @@ bool CModelRender::LoadStaticPropColorData( IHandleEntity *pProp, DataCacheHandl
 	
 	// queue for async load
 	MEM_ALLOC_CREDIT();
+	// AsyncRead publishes its output control after queuing/executing the job.
+	// Keep a submission pin in addition to the callback's pin so a synchronous
+	// or fast callback cannot evict the object before this member is written.
+	CacheLock( colorMeshHandle );
 	g_pFileSystem->AsyncRead( fileRequest, &pColorMeshData->m_hAsyncControl );
+	CacheUnlock( colorMeshHandle );
 
 	return true;
 }

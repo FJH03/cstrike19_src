@@ -651,6 +651,8 @@ CMaterialSystem::CMaterialSystem()
 	m_FlatSSBumpTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_GreyTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_GreyAlphaZeroTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
+	m_CharacterMasks1TextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
+	m_CharacterMasks2TextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_WhiteTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_LinearToGammaTableTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_LinearToGammaIdentityTableTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
@@ -3781,6 +3783,26 @@ void CMaterialSystem::AllocateStandardTextures()
 	g_pShaderAPI->TexImage2D( 0, 0, IMAGE_FORMAT_BGRX8888, 0, 1, 1, IMAGE_FORMAT_BGRX8888, false, outTexel );
 	g_pShaderAPI->SetStandardTextureHandle( TEXTURE_GREY, m_GreyTextureHandle );
 
+	// Official Legacy materialsystem.dll RVA 1C604..1C736 owns these alongside
+	// the other standard textures. No callback may outlive a shader DLL here.
+	m_CharacterMasks1TextureHandle = g_pShaderAPI->CreateTexture( 1, 1, 1, IMAGE_FORMAT_RGBA8888, 1, 1, tcFlags, "[CHAR_MASKS1_TEXID]", TEXTURE_GROUP_OTHER );
+	g_pShaderAPI->ModifyTexture( m_CharacterMasks1TextureHandle );
+	g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
+	g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
+	pixelWriter.SetPixelMemory( IMAGE_FORMAT_BGRA8888, outTexel, 0 );
+	pixelWriter.WritePixelNoAdvance( 255, 0, 255, 0 );
+	g_pShaderAPI->TexImage2D( 0, 0, IMAGE_FORMAT_BGRX8888, 0, 1, 1, IMAGE_FORMAT_RGBA8888, false, outTexel );
+	g_pShaderAPI->SetStandardTextureHandle( TEXTURE_CHAR_MASKS1, m_CharacterMasks1TextureHandle );
+
+	m_CharacterMasks2TextureHandle = g_pShaderAPI->CreateTexture( 1, 1, 1, IMAGE_FORMAT_RGBA8888, 1, 1, tcFlags, "[CHAR_MASKS2_TEXID]", TEXTURE_GROUP_OTHER );
+	g_pShaderAPI->ModifyTexture( m_CharacterMasks2TextureHandle );
+	g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
+	g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
+	pixelWriter.SetPixelMemory( IMAGE_FORMAT_BGRA8888, outTexel, 0 );
+	pixelWriter.WritePixelNoAdvance( 255, 0, 255, 255 );
+	g_pShaderAPI->TexImage2D( 0, 0, IMAGE_FORMAT_BGRX8888, 0, 1, 1, IMAGE_FORMAT_RGBA8888, false, outTexel );
+	g_pShaderAPI->SetStandardTextureHandle( TEXTURE_CHAR_MASKS2, m_CharacterMasks2TextureHandle );
+
 	// allocate a grey single texel texture with an alpha of zero (for mat_fullbright 2)
 	m_GreyAlphaZeroTextureHandle = g_pShaderAPI->CreateTexture( 1, 1, 1, IMAGE_FORMAT_RGBA8888, 1, 1, tcFlagsSRGB, "[GREYALPHAZERO_TEXID]", TEXTURE_GROUP_OTHER );
 	g_pShaderAPI->ModifyTexture( m_GreyAlphaZeroTextureHandle );
@@ -3978,6 +4000,8 @@ void CMaterialSystem::ReleaseStandardTextures()
 		g_pShaderAPI->DeleteTexture( m_BlackAlphaZeroTextureHandle );
 		g_pShaderAPI->DeleteTexture( m_GreyTextureHandle );
 		g_pShaderAPI->DeleteTexture( m_GreyAlphaZeroTextureHandle );
+		g_pShaderAPI->DeleteTexture( m_CharacterMasks1TextureHandle );
+		g_pShaderAPI->DeleteTexture( m_CharacterMasks2TextureHandle );
 
 #if defined( FEATURE_SUBD_SUPPORT )
 		g_pSubDMgr->FreeTextures();

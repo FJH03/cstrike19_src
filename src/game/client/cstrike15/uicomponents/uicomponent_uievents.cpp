@@ -18,6 +18,13 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
 
+// Legacy 104CD8C0 / 104006A0 / 10400E90. These notifications carry actual
+// character, mission, or queue data; registering them does not invent a payload.
+DECLARE_PANORAMA_EVENT0( CoopScoreReceived );
+DECLARE_PANORAMA_EVENT1( ShowVersusScreen, const char * );
+DEFINE_PANORAMA_EVENT( CoopScoreReceived );
+DEFINE_PANORAMA_EVENT( ShowVersusScreen );
+
 DECLARE_PANORAMA_EVENT0( CSGOWorkshopSubscriptionsChanged );
 DECLARE_PANORAMA_EVENT0( EOM_Podium_ShowNextEvent );
 DECLARE_PANORAMA_EVENT0( HTMLFinishRequest );

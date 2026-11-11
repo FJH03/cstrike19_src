@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -1939,7 +1939,25 @@ void CTablet::RenderTablet( void )
 
 	if ( flTimeSinceBoot > k_flTabletBootDuration )
 	{
-		RenderNotifications();
+		// Legacy's native tablet panel publishes its offscreen composition texture
+		// through this material (official client.dll panel update RVA 50C59C).
+		// Keep the original text renderer for layouts without that native panel.
+		IMaterial *pPanoramaLayer = materials->FindMaterial( "models/weapons/v_models/tablet/tablet_panolayer", TEXTURE_GROUP_OTHER, false );
+		bool bPanoramaLayerValid = false;
+		if ( pPanoramaLayer && !pPanoramaLayer->IsErrorMaterial() )
+		{
+			bool bFound = false;
+			IMaterialVar *pValid = pPanoramaLayer->FindVar( "$pano_valid", &bFound, false );
+			bPanoramaLayerValid = bFound && pValid->GetIntValue() != 0;
+		}
+		if ( bPanoramaLayerValid )
+		{
+			pRenderContext->DrawScreenSpaceRectangle( pPanoramaLayer, 0, 0, 1, 1, 0, 0, 1, 1, pTabletRenderable );
+		}
+		else
+		{
+			RenderNotifications();
+		}
 
 		// incoming bomb countdown
 		if ( m_flNoiseFadeAlpha == 0 && pZoneController && pZoneController->IsMasterDangerZoneEnabled() )
@@ -1953,8 +1971,11 @@ void CTablet::RenderTablet( void )
 				wchar_t szWideBuff[8];
 				g_pVGuiLocalize->ConvertANSIToUnicode( CFmtStr( nSecs >= 10 ? " %i:%i " : " %i:0%i ", nMins, nSecs ).Access(), szWideBuff, sizeof( szWideBuff ) );
 
-				RenderText( szWideBuff, tablet_bomb_timer_x.GetFloat(), 0.415f, 1.2, Color( 0, 0, 0, 255 ), Color( 0, 0, 0, 0 ) ); // dropshadow
-				RenderText( szWideBuff, tablet_bomb_timer_x.GetFloat(), 0.42f, 1.2, Color( 190, 23, 23, 255 ), Color( 0, 0, 0, 0 ) ); // red text
+				if ( !bPanoramaLayerValid )
+				{
+					RenderText( szWideBuff, tablet_bomb_timer_x.GetFloat(), 0.415f, 1.2, Color( 0, 0, 0, 255 ), Color( 0, 0, 0, 0 ) ); // dropshadow
+					RenderText( szWideBuff, tablet_bomb_timer_x.GetFloat(), 0.42f, 1.2, Color( 190, 23, 23, 255 ), Color( 0, 0, 0, 0 ) ); // red text
+				}
 
 				pRenderContext->DrawScreenSpaceRectangle( GetTabletMaterial( tablet_bomb_icon ),
 					tablet_bomb_icon_x.GetFloat(), 0.289f,

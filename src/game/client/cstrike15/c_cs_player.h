@@ -882,6 +882,7 @@ public:
 
 	uint32 GetActiveQuestID( void ) const;
 	uint32 GetActiveQuestID( uint32* pCycleIndex ) const;
+	uint32 GetNetworkActiveQuestID( void ) const { return uint16( m_unActiveQuestId ); }
 	QuestProgress::Reason GetQuestProgressReason( void ) const;
 
 	Vector m_vecLastMuzzleFlashPos;

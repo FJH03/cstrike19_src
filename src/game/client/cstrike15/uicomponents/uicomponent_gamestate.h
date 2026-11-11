@@ -85,6 +85,8 @@ public:
 	int GetPlayerScore( char const* szXuid );
 	char const * GetPlayerClanTag( char const* szXuid );
 	int GetPlayerActiveCoinRank( char const* szXuid );
+	const char *GetPlayerCharacterItemID( char const *szXuid );
+	int GetActiveQuestID();
 	int GetPlayerCompetitiveRanking( char const* szXuid );
 	int GetPlayerXpLevel( char const* szXuid );
 	int GetPlayerCompetitiveWins( char const* szXuid );
@@ -117,6 +119,7 @@ public:
 	bool AreTeamsPlayingSwitchedSidesInRound( int nRound );
 
  	bool IsSelectedPlayerMuted( char const* szXuid );
+	bool HasCommunicationAbuseMute( char const* szXuid );
  	void ToggleMute( char const* szXuid );
 
 	bool IsReportCategoryEnabledForSelectedPlayer( char const* szXuid, const char * szCategory );
@@ -176,6 +179,8 @@ public:
 
 	bool HasHalfTime();
 	bool IsQueuedMatchmaking();
+	bool IsQueuedMatchmakingMode_Team();
+	const char *GetCSGOGameUIStateName();
 	bool IsEndMatchMapVoteEnabled();
 
 	// CGameEventListener methods

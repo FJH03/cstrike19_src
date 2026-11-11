@@ -126,6 +126,15 @@ void CCSGO_InventoryItemList::SetupJavascriptObjectTemplate()
 {
 	BaseClass::SetupJavascriptObjectTemplate();
 	RegisterJSAccessorReadOnly( "count", PANORAMA_DELEGATE( &CCSGO_InventoryItemList::GetItemCount ) );
+	RegisterJSMethod( "GetItem", PANORAMA_DELEGATE( &CCSGO_InventoryItemList::GetItem ) );
+}
+
+const char *CCSGO_InventoryItemList::GetItem( int nIndex ) const
+{
+	if ( !m_vecItems.IsValidIndex( nIndex ) ) return "0";
+	static char itemID[32];
+	V_snprintf( itemID, sizeof( itemID ), "%llu", m_vecItems[nIndex] );
+	return itemID;
 }
 
 bool CCSGO_InventoryItemList::EventSetCategorySortAndFilters( const panorama::CPanelPtr< panorama::IUIPanel > &ptrPanel, const char* szCategory, const char* szSubCategory /*= "any"*/, const char* szGroup /*= "any"*/, const char* szSort /*= nullptr*/, const char* szFilterString /*= nullptr*/, const char* szSubStringFilter /*=nullptr*/ )

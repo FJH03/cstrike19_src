@@ -11,6 +11,7 @@
 #endif
 
 #define PANORAMA_ZIPFILE_VERSION 1
+#define PANORAMA_ZIPFILE_VERSION_SIGNED_BUILD 2
 #define PANORAMA_ZIPFILE_NAME "panorama/code.pbin"
 
 // panzip tool is using minimal compile and cannot include all the V8 headers, support just the zip file version #define

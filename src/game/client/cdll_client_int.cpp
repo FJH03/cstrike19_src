@@ -4,6 +4,9 @@
 //===============================================================================
 
 #include "cbase.h"
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+#include "cstrike15/uicomponents/uicomponent_gameinterface.h"
+#endif
 #include <crtmemdebug.h>
 #include "vgui_int.h"
 #include "clientmode.h"
@@ -1070,6 +1073,7 @@ public:
 
 	virtual bool PlayerDeathInfo(IClientEntity* e, float* deathTime);
 	virtual bool PlayerOnSameTeamAsLocalPlayer(IClientEntity* e);
+	virtual void OnEngineSoundSystemsRunning( bool bDeviceChanged );
 
 private:
 	void					UncacheAllMaterials();
@@ -4943,6 +4947,15 @@ IAvatarImageMgr *CHLClient::GetAvatarImageMgr()
 	return &g_AvatarImageMgr;
 #else
 	return nullptr;
+#endif
+}
+
+void CHLClient::OnEngineSoundSystemsRunning( bool bDeviceChanged )
+{
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+	// Legacy client 102669D0 records completion regardless of whether the
+	// engine needed to change devices during its first check.
+	CUiComponent_GameInterface::GetInstance()->OnEngineSoundSystemsRunning();
 #endif
 }
 

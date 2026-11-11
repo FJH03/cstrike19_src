@@ -17,6 +17,10 @@
 
 #include "matchmaking/imatchframework.h"
 #include "matchmaking/mm_helpers.h"
+#include "cstrike15_item_inventory.h"
+#include "econ_item.h"
+#include "econ_item_view.h"
+#include "steam/steam_api.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -43,6 +47,7 @@ UI_COMPONENT_API_DEF_COMMON_DOC( CUiComponent_PartyList, PartyList, "Party membe
 //
 
 CUiComponent_PartyList::CUiComponent_PartyList()
+	: m_bLocalVanityPresenceSet( false )
 {
 }
 
@@ -59,6 +64,83 @@ static KeyValues *PartySessionSettings()
 {
 	IMatchSession *pSession = g_pMatchFramework ? g_pMatchFramework->GetMatchSession() : NULL;
 	return pSession ? pSession->GetSessionSettings() : NULL;
+}
+
+// Official Legacy client 10657150: faux/base items use #<itemid>; owned items
+// use @ followed by the hex-encoded CSOEconItem, so peers receive the attributes.
+static void EncodeVanityItemPresence( const char *szItemID, CUtlString &strPresence )
+{
+	strPresence = "";
+	const uint64 unItemID = szItemID ? V_atoui64( szItemID ) : 0;
+	if ( !unItemID )
+		return;
+	if ( unItemID >= 0xF000000000000000ull )
+	{
+		strPresence = CFmtStr( "#%llu", unItemID ).Access();
+		return;
+	}
+
+	const CEconItemView *pItem = CEconItemView::FindOrCreateEconItemViewForItemID( unItemID );
+	const CEconItem *pSOCData = pItem ? pItem->GetSOCData() : NULL;
+	if ( !pSOCData )
+		return;
+	CSOEconItem msgItem;
+	pSOCData->SerializeToProtoBufItem( msgItem );
+	std::string strSerialized;
+	if ( !msgItem.SerializeToString( &strSerialized ) )
+		return;
+
+	CUtlVector< char > hex;
+	hex.SetCount( int( strSerialized.size() ) * 2 + 2 );
+	hex[0] = '@';
+	const char *szDigits = "0123456789ABCDEF";
+	for ( int i = 0; i < int( strSerialized.size() ); ++i )
+	{
+		const unsigned char nByte = ( unsigned char ) strSerialized[i];
+		hex[1 + i * 2] = szDigits[nByte >> 4];
+		hex[2 + i * 2] = szDigits[nByte & 15];
+	}
+	hex[hex.Count() - 1] = 0;
+	strPresence = hex.Base();
+}
+
+void CUiComponent_PartyList::SetLocalPlayerVanityPresence( const char *szTeam,
+	const char *szCharacterItemID, const char *szGlovesItemID,
+	const char *szLoadoutSlot, const char *szWeaponItemID )
+{
+	// Official Legacy client 106570F0 stores these five values in this order.
+	m_strLocalVanityPresence[0] = szTeam ? szTeam : "";
+	EncodeVanityItemPresence( szCharacterItemID, m_strLocalVanityPresence[1] );
+	EncodeVanityItemPresence( szGlovesItemID, m_strLocalVanityPresence[2] );
+	m_strLocalVanityPresence[3] = szLoadoutSlot ? szLoadoutSlot : "";
+	EncodeVanityItemPresence( szWeaponItemID, m_strLocalVanityPresence[4] );
+	m_bLocalVanityPresenceSet = true;
+	UpdateLocalPlayerVanityPresence();
+}
+
+void CUiComponent_PartyList::UpdateLocalPlayerVanityPresence()
+{
+	if ( !m_bLocalVanityPresenceSet || !steamapicontext || !steamapicontext->SteamUser() )
+		return;
+	KeyValues *pSettings = PartySessionSettings();
+	KeyValues *pPlayer = pSettings ? SessionMembersFindPlayer( pSettings,
+		steamapicontext->SteamUser()->GetSteamID().ConvertToUint64() ) : NULL;
+	if ( !pPlayer )
+		return;
+
+	// Official 10657D10 publishes the cached values as game/v0 through game/v4.
+	for ( int i = 0; i < ARRAYSIZE( m_strLocalVanityPresence ); ++i )
+	{
+		const CFmtStr key( "game/v%d", i );
+		if ( V_strcmp( pPlayer->GetString( key ), m_strLocalVanityPresence[i].Get() ) )
+			pPlayer->SetString( key, m_strLocalVanityPresence[i].Get() );
+	}
+}
+
+void CUiComponent_PartyList::Tick()
+{
+	// The vanity selection can precede creation of the local lobby.
+	UpdateLocalPlayerVanityPresence();
 }
 
 
@@ -103,6 +185,23 @@ const char *CUiComponent_PartyList::GetPartySystemSetting( const char *szKey )
 		return "";
 
 	return pSettings->GetString( szKey, "" );
+}
+
+const char *CUiComponent_PartyList::GetLocalPlayerForHireAdvertising()
+{
+	// Official Legacy wrapper 1065F2D0 -> 1065F7F0 -> 10656270 returns empty
+	// when the local for-hire mode is zero; active state formats mode + expiry.
+	// This offline party implementation has no for-hire advertising producer.
+	// A local game/lobby alone must not be reported as a published advertisement.
+	return "";
+}
+
+bool CUiComponent_PartyList::IsPlayerForHireAdvertisingEnabledForGameMode( const char *szGameMode )
+{
+	// Official Legacy 10656360 accepts mode IDs 8 and 10 only. Its parser
+	// 10296440 maps these to competitive and scrimcomp2v2; unknown/no mode is false.
+	// This capability query neither publishes an advertisement nor starts a search.
+	return szGameMode && ( !V_stricmp( szGameMode, "competitive" ) || !V_stricmp( szGameMode, "scrimcomp2v2" ) );
 }
 
 int CUiComponent_PartyList::GetFriendIsVacBanned( const char *szXuid )					{ return 0; }

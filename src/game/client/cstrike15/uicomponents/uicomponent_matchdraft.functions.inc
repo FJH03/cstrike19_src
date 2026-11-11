@@ -3,6 +3,17 @@
 // Generated from _official_api_730/api_spec.json (17 functions).
 //
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetDraft, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngamePhase, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngamePhaseSecondsRemaining, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameTeamToActNow, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameTeamWithFirstChoice, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameTeamStartingCT, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameMapIdsList, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameMapIdState, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameMyVoteInSlot, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameXuidsForVote, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetIngameWinningVotes, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionIngameCastMyVote, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetEventID, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetStageID, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetTeamID, "" )

@@ -3631,6 +3631,11 @@ bool CBaseFileSystem::ReadToBuffer( FileHandle_t fp, CUtlBuffer &buf, int nMaxBy
 			// add additional alignment slop for target pointer adjustment
 			nBytesDestBuffer = AlignValue( nBytesDestBuffer, nSizeAlign ) + nBufferAlign;
 		}
+		else
+		{
+			// No alignment slop was allocated for a non-optimal read.
+			nBufferAlign = 0;
+		}
 
 		if ( !pfnAlloc )
 		{
@@ -7654,6 +7659,11 @@ bool CFileHandle::IsValid()
 int CFileHandle::GetSectorSize()
 {
 	Assert( IsValid() );
+
+#ifdef SUPPORT_VPK
+	if ( m_VPKHandle )
+		return 1;
+#endif
 
 	if ( m_pFile )
 	{

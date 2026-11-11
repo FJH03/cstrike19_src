@@ -135,20 +135,20 @@ CCSGO_HudReticle::CCSGO_HudReticle( panorama::CPanel2D *pParent, const char *pch
 	m_pCrosshairPanel = RequireChildInLayoutFile( "Crosshair" );
 	m_pCrosshairObserverPanel = RequireChildInLayoutFile( "CrosshairObserver" );
 
-	m_pArcPanels[ CROSSHAIR_PART_TOP ] = RequireChildInLayoutFile( "TopArc" );
-	m_pArcPanels[ CROSSHAIR_PART_BOTTOM ] = RequireChildInLayoutFile( "BottomArc" );
-	m_pArcPanels[ CROSSHAIR_PART_LEFT ] = RequireChildInLayoutFile( "LeftArc" );
-	m_pArcPanels[ CROSSHAIR_PART_RIGHT ] = RequireChildInLayoutFile( "RightArc" );
+	m_pArcPanels[ CROSSHAIR_PART_TOP ] = m_pCrosshairPanel->RequireChildInLayoutFile( "TopArc" );
+	m_pArcPanels[ CROSSHAIR_PART_BOTTOM ] = m_pCrosshairPanel->RequireChildInLayoutFile( "BottomArc" );
+	m_pArcPanels[ CROSSHAIR_PART_LEFT ] = m_pCrosshairPanel->RequireChildInLayoutFile( "LeftArc" );
+	m_pArcPanels[ CROSSHAIR_PART_RIGHT ] = m_pCrosshairPanel->RequireChildInLayoutFile( "RightArc" );
 
-	m_pPipPanels[ CROSSHAIR_PART_TOP ] = RequireChildInLayoutFile( "TopPip" );
-	m_pPipPanels[ CROSSHAIR_PART_BOTTOM ] = RequireChildInLayoutFile( "BottomPip" );
-	m_pPipPanels[ CROSSHAIR_PART_LEFT ] = RequireChildInLayoutFile( "LeftPip" );
-	m_pPipPanels[ CROSSHAIR_PART_RIGHT ] = RequireChildInLayoutFile( "RightPip" );
+	m_pPipPanels[ CROSSHAIR_PART_TOP ] = m_pCrosshairPanel->RequireChildInLayoutFile( "TopPip" );
+	m_pPipPanels[ CROSSHAIR_PART_BOTTOM ] = m_pCrosshairPanel->RequireChildInLayoutFile( "BottomPip" );
+	m_pPipPanels[ CROSSHAIR_PART_LEFT ] = m_pCrosshairPanel->RequireChildInLayoutFile( "LeftPip" );
+	m_pPipPanels[ CROSSHAIR_PART_RIGHT ] = m_pCrosshairPanel->RequireChildInLayoutFile( "RightPip" );
 
-	m_pBlackPipPanels[CROSSHAIR_PART_TOP] = RequireChildInLayoutFile( "TopPipBlack" );
-	m_pBlackPipPanels[CROSSHAIR_PART_BOTTOM] = RequireChildInLayoutFile( "BottomPipBlack" );
-	m_pBlackPipPanels[CROSSHAIR_PART_LEFT] = RequireChildInLayoutFile( "LeftPipBlack" );
-	m_pBlackPipPanels[CROSSHAIR_PART_RIGHT] = RequireChildInLayoutFile( "RightPipBlack" );
+	m_pBlackPipPanels[CROSSHAIR_PART_TOP] = m_pCrosshairPanel->RequireChildInLayoutFile( "TopPipBlack" );
+	m_pBlackPipPanels[CROSSHAIR_PART_BOTTOM] = m_pCrosshairPanel->RequireChildInLayoutFile( "BottomPipBlack" );
+	m_pBlackPipPanels[CROSSHAIR_PART_LEFT] = m_pCrosshairPanel->RequireChildInLayoutFile( "LeftPipBlack" );
+	m_pBlackPipPanels[CROSSHAIR_PART_RIGHT] = m_pCrosshairPanel->RequireChildInLayoutFile( "RightPipBlack" );
 
 	m_pFriendPanel = RequireChildInLayoutFile( "FriendCrosshair" );
 
@@ -306,9 +306,9 @@ void CCSGO_HudReticle::ResetData()
 //-----------------------------------------------------------------------------
 void CCSGO_HudReticle::GetLayoutDefines()
 {
-	m_flPipDefaultOffset = GetLayoutFileDefineFloat( "cppPipDefaultOffset", 0.0f );
-	m_flBlackPipDefaultOffset = GetLayoutFileDefineFloat( "cppBlackPipDefaultOffset", 0.0f );
-	m_flArcDefaultOffset = GetLayoutFileDefineFloat( "cppArcDefaultOffset", 0.0f );
+	m_flPipDefaultOffset = m_pCrosshairPanel->GetLayoutFileDefineFloat( "cppPipDefaultOffset", GetLayoutFileDefineFloat( "cppPipDefaultOffset", 0.0f ) );
+	m_flBlackPipDefaultOffset = m_pCrosshairPanel->GetLayoutFileDefineFloat( "cppBlackPipDefaultOffset", GetLayoutFileDefineFloat( "cppBlackPipDefaultOffset", 0.0f ) );
+	m_flArcDefaultOffset = m_pCrosshairPanel->GetLayoutFileDefineFloat( "cppArcDefaultOffset", GetLayoutFileDefineFloat( "cppArcDefaultOffset", 0.0f ) );
 	m_flTargetIDDuration = GetLayoutFileDefineFloat( "cppTargetIDDuration", 0.0f );
 }
 

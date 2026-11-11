@@ -7372,6 +7372,8 @@ CON_COMMAND( csgo2019_legs_status, "Print first-person body rendering and view-m
 			Msg( "[legs] player=%d alive=%d firstperson=%d legs=%d world=%d draw=%d shadow=%d\n", playerIndex,
 				player->IsAlive(), player->IsFirstPersonBodyView(), player->ShouldDrawFirstPersonLegs(),
 				player->ShouldDrawLocalPlayer(), player->ShouldDraw(), player->ShadowCastType() );
+			Msg( "[legs] model=%s character_def=%d\n", modelinfo->GetModelName( player->GetModel() ),
+				GetCSResources() ? GetCSResources()->GetCharacterDefIndex( playerIndex ) : 0 );
 			CBaseCombatWeapon *weapon = player->GetActiveWeapon();
 			CBaseWeaponWorldModel *worldModel = weapon ? weapon->GetWeaponWorldModel() : NULL;
 			C_BaseViewModel *viewModel = player->GetViewModel( 0 );

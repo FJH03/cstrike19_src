@@ -836,6 +836,7 @@ void GetAudioDeviceList(CUtlVector<audio_device_description_t>& v)
 // this checks for device errors or configuration changes
 void S_CheckDevice()
 {
+	bool bDeviceChanged = false;
 	// any errors?
 	bool bRestart = Audio_PollErrorEvents() || g_bRestartAudio;
 	g_bRestartAudio = false;
@@ -847,6 +848,7 @@ void S_CheckDevice()
 		if ( !g_AudioDevice->IsActive() || V_wcscmp( pDeviceToCreate, pCurrent ) )
 		{
 			bRestart = true;
+			bDeviceChanged = true;
 		}
 	}
 
@@ -854,6 +856,15 @@ void S_CheckDevice()
 	if ( bRestart )
 	{
 		g_pSoundServices->RestartSoundSystem();
+	}
+
+	// Official Legacy engine 1002DE04 notifies the client once, after device
+	// detection and any required restart; client 102669D0 queues the UI event.
+	static bool s_bClientSoundSystemsNotified = false;
+	if ( !s_bClientSoundSystemsNotified && g_ClientDLL )
+	{
+		s_bClientSoundSystemsNotified = true;
+		g_ClientDLL->OnEngineSoundSystemsRunning( bDeviceChanged );
 	}
 }
 

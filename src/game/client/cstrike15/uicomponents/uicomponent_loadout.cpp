@@ -19,6 +19,10 @@
 #include "inventory_name_codec.h"
 #include "econ_item.h"
 #include "tier1/utlstring.h"
+#include "tier1/utlbuffer.h"
+#include "steam/isteamremotestorage.h"
+#include "uicomponent_inventory.h"
+#include "panorama/csgo_panorama.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -65,6 +69,27 @@ CUiComponent_Loadout::~CUiComponent_Loadout()
 // csgo_loadout.cpp does it.
 extern const char *g_szLoadoutStringsSubPositions[];
 
+const char *CUiComponent_Loadout::GetLoadoutSlotNames( bool bIncludeAllSlots )
+{
+	// Official Legacy 105FA5B0 emits 25 weapon slots, or all 57 slots.
+	static CUtlString results[2];
+	CUtlString &json = results[bIncludeAllSlots ? 1 : 0];
+	if ( json.IsEmpty() )
+	{
+		const int count = bIncludeAllSlots ? LOADOUT_POSITION_COUNT : MIN( 25, LOADOUT_POSITION_COUNT );
+		json = "[";
+		for ( int i = 0; i < count; ++i )
+		{
+			if ( i ) json += ",";
+			json += "\"";
+			json += g_szLoadoutStringsSubPositions[i];
+			json += "\"";
+		}
+		json += "]";
+	}
+	return json.Get();
+}
+
 namespace
 {
 	int Helper_LoadoutTeamFromString( const char *szTeam )
@@ -86,7 +111,6 @@ namespace
 	{
 		if ( !szSlot || !*szSlot )
 			return -1;
-
 		for ( int i = 0; i < LOADOUT_POSITION_COUNT; ++i )
 		{
 			if ( !V_stricmp( g_szLoadoutStringsSubPositions[ i ], szSlot ) )
@@ -276,7 +300,7 @@ namespace
 			// and the rest of the buy wheel, still at one command per 100ms.
 			const C_CSPlayer *player = C_CSPlayer::GetLocalCSPlayer();
 			const int firstTeam = player && player->GetTeamNumber() == TEAM_TERRORIST ? TEAM_TERRORIST : TEAM_CT;
-			const int spawnSlots[] = { LOADOUT_POSITION_SECONDARY0, LOADOUT_POSITION_MELEE, LOADOUT_POSITION_CLOTHING_HANDS };
+			const int spawnSlots[] = { LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER, LOADOUT_POSITION_SECONDARY0, LOADOUT_POSITION_MELEE, LOADOUT_POSITION_CLOTHING_HANDS };
 			for ( int teamPass=0; teamPass<2; ++teamPass )
 			{
 				const int team = teamPass ? ( firstTeam == TEAM_CT ? TEAM_TERRORIST : TEAM_CT ) : firstTeam;
@@ -301,7 +325,8 @@ namespace
 			// An explicit empty hand slot completes the initial join handshake and
 			// also removes an old wearable. Stock music can have no valid item view.
 			const bool sendEmptySpray = team == 0 && slot == LOADOUT_POSITION_SPRAY0;
-			if ( empty && slot!=LOADOUT_POSITION_MUSICKIT && slot!=LOADOUT_POSITION_CLOTHING_HANDS && !sendEmptySpray )
+			if ( empty && slot!=LOADOUT_POSITION_MUSICKIT && slot!=LOADOUT_POSITION_CLOTHING_HANDS
+				&& slot!=LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER && !sendEmptySpray )
 			{
 				m_Pending[team][slot]=false;
 				return false;
@@ -386,7 +411,7 @@ CON_COMMAND( csgo2019_inventory_weapon_status_client, "Print the active weapon's
 			item->GetStickerAttributeBySlotIndexFloat( slot, k_EStickerAttribute_Rotation, 0 ) );
 }
 
-// team + slot -> the item id currently equipped in that loadout slot ("" when empty)
+// team + slot -> equipped item ID; a valid empty slot is the string "0".
 const char * CUiComponent_Loadout::GetItemID( const char *szTeam, const char *szSlot )
 {
 	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
@@ -395,7 +420,7 @@ const char * CUiComponent_Loadout::GetItemID( const char *szTeam, const char *sz
 		return "";
 
 	const CEconItemView *pItem = CSInventoryManager()->GetLocalCSInventory()->GetItemInLoadout( nTeam, nSlot );
-	if ( !pItem || !pItem->IsValid() )
+	if ( !pItem )
 		return "";
 
 	return Helper_FormatItemID( Helper_GetItemViewID( pItem ) );
@@ -418,7 +443,7 @@ const char * CUiComponent_Loadout::GetDefaultItem( const char *szTeam, const cha
 
 bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szItemID, const char *szSlot )
 {
-	if ( !szTeam || !*szTeam || !szItemID || !*szItemID || !szSlot || !*szSlot )
+	if ( !szTeam || !*szTeam || !szSlot || !*szSlot )
 		return false;
 
 	const int nTeam = Helper_LoadoutTeamFromString( szTeam );
@@ -427,7 +452,7 @@ bool CUiComponent_Loadout::EquipItemInSlot( const char *szTeam, const char *szIt
 		return false;
 
 	// bSwap = true mirrors the official call.
-	const itemid_t unItemID = Q_atoui64( szItemID );
+	const itemid_t unItemID = Q_atoui64( szItemID && *szItemID ? szItemID : "0" );
 	const bool bEquipped = CSInventoryManager()->EquipItemInLoadout( nTeam, nSlot, unItemID, true );
 
 	if ( bEquipped && engine )
@@ -508,3 +533,5 @@ void CUiComponent_Loadout::ActionSpray( int nSlot )
 	if ( nSlot >= 0 && nSlot < 4 && steamapicontext && steamapicontext->SteamUser() )
 		PlayerDecalDataSendActionSprayToServer( nSlot );
 }
+
+#include "uicomponent_loadout_shuffle.inc"

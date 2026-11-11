@@ -30,6 +30,9 @@
 
 DEFINE_PANORAMA_EVENT( EventOpenBuyMenu );
 DEFINE_PANORAMA_EVENT( EventCloseBuyMenu );
+
+DECLARE_PANORAMA_EVENT5( BuyMenu_UpdateCharacter, const char *, const char *, const char *, bool, bool );
+DEFINE_PANORAMA_EVENT( BuyMenu_UpdateCharacter );
 DEFINE_PANORAMA_EVENT( LocalPlayerMoneyChanged );
 DEFINE_PANORAMA_EVENT( LocalPlayerBuyZoneChange );
 DEFINE_PANORAMA_EVENT( PlayerEquipmentChange );	// [CSGO2019] restored (was commented out)
@@ -466,6 +469,7 @@ bool CCSGO_BuyMenu::EventNavigateBack( void )
 		m_pVisibleBuyWheel->Disable();
 		m_pVisibleBuyWheel = nullptr;
 		m_pCategoryWheel->Enable();
+		UpdateCharacterPreview();
 	}
 	return true;
 }
@@ -593,6 +597,7 @@ bool CCSGO_BuyMenu::EventPlayerEquipmentChange( C_CSPlayer *pPlayer )
 		{
 			Helper_RefreshTeammateEquipment( m_pLocalPlayerEquipment.Get(), pPlayer, true );
 			RefreshItems(); // Could have thrown a weapon, refresh buywheel
+			UpdateCharacterPreview();
 			UpdatePurchaseFailureLabel();
 		}
 		else
@@ -638,6 +643,7 @@ bool CCSGO_BuyMenu::OnPurchaseButtonHover( loadout_positions_t pos )
 		const CEconItemView *pItem = pInv->GetItemInLoadoutFilteredByProhibition( pPlayer->GetTeamNumber(), pos );
 		if ( pItem && pItem->IsValid() )
 		{
+			UpdateCharacterPreview( pItem );
 			if ( m_pItemPreview.Get() )
 			{
 				UIItemInfo_t info;
@@ -841,6 +847,25 @@ bool CCSGO_BuyMenu::CloseBuyMenu( void )
 	return true;
 }
 
+void CCSGO_BuyMenu::UpdateCharacterPreview( const CEconItemView *pWeaponItem, bool bForce, bool bResetAngles )
+{
+	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
+	CCSPlayerInventory *pInventory = CSInventoryManager()->GetLocalCSInventory();
+	if ( !pPlayer || !pInventory ) return;
+	const int nTeam = pPlayer->GetTeamNumber();
+	if ( nTeam != TEAM_CT && nTeam != TEAM_TERRORIST ) return;
+	if ( !pWeaponItem && pPlayer->GetActiveWeapon() )
+		pWeaponItem = pPlayer->GetActiveWeapon()->GetEconItemView();
+	const CEconItemView *pCharacter = pInventory->GetItemInLoadout( nTeam, LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER );
+	const uint64 nWeaponID = pWeaponItem && pWeaponItem->IsValid()
+		? ( pWeaponItem->GetItemID() ? pWeaponItem->GetItemID() : CombinedItemIdMakeFromDefIndexAndPaint( pWeaponItem->GetItemIndex(), pWeaponItem->GetCustomPaintKitIndex() ) ) : 0;
+	const uint64 nCharacterID = pCharacter && pCharacter->IsValid()
+		? ( pCharacter->GetItemID() ? pCharacter->GetItemID() : CombinedItemIdMakeFromDefIndexAndPaint( pCharacter->GetItemIndex(), 0 ) ) : 0;
+	const CFmtStr weaponID( "%llu", nWeaponID ), characterID( "%llu", nCharacterID );
+	DispatchEvent( BuyMenu_UpdateCharacter(), NULL, nTeam == TEAM_CT ? "ct" : "t",
+		weaponID.Get(), characterID.Get(), bForce, bResetAngles );
+}
+
 bool CCSGO_BuyMenu::OpenBuyMenu()
 {
 	// Attempting to enter buymenu while it's already open closes it instead
@@ -883,6 +908,7 @@ bool CCSGO_BuyMenu::OpenBuyMenu()
 	CreateTeamEquipmentPanels(); // NOTE: Event handlers require certain layout snippets be loaded, if reordering these make sure we hook events late
 	RefreshItems();
 	HookEvents();
+	UpdateCharacterPreview( NULL, true, true );
 
 	if ( m_pMoneyPanel.Get() )
 	{

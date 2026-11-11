@@ -70,6 +70,17 @@ UI_SETTINGS_CVAR( ui_playsettings_maps_workshop, "" );
 UI_SETTINGS_CVAR( ui_vanitysetting_itemid, "" );
 UI_SETTINGS_CVAR( ui_vanitysetting_team, "" );
 UI_SETTINGS_CVAR( ui_vanitysetting_loadoutslot, "" );
+// Official Legacy 10053F90 / 10053FC0: per-team selections, both initially empty.
+UI_SETTINGS_CVAR( ui_vanitysetting_loadoutslot_ct, "" );
+UI_SETTINGS_CVAR( ui_vanitysetting_loadoutslot_t, "" );
+
+// Official Legacy client 10054220: archived background preference, default anubis.
+UI_SETTINGS_CVAR( ui_mainmenu_bkgnd_movie_CC4ECB9, "anubis" );
+UI_SETTINGS_CVAR_ALIAS_NAME( ui_mainmenu_bkgnd_movie, ui_mainmenu_bkgnd_movie_CC4ECB9 );
+
+// Official Legacy constructors 10052840 / 100541D0.
+UI_SETTINGS_CVAR( cl_promoted_settings_acknowledged, "0:0" );
+UI_SETTINGS_CVAR( ui_show_subscription_alert, "0" );
 
 // Renamed to "ui_vanitysetting_model2" for survival model randomization
 static char const * g_arrSurvivalModels[] = {

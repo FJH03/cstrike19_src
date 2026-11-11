@@ -12,6 +12,7 @@
 #include "panorama/iuisoundsystem.h"
 #include "panorama/controls/scrollbar.h"
 #include "panorama/controls/frame.h"
+#include "panorama/controls/circularprogressbar.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -33,6 +34,10 @@ namespace panorama
 REGISTER_PANEL2D_FACTORY( CPanel2D, Panel );
 
 REGISTER_PANEL2D_FACTORY( CFramePanel, Frame ); // moved from frame.cpp to force linkage
+// CircularProgressBar is referenced only by layout assets (Legacy compass.xml).
+// Register from this always-linked object so the static panorama_client library
+// also pulls in the real implementation and its min/max/value/radial clipping.
+REGISTER_PANEL2D_FACTORY( CCircularProgressBar, CircularProgressBar );
 
 namespace panorama
 {

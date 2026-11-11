@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2008, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2008, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -125,6 +125,10 @@ enum StandardTextureId_t
 
 	// Stereo-ized texture that contains eye-dependent stereo constants.
 	TEXTURE_STEREO_PARAM_MAP,
+
+	// Appended by Legacy. Keep all existing standard texture IDs unchanged.
+	TEXTURE_CHAR_MASKS1 = 30,
+	TEXTURE_CHAR_MASKS2 = 31,
 	
 	TEXTURE_MAX_STD_TEXTURES
 };

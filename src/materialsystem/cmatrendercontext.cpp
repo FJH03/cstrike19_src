@@ -2827,6 +2827,10 @@ ShaderAPITextureHandle_t CMatRenderContext::GetStandardTexture( StandardTextureI
 
 	case TEXTURE_GREY_ALPHA_ZERO:
 		return GetGreyAlphaZeroTextureHandle();
+	case TEXTURE_CHAR_MASKS1:
+		return GetMaterialSystem()->GetCharacterMasks1TextureHandle();
+	case TEXTURE_CHAR_MASKS2:
+		return GetMaterialSystem()->GetCharacterMasks2TextureHandle();
 
 	case TEXTURE_NORMALMAP_FLAT:
 		return GetFlatNormalTextureHandle();
@@ -2940,6 +2944,12 @@ void CMatRenderContext::BindStandardTexture( Sampler_t sampler, TextureBindFlags
 
 	case TEXTURE_GREY_ALPHA_ZERO:
 		g_pShaderAPI->BindTexture( sampler, nBindFlags, GetGreyAlphaZeroTextureHandle() );
+		return;
+	case TEXTURE_CHAR_MASKS1:
+		g_pShaderAPI->BindTexture( sampler, nBindFlags, GetMaterialSystem()->GetCharacterMasks1TextureHandle() );
+		return;
+	case TEXTURE_CHAR_MASKS2:
+		g_pShaderAPI->BindTexture( sampler, nBindFlags, GetMaterialSystem()->GetCharacterMasks2TextureHandle() );
 		return;
 
 	case TEXTURE_NORMALMAP_FLAT:
@@ -3069,6 +3079,10 @@ void CMatRenderContext::GetStandardTextureDimensions( int *pWidth, int *pHeight,
 	ITexture *pTexture = NULL;
 	switch ( id )
 	{
+	case TEXTURE_CHAR_MASKS1:
+	case TEXTURE_CHAR_MASKS2:
+		*pWidth = *pHeight = 1;
+		return;
 	case TEXTURE_LIGHTMAP:
 	case TEXTURE_LIGHTMAP_BUMPED:
 	case TEXTURE_LIGHTMAP_FULLBRIGHT:

@@ -32,6 +32,7 @@ public:
 	const char *GetFriendCode();									// [RE]
 	bool IsConnectedToGC();											// route-A: always true (no GC client in this build)
 	const char *GetLauncherType();									// [RE] "steam" / "perfectworld"
+	const char *GetMyBetaEnrollmentStatus();
 	const char *GetLicenseType();									// "purchased" in this (GC-less) build
 	void ActionBuyLicense();										// [TODO RE]
 	void RequestAccountPrivacySettings();							// [TODO RE]

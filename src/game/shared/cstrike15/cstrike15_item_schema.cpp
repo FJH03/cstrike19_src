@@ -40,7 +40,9 @@ bool CCStrike15ItemDefinition::BInitFromKV( KeyValues *pKVItem, CEconItemSchema 
 	m_iDefaultLoadoutSlot = LOADOUT_POSITION_INVALID;
 	const char *pchSubPosition = GetRawDefinition()->GetString( "item_sub_position", NULL );
 	if ( pchSubPosition && V_stricmp( pchSubPosition, "none" ) != 0 )
-		m_iDefaultLoadoutSlot = ( loadout_positions_t )( StringFieldToInt( pchSubPosition, pSchema->GetLoadoutStringsSubPositions() ) );
+	{
+		m_iDefaultLoadoutSlot = ( loadout_positions_t )StringFieldToInt( pchSubPosition, pSchema->GetLoadoutStringsSubPositions() );
+	}
 
 	for ( int i = 0; i < LOADOUT_COUNT; i++ )
 	{
@@ -561,7 +563,7 @@ const char *g_szLoadoutStrings[] =
 	"equipment",		// LOADOUT_POSITION_EQUIPMENT4,
 	"equipment",		// LOADOUT_POSITION_EQUIPMENT5,
 
-	"clothing",			// LOADOUT_POSITION_CLOTHING_APPEARANCE,
+	"customplayer",		// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
 	"clothing",			// LOADOUT_POSITION_CLOTHING_TORSO,
 	"clothing",			// LOADOUT_POSITION_CLOTHING_LOWERBODY,
 	"clothing",			// LOADOUT_POSITION_CLOTHING_HANDS,
@@ -569,7 +571,7 @@ const char *g_szLoadoutStrings[] =
 	"clothing",			// LOADOUT_POSITION_CLOTHING_FACEMASK,
 	"clothing",			// LOADOUT_POSITION_CLOTHING_EYEWEAR,
 	"clothing",			// LOADOUT_POSITION_CLOTHING_CUSTOMHEAD,
-	"clothing",			// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
+	"clothing",			// LOADOUT_POSITION_CLOTHING_UNUSED8,
 
 	"misc",				// LOADOUT_POSITION_MISC0,
 	"misc",				// LOADOUT_POSITION_MISC1,
@@ -634,7 +636,7 @@ const char *g_szLoadoutStringsSubPositions[] =
 	"equipment4",		// LOADOUT_POSITION_EQUIPMENT4,
 	"equipment5",		// LOADOUT_POSITION_EQUIPMENT5,
 
-	"clothing0",		// LOADOUT_POSITION_CLOTHING_APPEARANCE,
+	"customplayer",		// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
 	"clothing1",			// LOADOUT_POSITION_CLOTHING_TORSO,
 	"clothing2",		// LOADOUT_POSITION_CLOTHING_LOWERBODY,
 	"clothing_hands",			// LOADOUT_POSITION_CLOTHING_HANDS,
@@ -642,7 +644,7 @@ const char *g_szLoadoutStringsSubPositions[] =
 	"clothing5",		// LOADOUT_POSITION_CLOTHING_FACEMASK,
 	"clothing6",			// LOADOUT_POSITION_CLOTHING_EYEWEAR,
 	"clothing7",		// LOADOUT_POSITION_CLOTHING_CUSTOMHEAD,
-	"clothing8",	// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
+	"clothing8",		// LOADOUT_POSITION_CLOTHING_UNUSED8,
 
 	"misc0",			// LOADOUT_POSITION_MISC0,
 	"misc1",			// LOADOUT_POSITION_MISC1,
@@ -706,7 +708,7 @@ const char *g_szLoadoutStringsForDisplay[] =
 	"#LoadoutSlot_Equipment",			// LOADOUT_POSITION_EQUIPMENT4,
 	"#LoadoutSlot_Equipment",			// LOADOUT_POSITION_EQUIPMENT5,
 
-	"#LoadoutSlot_Clothing",		// LOADOUT_POSITION_CLOTHING_APPEARANCE,
+	"#LoadoutSlot_customplayer",	// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
 	"#LoadoutSlot_Clothing",			// LOADOUT_POSITION_CLOTHING_TORSO,
 	"#LoadoutSlot_Clothing",		// LOADOUT_POSITION_CLOTHING_LOWERBODY,
 	"#LoadoutSlot_Clothing_hands",			// LOADOUT_POSITION_CLOTHING_HANDS,
@@ -714,7 +716,7 @@ const char *g_szLoadoutStringsForDisplay[] =
 	"#LoadoutSlot_Clothing",		// LOADOUT_POSITION_CLOTHING_FACEMASK,
 	"#LoadoutSlot_Clothing",		// LOADOUT_POSITION_CLOTHING_EYEWEAR,
 	"#LoadoutSlot_Clothing",		// LOADOUT_POSITION_CLOTHING_CUSTOMHEAD,
-	"#LoadoutSlot_Clothing",	// LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER,
+	"#LoadoutSlot_Clothing",	// LOADOUT_POSITION_CLOTHING_UNUSED8,
 
 	"#LoadoutSlot_Misc",				// LOADOUT_POSITION_MISC0,
 	"#LoadoutSlot_Misc",				// LOADOUT_POSITION_MISC1,

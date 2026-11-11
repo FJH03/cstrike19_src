@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose:
 //
@@ -140,7 +140,8 @@ enum SoundFlags_t
 
 #define SND_FLAG_BITS_ENCODE 13
 
-#define MAX_SOUND_INDEX_BITS	13
+// Legacy engine.dll RVA 1B00AA creates soundprecache with 0x8000 entries.
+#define MAX_SOUND_INDEX_BITS	15
 #define	MAX_SOUNDS				(1<<MAX_SOUND_INDEX_BITS)
 
 // Todo: Morasky, we need to test against this #!

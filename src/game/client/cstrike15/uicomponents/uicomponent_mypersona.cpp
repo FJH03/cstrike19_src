@@ -33,6 +33,12 @@
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_InventoryUpdated );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_NameChanged );
 
+// Official Legacy client registrations: 106361A0 / 10636860, both zero arguments.
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_GameMustExitNowForAntiAddiction );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_MyPersona_GameMustExitNowForAntiAddiction );
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_BetaEnrollmentStatusChange );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_MyPersona_BetaEnrollmentStatusChange );
+
 //-----------------------------------------------------------------------------
 // [CSGO2019] The main menu's local playercard only refreshes its name when it receives
 // PanoramaComponent_MyPersona_NameChanged (playercard.js -> playerCard.UpdateName). The
@@ -201,6 +207,14 @@ bool CUiComponent_MyPersona::IsConnectedToGC()
 const char *CUiComponent_MyPersona::GetLauncherType()
 {
 	return CommandLine()->FindParm( "-perfectworld" ) ? "perfectworld" : "steam";
+}
+
+const char *CUiComponent_MyPersona::GetMyBetaEnrollmentStatus()
+{
+	// Official Legacy client 10635550 returns empty when the GC enrollment field
+	// is absent. This offline client has no GC enrollment record; it must not
+	// advertise eligibility or enrollment in the retired CS2 limited test.
+	return "";
 }
 
 

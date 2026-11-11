@@ -20,6 +20,9 @@ DEFINE_PANORAMA_EVENT( ShowLoadout );
 DECLARE_PANORAMA_EVENT2( Loadout_FilterForPosition, int, int )
 DEFINE_PANORAMA_EVENT( Loadout_FilterForPosition )
 
+DECLARE_PANORAMA_EVENT1( LoadoutWedgePressed, int );
+DEFINE_PANORAMA_EVENT( LoadoutWedgePressed );
+
 REGISTER_PANEL2D_FACTORY( CCSGO_Loadout, CSGOLoadout )
 
 using namespace panorama;
@@ -141,6 +144,7 @@ bool CCSGO_Loadout::EventFilterForPosition( int nTeam, int nPosition )
 			break;
 		}
 		m_pItemList->SetCategorySortAndFilters( szDefaultFilter, szSubCategory, "any", szSort, strFilters.Get() );
+		DispatchEvent( LoadoutWedgePressed(), NULL, nTeam );
 	}
 	else
 	{

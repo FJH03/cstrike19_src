@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2007, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2007, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -9,6 +9,8 @@
 #include "BaseVSShader.h"
 #include "cloak_blended_pass_helper.h"
 #include "cpp_shader_constant_register_map.h"
+#include "unlittwotexture_legacy2023.h"
+#include "filesystem.h"
 
 #include "unlittwotexture_vs20.inc"
 #include "unlittwotexture_ps20.inc"
@@ -16,6 +18,23 @@
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+static bool UnlitTwoTextureHasLegacy2023Modes()
+{
+	static int supported = -1;
+	if ( supported >= 0 ) return supported != 0;
+	CreateInterfaceFn factory = Sys_GetFactory( "filesystem_stdio" DLL_EXT_STRING );
+	IFileSystem *fs = factory ? (IFileSystem *)factory( FILESYSTEM_INTERFACE_VERSION, NULL ) : NULL;
+	if ( !fs ) return false;
+	FileHandle_t file = fs->Open( "shaders/fxc/unlittwotexture_ps20b.vcs", "rb", "PLATFORM" );
+	if ( file == FILESYSTEM_INVALID_HANDLE ) return false;
+	uint32 header[7] = {};
+	int read = fs->Read( header, sizeof(header), file );
+	fs->Close(file);
+	if ( read != sizeof(header) ) return false;
+	supported = ( header[0] == 5 || header[0] == 6 ) && header[1] == 144 && header[2] == 4;
+	return supported != 0;
+}
 
 DEFINE_FALLBACK_SHADER( UnlitTwoTexture, UnlitTwoTexture_DX9 )
 BEGIN_VS_SHADER( UnlitTwoTexture_DX9, "Help for UnlitTwoTexture_DX9" )
@@ -36,6 +55,17 @@ BEGIN_VS_SHADER( UnlitTwoTexture_DX9, "Help for UnlitTwoTexture_DX9" )
 		SHADER_PARAM( REFRACTAMOUNT, SHADER_PARAM_TYPE_FLOAT, "2", "" )
 
 		SHADER_PARAM( BEACHFOAM, SHADER_PARAM_TYPE_BOOL, "0", "" )
+		SHADER_PARAM( MOONDOME, SHADER_PARAM_TYPE_BOOL, "0", "" )
+		SHADER_PARAM( CUBEPARALLAX, SHADER_PARAM_TYPE_FLOAT, "0.0", "" )
+		SHADER_PARAM( TEXTUREPREVIEW, SHADER_PARAM_TYPE_BOOL, "0", "" )
+		SHADER_PARAM( TEXTUREPREVIEW_SCALEX, SHADER_PARAM_TYPE_FLOAT, "1", "" )
+		SHADER_PARAM( TEXTUREPREVIEW_SCALEY, SHADER_PARAM_TYPE_FLOAT, "1", "" )
+		SHADER_PARAM( TEXTUREPREVIEW_HIDEALPHA, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( PLAYERDATACOLOR, SHADER_PARAM_TYPE_BOOL, "0", "" )
+		SHADER_PARAM( PLAYERDATACOLOR_CAMDEPTH, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( PLAYERDATACOLOR_VELOCITY, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( PLAYERDATACOLOR_WSPOSZ, SHADER_PARAM_TYPE_FLOAT, "0", "" )
+		SHADER_PARAM( PLAYERDATACOLOR_OPACITY, SHADER_PARAM_TYPE_FLOAT, "0", "" )
 
 	END_SHADER_PARAMS
 
@@ -217,7 +247,14 @@ BEGIN_VS_SHADER( UnlitTwoTexture_DX9, "Help for UnlitTwoTexture_DX9" )
 				if ( bBeachFoam )
 					nCustomMode = 2;
 
-				int nLightingPreviewMode = IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER0 ) + 2 * IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER1 );
+				// Official mode precedence: crosshair < beach foam < moon < texture preview < player data.
+				nCustomMode = UnlitTwoTextureLegacy2023::CustomMode( bCrosshairMode, bBeachFoam,
+					params[MOONDOME]->GetIntValue() > 0, params[TEXTUREPREVIEW]->GetIntValue() > 0,
+					params[PLAYERDATACOLOR]->GetIntValue() > 0 );
+				const bool legacyModes = UnlitTwoTextureHasLegacy2023Modes();
+				if ( nCustomMode > 2 && ( !legacyModes || !g_pHardwareConfig->SupportsPixelShaders_2_b() ) )
+					Error( "UnlitTwoTexture custom mode %d requires the Legacy 2023 ps20b VCS.\n", nCustomMode );
+				int nLightingPreviewMode = MIN(2, IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER0 ) + 2 * IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER1 ));
 
 				DECLARE_STATIC_VERTEX_SHADER( unlittwotexture_vs20 );
 				SET_STATIC_VERTEX_SHADER( unlittwotexture_vs20 );
@@ -227,8 +264,11 @@ BEGIN_VS_SHADER( UnlitTwoTexture_DX9, "Help for UnlitTwoTexture_DX9" )
 					DECLARE_STATIC_PIXEL_SHADER( unlittwotexture_ps20b );
 					SET_STATIC_PIXEL_SHADER_COMBO( TRANSLUCENT, bTranslucent );
 					SET_STATIC_PIXEL_SHADER_COMBO( LIGHTING_PREVIEW, nLightingPreviewMode );
-					SET_STATIC_PIXEL_SHADER_COMBO( CUSTOM_MODE, nCustomMode );
-					SET_STATIC_PIXEL_SHADER( unlittwotexture_ps20b );
+					SET_STATIC_PIXEL_SHADER_COMBO( CUSTOM_MODE, MIN(2,nCustomMode) );
+					if ( legacyModes )
+						pShaderShadow->SetPixelShader( "unlittwotexture_ps20b",
+							UnlitTwoTextureLegacy2023::PixelStatic(bTranslucent,nLightingPreviewMode,nCustomMode) );
+					else { SET_STATIC_PIXEL_SHADER( unlittwotexture_ps20b ); }
 				}
 				else
 				{
@@ -272,6 +312,26 @@ BEGIN_VS_SHADER( UnlitTwoTexture_DX9, "Help for UnlitTwoTexture_DX9" )
 				{
 					float fvConst4[4] = { (float)pShaderAPI->CurrentTime(), 0, 0, 0 };
 					pShaderAPI->SetPixelShaderConstant( 4, fvConst4, 1 );
+				}
+
+				// New Legacy modes use c4; register packing follows official RVA 0x7B8F4..0x7B9FC.
+				else if ( params[MOONDOME]->GetIntValue() > 0 )
+				{
+					float values[4] = { params[CUBEPARALLAX]->GetFloatValue(), 0, 0, 0 };
+					pShaderAPI->SetPixelShaderConstant( 4, values, 1 );
+				}
+				else if ( params[TEXTUREPREVIEW]->GetIntValue() > 0 )
+				{
+					float values[4] = { params[TEXTUREPREVIEW_SCALEX]->GetFloatValue(),
+						params[TEXTUREPREVIEW_SCALEY]->GetFloatValue(), 0, params[TEXTUREPREVIEW_HIDEALPHA]->GetFloatValue() };
+					pShaderAPI->SetPixelShaderConstant( 4, values, 1 );
+				}
+				else if ( params[PLAYERDATACOLOR]->GetIntValue() > 0 )
+				{
+					float values[4] = { params[PLAYERDATACOLOR_CAMDEPTH]->GetFloatValue(),
+						params[PLAYERDATACOLOR_VELOCITY]->GetFloatValue(), params[PLAYERDATACOLOR_WSPOSZ]->GetFloatValue(),
+						params[PLAYERDATACOLOR_OPACITY]->GetFloatValue() };
+					pShaderAPI->SetPixelShaderConstant( 4, values, 1 );
 				}
 
 				int numBones = pShaderAPI->GetCurrentNumBones();

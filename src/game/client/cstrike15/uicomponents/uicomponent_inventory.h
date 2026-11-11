@@ -79,6 +79,7 @@ public:
 	void SetItemSessionProperty( itemid_t itemID, const char *name, const char *value );
 
 	void GetInventoryCount( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetInventoryUsagePercentage( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetInventoryItemIDByIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void SetInventorySortAndFilters( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSavedSortMethod( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -121,6 +122,8 @@ public:
 	void GetScorecardAttributes( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetItemInventoryImage( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetItemDefinitionIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetWeaponTypeString( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void IsFauxItemID( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void DoesItemMatchDefinitionByName( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetFauxItemIDFromDefAndPaintIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetSlot( const v8::FunctionCallbackInfo< v8::Value > &args );

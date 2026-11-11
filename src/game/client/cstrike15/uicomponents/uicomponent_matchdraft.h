@@ -22,6 +22,17 @@ class CUiComponent_MatchDraft : public CUiComponentGlobalInstanceHelper< CUiComp
 
 public:
 	void GetDraft( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngamePhase( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngamePhaseSecondsRemaining( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameTeamToActNow( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameTeamWithFirstChoice( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameTeamStartingCT( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameMapIdsList( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameMapIdState( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameMyVoteInSlot( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameXuidsForVote( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetIngameWinningVotes( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void ActionIngameCastMyVote( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetEventID( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetStageID( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetTeamID( const v8::FunctionCallbackInfo< v8::Value > &args );

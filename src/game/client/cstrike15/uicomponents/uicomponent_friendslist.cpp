@@ -27,6 +27,7 @@
 #include "clientsteamcontext.h"
 #include "localpersona.h"
 #include "cstrike15/player_avatar_identity.h"
+#include "cstrike15_item_inventory.h"
 
 #include "steam/steam_api.h"
 
@@ -391,6 +392,29 @@ bool CUiComponent_FriendsList::IsFriendInvited( const char *szXuid )
 	return xuid && m_mapInvitedFriends.Find( xuid ) != m_mapInvitedFriends.InvalidIndex();
 }
 bool CUiComponent_FriendsList::GetFriendIsVacBanned( const char *szXuid )				{ return false; }
+bool CUiComponent_FriendsList::GetFriendPrimeEligible( const char *szXuid )
+{
+	// Official Legacy 1059BF10 / 10659490: self uses the account SO;
+	// friends use published game/prime, then a GC profile if one is cached.
+	const XUID xuid = IndividualXuidFromString( szXuid );
+	if ( !xuid ) return false;
+	if ( steamapicontext && steamapicontext->SteamUser()
+		&& xuid == steamapicontext->SteamUser()->GetSteamID().ConvertToUint64() )
+	{
+		const CCSPlayerInventory *inventory = CSInventoryManager() ? CSInventoryManager()->GetLocalCSInventory() : NULL;
+		return inventory && inventory->IsPrimeAccount();
+	}
+
+	IPlayerFriend *player = FindPlayerFriend( szXuid );
+	KeyValues *details = player ? player->GetGameDetails() : NULL;
+	if ( details && details->FindKey( "game/prime" ) )
+		return details->GetInt( "game/prime" ) != 0;
+	IMatchSession *session = g_pMatchFramework ? g_pMatchFramework->GetMatchSession() : NULL;
+	KeyValues *settings = session ? session->GetSessionSettings() : NULL;
+	KeyValues *member = settings ? SessionMembersFindPlayer( settings, xuid ) : NULL;
+	// No friend/party record or GC profile in the offline client means false.
+	return member && member->GetInt( "game/prime" ) != 0;
+}
 int CUiComponent_FriendsList::GetFriendCompetitiveRank( const char *szXuid, const char *szArg1 )	{ return 0; }
 int CUiComponent_FriendsList::GetFriendCompetitiveWins( const char *szXuid, const char *szArg1 )	{ return 0; }
 const char *CUiComponent_FriendsList::GetFriendCompetitiveRankType( const char *szXuid )			{ return ""; }

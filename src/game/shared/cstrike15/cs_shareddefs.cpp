@@ -1,4 +1,4 @@
-﻿//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -42,30 +42,9 @@ const char *PlayerModelInfo::g_defaultTModel = "tm_phoenix";
 const char *PlayerModelInfo::g_defaultCTModel = "ctm_st6";
 
 #define CFG( mdl_substr, skintone, def_glove, sleeve, override_sleeve ) { #mdl_substr, #skintone, #def_glove, #sleeve, #override_sleeve },
-static PlayerViewmodelArmConfig s_playerViewmodelArmConfigs[] =
+static const PlayerViewmodelArmConfig s_playerViewmodelArmConfigs[] =
 {
 #include "viewmodel_arm_config.inc"
-/*
-	// Old values, leaving for reference
-	// character model substr		//skintone index	// default glove model																// associated sleeve													// econ override sleeve ( if present, overrides associated sleeve if glove is econ )
-	{ "tm_leet",					"0",				"models/weapons/v_models/arms/glove_fingerless/v_glove_fingerless.mdl",				"",																		"" },
-	{ "tm_phoenix",					"0",				"models/weapons/v_models/arms/glove_fullfinger/v_glove_fullfinger.mdl",				"",																		"" },
-	{ "tm_separatist",				"0",				"models/weapons/v_models/arms/glove_fullfinger/v_glove_fullfinger.mdl",				"models/weapons/v_models/arms/separatist/v_sleeve_separatist.mdl",		"" },
-	{ "tm_balkan",					"0",				"models/weapons/v_models/arms/glove_fullfinger/v_glove_fullfinger.mdl",				"models/weapons/v_models/arms/balkan/v_sleeve_balkan.mdl",				"" },
-	{ "tm_professional_var4",		"1",				"models/weapons/v_models/arms/glove_fullfinger/v_glove_fullfinger.mdl",				"models/weapons/v_models/arms/professional/v_sleeve_professional.mdl",	"" },
-	{ "tm_professional",			"0",				"models/weapons/v_models/arms/glove_fullfinger/v_glove_fullfinger.mdl",				"models/weapons/v_models/arms/professional/v_sleeve_professional.mdl",	"" },
-	{ "tm_anarchist",				"0",				"models/weapons/v_models/arms/anarchist/v_glove_anarchist.mdl",						"",																		"models/weapons/v_models/arms/anarchist/v_sleeve_anarchist.mdl" },
-	{ "tm_pirate",					"1",				"models/weapons/v_models/arms/bare/v_bare_hands.mdl",								"models/weapons/v_models/arms/pirate/v_pirate_watch.mdl",				"" },
-	{ "tm_heavy",					"0",				"models/weapons/v_models/arms/glove_fingerless/v_glove_fingerless.mdl",				"models/weapons/v_models/arms/balkan/v_sleeve_balkan.mdl",				"" },
-	{ "ctm_st6",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle.mdl",			"models/weapons/v_models/arms/st6/v_sleeve_st6.mdl",					"" },
-	{ "ctm_idf",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle.mdl",			"models/weapons/v_models/arms/idf/v_sleeve_idf.mdl",					"" },
-	{ "ctm_gign",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_blue.mdl",		"models/weapons/v_models/arms/gign/v_sleeve_gign.mdl",					"" },
-	{ "ctm_swat_variantb",			"1",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_black.mdl",		"models/weapons/v_models/arms/swat/v_sleeve_swat.mdl",					"" },
-	{ "ctm_swat",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_black.mdl",		"models/weapons/v_models/arms/swat/v_sleeve_swat.mdl",					"" },
-	{ "ctm_gsg9",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_blue.mdl",		"models/weapons/v_models/arms/gsg9/v_sleeve_gsg9.mdl",					"" },
-	{ "ctm_sas",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_black.mdl",		"models/weapons/v_models/arms/sas/v_sleeve_sas.mdl",					"" },
-	{ "ctm_fbi",					"0",				"models/weapons/v_models/arms/glove_hardknuckle/v_glove_hardknuckle_black.mdl",		"models/weapons/v_models/arms/fbi/v_sleeve_fbi.mdl",					"" },
-*/
 };
 #undef CFG
 
@@ -91,18 +70,18 @@ PlayerModelInfo::PlayerModelInfo()
 #endif // !CLIENT_DLL
 } 
 
+// Official Legacy client.dll VA 0x104364D0: first substring match in table
+// order; null or unknown models return the first record (VA 0x104364FF).
 const PlayerViewmodelArmConfig *GetPlayerViewmodelArmConfigForPlayerModel( const char* szPlayerModel )
 {
 	if ( szPlayerModel != NULL )
 	{
-		for ( int i=0; i<ARRAYSIZE(s_playerViewmodelArmConfigs); i++ )
+		for ( int i=0; i<ARRAYSIZE(s_playerViewmodelArmConfigs); ++i )
 		{
-			if ( V_stristr( szPlayerModel, s_playerViewmodelArmConfigs[i].szPlayerModelSearchSubStr ) )
+			if ( V_stristr(szPlayerModel,s_playerViewmodelArmConfigs[i].szPlayerModelSearchSubStr) )
 				return &s_playerViewmodelArmConfigs[i];
 		}
 	}
-
-	AssertMsg1( false, "Could not determine viewmodel config for character model: %s", szPlayerModel );
 	return &s_playerViewmodelArmConfigs[0];
 }
 

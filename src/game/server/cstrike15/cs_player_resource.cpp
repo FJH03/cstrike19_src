@@ -58,6 +58,7 @@ IMPLEMENT_SERVERCLASS_ST(CCSPlayerResource, DT_CSPlayerResource)
 	SendPropBool( SENDINFO( m_bEndMatchNextMapAllVoted ) ),
 	SendPropArray3( SENDINFO_ARRAY3(m_nActiveCoinRank), SendPropInt( SENDINFO_ARRAY(m_nActiveCoinRank), 32) ),
 	SendPropArray3( SENDINFO_ARRAY3(m_nMusicID), SendPropInt( SENDINFO_ARRAY(m_nMusicID), 32) ),
+	SendPropArray3( SENDINFO_ARRAY3(m_nCharacterDefIndex), SendPropInt( SENDINFO_ARRAY(m_nCharacterDefIndex), 32) ),
 	// SendPropArray3( SENDINFO_ARRAY3(m_bIsAssassinationTarget), SendPropBool( SENDINFO_ARRAY(m_bIsAssassinationTarget), 32) ),
 
 	SendPropArray3( SENDINFO_ARRAY3(m_nPersonaDataPublicLevel), SendPropInt( SENDINFO_ARRAY(m_nPersonaDataPublicLevel), 32) ),
@@ -184,6 +185,7 @@ void CCSPlayerResource::UpdatePlayerData( void )
 			m_nActiveCoinRank.Set( i, pPlayer->GetRank( MEDAL_CATEGORY_SEASON_COIN ) );
 
 			m_nMusicID.Set( i, pPlayer->GetMusicID() );
+			m_nCharacterDefIndex.Set( i, pPlayer->GetCharacterDefIndex() );
 
 			// UpdateAssassinationTargets();
 
@@ -257,6 +259,7 @@ void CCSPlayerResource::UpdatePlayerData( void )
 			m_nEndMatchNextMapVotes.Set( i, -1 );
 			m_nActiveCoinRank.Set( i, -1 );
 			m_nMusicID.Set( i, -1 );
+			m_nCharacterDefIndex.Set( i, 0 );
 			m_bIsAssassinationTarget.Set( i, 0 );
 
 			m_nPersonaDataPublicLevel.Set( i, -1 );
@@ -481,6 +484,7 @@ void CCSPlayerResource::Spawn( void )
 		m_szClan.Set( i, MAKE_STRING( "" ) );
 		m_nActiveCoinRank.Set( i, -1 );
 		m_nMusicID.Set( i, -1 );
+		m_nCharacterDefIndex.Set( i, 0 );
 		m_bIsAssassinationTarget.Set( i, 0 );
 		m_iGunGameLevel.Set( i, 0 );
 		m_iLifetimeStart.Set( i, 0 );

@@ -18,6 +18,7 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetFriendCompetitiveRankType, "xuid",
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int32, GetFriendCommendations, "xuid, type", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int32, GetFriendMedalRankByType, "xuid, type", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int32, GetFriendLevel, "xuid", "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, GetFriendPrimeEligible, "xuid", "Whether actual account or friend presence data identifies the player as Prime." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int32, GetFriendXp, "xuid", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int32, GetFriendClanId, "xuid", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetFriendClanTag, "xuid", "" )

@@ -170,14 +170,17 @@ try {
         throw 'Integration test runner build failed.'
     }
     New-Fixture (Join-Path $testRoot 'custom_case') -Custom
+    New-Fixture (Join-Path $testRoot 'custom_unbuffered_case') -Custom
     New-Fixture (Join-Path $testRoot 'legacy_case')
     # Imported tier0/vstdlib must be visible before main() calls LoadLibrary.
     $env:PATH = "$BinDir;$savedPath"
-    foreach ($case in @('custom', 'legacy')) {
+    foreach ($case in @('custom', 'legacy', 'custom_unbuffered')) {
         $fixture = Join-Path $testRoot ($case + '_case')
         $stdout = Join-Path $testRoot ($case + '.log')
         $stderr = Join-Path $testRoot ($case + '.err.log')
-        $arguments = '"{0}" "{1}" {2}' -f $BinDir, $fixture, $case
+        $mode = if ($case -eq 'custom_unbuffered') { 'custom' } else { $case }
+        $arguments = '"{0}" "{1}" {2}' -f $BinDir, $fixture, $mode
+        if ($case -eq 'custom_unbuffered') { $arguments += ' -unbuffered_io' }
         # Own the process handle throughout: Windows PowerShell Start-Process
         # can lose ExitCode for a runner that exits before its object is queried.
         $process = New-Object Diagnostics.Process
@@ -215,7 +218,15 @@ try {
     if (!$resolved.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase) -or $resolved -eq $tempBase) {
         throw "Refusing cleanup outside the temporary test directory: $resolved"
     }
-    if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+    if (Test-Path -LiteralPath $resolved) {
+        $trashRoot = [IO.Path]::GetFullPath('E:\垃圾')
+        $trashTarget = [IO.Path]::GetFullPath((Join-Path $trashRoot (Split-Path $resolved -Leaf)))
+        if (!$trashTarget.StartsWith($trashRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing cleanup outside the trash directory: $trashTarget"
+        }
+        [IO.Directory]::CreateDirectory($trashRoot) | Out-Null
+        Move-Item -LiteralPath $resolved -Destination $trashTarget
+    }
     & git -C $repo status --short
 }
 exit $exitCode

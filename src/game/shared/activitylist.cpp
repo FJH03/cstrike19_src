@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -1366,6 +1366,12 @@ void ActivityList_RegisterSharedActivities( void )
 	REGISTER_SHARED_ACTIVITY( ACT_CSGO_EXIT_LADDER_TOP );
 	REGISTER_SHARED_ACTIVITY( ACT_CSGO_EXIT_LADDER_BOTTOM );
 	REGISTER_SHARED_ACTIVITY( ACT_CSGO_PARACHUTE );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_IDLE );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_WALKUP );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_CELEBRATE );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_CONFIRM );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_BUYMENU );
+	REGISTER_SHARED_ACTIVITY( ACT_CSGO_UIPLAYER_PATCH );
 
 	AssertMsg( g_HighestActivity == LAST_SHARED_ACTIVITY - 1, "Not all activities from ai_activity.h registered in activitylist.cpp" ); 
 } 

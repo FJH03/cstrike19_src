@@ -35,11 +35,20 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
 
+EXTERN_RECV_TABLE( DT_CSGameRules );
+
 //////////////////////////////////////////////////////////////////////////
 //
 // Component instance
 //
 #if defined ( PANORAMA_ENABLE )
+	// Official Legacy registrations 10562940 / 10562180 / 10562880.
+	DECLARE_PANORAMA_EVENT1( HudWinPanel_MVP, uint64 );
+	DECLARE_PANORAMA_EVENT3( Player_Hurt, uint64, uint64, int32 );
+	DECLARE_PANORAMA_EVENT1( Player_Death, uint64 );
+	DEFINE_PANORAMA_EVENT( HudWinPanel_MVP );
+	DEFINE_PANORAMA_EVENT( Player_Hurt );
+	DEFINE_PANORAMA_EVENT( Player_Death );
 	DEFINE_PANORAMA_EVENT( GameState_UpdatePlayer )
 	DEFINE_PANORAMA_EVENT( GameState_UpdateAllPlayers )
 	DEFINE_PANORAMA_EVENT( GameState_OnLevelLoad )
@@ -1033,6 +1042,49 @@ bool CUiComponent_GameState::IsSelectedPlayerMuted( char const* szXuid )
 	return GetClientVoiceMgr() && GetClientVoiceMgr()->IsPlayerBlocked( nPlayerIndex );
 }
 
+static RecvTable *FindCommunicationAbuseMuteArray( RecvTable *table, int &offset, int depth = 0 )
+{
+	if ( !table || depth > 16 ) return NULL;
+	for ( int i = 0; i < table->GetNumProps(); ++i )
+	{
+		RecvProp *prop = table->GetProp( i );
+		if ( prop->GetOffset() < 0 || prop->GetType() != DPT_DataTable
+			|| prop->GetDataTableProxyFn() != DataTableRecvProxy_StaticDataTable ) continue;
+		if ( !V_strcmp( prop->GetName(), "m_bHasCommunicationAbuseMute" ) )
+		{
+			offset = prop->GetOffset();
+			return prop->GetDataTable();
+		}
+		int childOffset = 0;
+		RecvTable *child = FindCommunicationAbuseMuteArray( prop->GetDataTable(), childOffset, depth + 1 );
+		if ( child )
+		{
+			offset = prop->GetOffset() + childOffset;
+			return child;
+		}
+	}
+	return NULL;
+}
+
+bool CUiComponent_GameState::HasCommunicationAbuseMute( char const* szXuid )
+{
+	// Official Legacy 105AC140: no player record, invalid/disconnected index,
+	// or no received penalty data means false. This is separate from user mute.
+	C_CS_PlayerResource *resource = GetCSResources();
+	if ( !resource || !GetGameState() ) return false;
+	const int index = GetPlayerIndex( szXuid );
+	if ( index < 1 || index > MAX_PLAYERS || !IsPlayerConnected( szXuid ) ) return false;
+	ClientClass *type = resource->GetClientClass();
+	int offset = 0;
+	RecvTable *array = type ? FindCommunicationAbuseMuteArray( type->m_pRecvTable, offset ) : NULL;
+	if ( !array || index >= array->GetNumProps() ) return false;
+	RecvProp *element = array->GetProp( index );
+	// Official 103F3220 declares a 65-element, one-byte bool RecvPropArray3.
+	if ( element->GetType() != DPT_Int || element->GetOffset() < 0
+		|| element->GetProxyFn() != g_StandardRecvProxies.m_Int32ToInt8 ) return false;
+	return *( ( const byte * ) resource + offset + element->GetOffset() ) != 0;
+}
+
 void CUiComponent_GameState::ToggleMute( char const* szXuid )
 {
 	if ( !GetGameState() )
@@ -1375,6 +1427,32 @@ char const * CUiComponent_GameState::GetPlayerClanTag( char const* szXuid )
 	return pszNetTag ? pszNetTag : "";
 }
 
+const char *CUiComponent_GameState::GetPlayerCharacterItemID( const char *szXuid )
+{
+	// Official Legacy 105AE150 uses the live/latched player-resource defindex,
+	// never the local owner's item ID or the rendered model name.
+	C_CS_PlayerResourceLatchableGameState *pState = GetCSState();
+	if ( !pState )
+		return "";
+	const int nPlayerIndex = GetPlayerIndex( szXuid );
+	const uint16 nDefinition = pState->GetCharacterDefIndex( nPlayerIndex );
+	static CFmtStr s_ItemID;
+	s_ItemID.Format( "%llu", nDefinition ? CombinedItemIdMakeFromDefIndexAndPaint( nDefinition, 0 ) : uint64( 0 ) );
+	return s_ItemID.Get();
+}
+
+int CUiComponent_GameState::GetActiveQuestID()
+{
+	// Official Legacy 105B2080: the inventory fallback in GetActiveQuestID()
+	// is not part of this Panorama API.
+	C_CSPlayer *pPlayer = C_CSPlayer::GetLocalCSPlayer();
+	if ( !pPlayer )
+		return 0;
+	const QuestProgress::Reason reason = pPlayer->GetQuestProgressReason();
+	return ( reason == QuestProgress::QUEST_OK || reason == QuestProgress::QUEST_NOT_ENOUGH_PLAYERS )
+		? pPlayer->GetNetworkActiveQuestID() : 0;
+}
+
 int CUiComponent_GameState::GetPlayerActiveCoinRank( char const* szXuid )
 {
 	if ( !GetCSState() )
@@ -1625,22 +1703,14 @@ int CUiComponent_GameState::GetPlayerStatus( char const* szXuid )
 
 const char * CUiComponent_GameState::GetPlayerModel( char const* szXuid )
 {
-	// TODO: Do we need to latch this?
-	if ( !GetCSResources() )
-		return "";
-
-	int nPlayerIndex = GetPlayerIndex( szXuid );
-
-	C_BasePlayer * pPlayer = UTIL_PlayerByIndex( nPlayerIndex );
-
-	if ( pPlayer && pPlayer->GetModelPtr() )
-	{
-		return  pPlayer->GetModelPtr()->pszName();
-	}
-	else
-	{
-		return "";
-	}
+	// Official Legacy 105AE0B0 / 1050F4C0 resolves the networked character
+	// definition to model_player. Studio header names omit the models/ prefix.
+	if ( !GetCSResources() ) return "";
+	const int nPlayerIndex = GetPlayerIndex( szXuid );
+	const CEconItemDefinition *pDefinition = GetItemSchema()->GetItemDefinition(
+		GetCSResources()->GetCharacterDefIndex( nPlayerIndex ) );
+	const char *pszModel = pDefinition ? pDefinition->GetBasePlayerDisplayModel() : NULL;
+	return pszModel ? pszModel : "";
 }
 
 char const *  CUiComponent_GameState::GetPlayerActiveWeaponItemId( char const * szXuid )
@@ -2129,6 +2199,46 @@ bool CUiComponent_GameState::IsQueuedMatchmaking()
 	return CSGameRules() && CSGameRules()->IsQueuedMatchmaking();
 }
 
+const char *CUiComponent_GameState::GetCSGOGameUIStateName()
+{
+	// Official Legacy 105ABFA0 returns these same six state names.
+	return CSGOGameUIStateName( GameUI().GetGameUIState() );
+}
+
+static int FindQueuedMatchmakingModeOffset( RecvTable *table, int depth = 0 )
+{
+	if ( !table || depth > 16 ) return -1;
+	for ( int i = 0; i < table->GetNumProps(); ++i )
+	{
+		RecvProp *prop = table->GetProp( i );
+		if ( prop->GetOffset() < 0 ) continue;
+		if ( prop->GetType() == DPT_Int && !V_strcmp( prop->GetName(), "m_nQueuedMatchmakingMode" )
+			&& prop->GetProxyFn() == g_StandardRecvProxies.m_Int32ToInt32 )
+			return prop->GetOffset();
+		if ( prop->GetType() == DPT_DataTable
+			&& prop->GetDataTableProxyFn() == DataTableRecvProxy_StaticDataTable )
+		{
+			const int offset = FindQueuedMatchmakingModeOffset( prop->GetDataTable(), depth + 1 );
+			if ( offset >= 0 ) return prop->GetOffset() + offset;
+		}
+	}
+	return -1;
+}
+
+bool CUiComponent_GameState::IsQueuedMatchmakingMode_Team()
+{
+	// Official Legacy 105B0000 checks bit 0 of m_nQueuedMatchmakingMode.
+	// The 2019 rules table lacks that field; absent queue data means false,
+	// independently of the older m_bIsQueuedMatchmaking flag.
+	CCSGameRules *rules = CSGameRules();
+	if ( !rules ) return false;
+	const int offset = FindQueuedMatchmakingModeOffset( &REFERENCE_RECV_TABLE( DT_CSGameRules ) );
+	if ( offset < 0 ) return false;
+	uint32 mode;
+	V_memcpy( &mode, ( const byte * ) rules + offset, sizeof( mode ) );
+	return ( mode & 1 ) != 0;
+}
+
 bool CUiComponent_GameState::IsEndMatchMapVoteEnabled()
 {
 	return CSGameRules() && CSGameRules()->IsEndMatchVotingForNextMapEnabled();
@@ -2143,6 +2253,8 @@ void CUiComponent_GameState::PostInit()
 	ListenForGameEvent( "cs_match_end_restart" );
 	ListenForGameEvent( "round_announce_match_start" );
 	ListenForGameEvent( "round_mvp" );
+	ListenForGameEvent( "player_hurt" );
+	ListenForGameEvent( "player_death" );
 	
 	/* 
 	
@@ -2173,6 +2285,30 @@ void CUiComponent_GameState::FireGameEvent( IGameEvent *event )
 #if defined ( PANORAMA_ENABLE )
 
 	const char *type = event->GetName();
+
+	// Forward the actual server game events. The round-impact report itself
+	// requires its separate protobuf message and is never synthesized here.
+	if ( panorama::UIEngine() && CSGameRules() && GetGameState() )
+	{
+		const int nVictim = engine->GetPlayerForUserID( event->GetInt( "userid" ) );
+		if ( nVictim > 0 && !V_strcmp( type, "player_hurt" ) )
+		{
+			const int nAttacker = engine->GetPlayerForUserID( event->GetInt( "attacker" ) );
+			panorama::UIEngine()->DispatchEvent( Player_Hurt::MakeEvent( NULL,
+				nAttacker > 0 ? GetPlayerXuidFromEntIndex( nAttacker ) : uint64( 0 ),
+				GetPlayerXuidFromEntIndex( nVictim ), event->GetInt( "dmg_health" ) ) );
+		}
+		else if ( nVictim > 0 && !V_strcmp( type, "player_death" ) )
+		{
+			panorama::UIEngine()->DispatchEvent( Player_Death::MakeEvent( NULL,
+				GetPlayerXuidFromEntIndex( nVictim ) ) );
+		}
+		else if ( nVictim > 0 && !V_strcmp( type, "round_mvp" ) )
+		{
+			panorama::UIEngine()->DispatchEvent( HudWinPanel_MVP::MakeEvent( NULL,
+				GetPlayerXuidFromEntIndex( nVictim ) ) );
+		}
+	}
 
 //	int nPlayerIndex;
 

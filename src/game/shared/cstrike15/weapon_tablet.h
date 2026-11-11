@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -99,6 +99,9 @@ enum tablet_notification_t
 DECLARE_AUTO_LIST( ITablet )
 class CTablet : public CWeaponCSBase, public ITablet
 {
+#ifdef CLIENT_DLL
+	friend class CCSGO_TabletPanoLayer;
+#endif
 public:
 	DECLARE_CLASS( CTablet, CWeaponCSBase );
 	DECLARE_NETWORKCLASS(); 

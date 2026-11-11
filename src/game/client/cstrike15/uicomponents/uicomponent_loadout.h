@@ -22,6 +22,7 @@ class CUiComponent_Loadout : public CUiComponentGlobalInstanceHelper< CUiCompone
 
 public:
 	const char * GetItemID( const char * arg0, const char * arg1 );
+	const char * GetLoadoutSlotNames( bool bIncludeAllSlots );
 	bool EquipItemInSlot( const char * arg0, const char * arg1, const char * arg2 );
 	bool CleanupDuplicateBaseItems( const char * arg0 );
 	const char * GetDefaultItem( const char * arg0, const char * arg1 );
@@ -31,6 +32,17 @@ public:
 	float GetSprayCooldownRemaining(  );
 	const char * GetSprayApplicationError(  );
 	void ActionSpray( int arg0 );
+	bool IsShuffleAllowed( const char *szItemID );
+	int CountItemsInInventoryForShuffleSlot( const char *szItemID, const char *szTeam );
+	int GetItemCountInShuffle( const char *szItemID, const char *szTeam );
+	bool IsShuffleEnabled( const char *szItemID, const char *szTeam );
+	bool IsItemInShuffleForTeam( const char *szItemID, const char *szTeam );
+	bool SetShuffleEnabled( const char *szItemID, const char *szTeam, bool bEnabled );
+	bool AddItemToShuffle( const char *szItemID, const char *szTeam );
+	bool RemoveItemFromShuffle( const char *szItemID, const char *szTeam );
+	bool ClearShuffle( const char *szItemID, const char *szTeam );
+	bool ShuffleAllForTeam( const char *szItemID, const char *szTeam );
+	void ShuffleEquipmentInSlot( const char *szItemID, const char *szTeam );
 };
 
 #endif // UICOMPONENT_LOADOUT_H

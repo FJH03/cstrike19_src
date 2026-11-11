@@ -63,6 +63,7 @@ IMPLEMENT_CLIENTCLASS_DT(C_CS_PlayerResource, DT_CSPlayerResource, CCSPlayerReso
 	RecvPropBool( RECVINFO( m_bEndMatchNextMapAllVoted ) ),
 	RecvPropArray3( RECVINFO_ARRAY(m_nActiveCoinRank), RecvPropInt( RECVINFO(m_nActiveCoinRank[0]))),
 	RecvPropArray3( RECVINFO_ARRAY(m_nMusicID), RecvPropInt( RECVINFO(m_nMusicID[0]))),
+	RecvPropArray3( RECVINFO_ARRAY(m_nCharacterDefIndex), RecvPropInt( RECVINFO(m_nCharacterDefIndex[0]))),
 	// RecvPropArray3( RECVINFO_ARRAY(m_bIsAssassinationTarget), RecvPropBool( RECVINFO(m_bIsAssassinationTarget[0]))),
 
 	RecvPropArray3( RECVINFO_ARRAY(m_nPersonaDataPublicLevel), RecvPropInt( RECVINFO(m_nPersonaDataPublicLevel[0]))),
@@ -109,6 +110,7 @@ C_CS_PlayerResourceLatchableGameState::C_CS_PlayerResourceLatchableGameState()
 	memset( m_iCompTeammateColor, 0, sizeof( m_iCompTeammateColor ) );
 	memset( m_nActiveCoinRank, 0, sizeof( m_nActiveCoinRank ) );
 	memset( m_nMusicID, 0, sizeof( m_nMusicID ) );
+	memset( m_nCharacterDefIndex, 0, sizeof( m_nCharacterDefIndex ) );
 	memset( m_iLifetimeStart, 0, sizeof( m_iLifetimeStart ) );
 	memset( m_iLifetimeEnd, 0, sizeof( m_iLifetimeEnd ) );
 
@@ -529,6 +531,11 @@ int C_CS_PlayerResourceLatchableGameState::GetPersonaDataPublicCommendsFriendly(
 	return m_nPersonaDataPublicCommendsFriendly[ iIndex ];
 }
 
+
+int C_CS_PlayerResourceLatchableGameState::GetCharacterDefIndex( int iIndex )
+{
+	return iIndex > 0 && iIndex <= MAX_PLAYERS ? m_nCharacterDefIndex[iIndex] : 0;
+}
 
 int C_CS_PlayerResourceLatchableGameState::GetMusicID( int iIndex )
 {

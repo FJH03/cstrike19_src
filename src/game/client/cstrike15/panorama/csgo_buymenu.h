@@ -87,6 +87,7 @@ private:
 	void HookEvents();
 	void UnhookEvents();
 	void RefreshItems( void );
+	void UpdateCharacterPreview( const CEconItemView *pWeaponItem = NULL, bool bForce = false, bool bResetAngles = false );
 	void CreateTeamEquipmentPanels( void );
 	bool AreWeaponsFree() const;
 	bool EventSelectCategory( BuyWheelCategory nCategory );

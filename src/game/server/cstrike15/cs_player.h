@@ -1141,6 +1141,7 @@ public:
 
 	bool m_bUseNewAnimstate;
 	virtual void SetModel( const char *szModelName );
+	int GetCharacterDefIndex() const { return m_nCharacterDefIndex; }
 	int m_nPreviousModelIndex;
 	void UpdateVoicePitch();
 
@@ -1268,7 +1269,9 @@ protected:
 	bool SelectSpawnSpot( const char *pEntClassName, CBaseEntity* &pSpot );
 
 	void SetModelFromClass( void );
+	bool SetModelFromEquippedCharacter( void );
 	CNetworkVar( int, m_iClass ); // One of the CS_CLASS_ enums.
+	int m_nCharacterDefIndex;
 
 	void TransferInventory( CCSPlayer* pTargetPlayer );
 	bool DropWeaponSlot( int nSlot, bool fromDeath = false );

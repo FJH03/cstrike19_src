@@ -203,6 +203,13 @@ void CUiComponent_ItemData::GetItemType( const v8::FunctionCallbackInfo< v8::Val
 		const CEconItemRarityDefinition *pRarity = GetItemSchema()->GetRarityDefinition( ItemDataJS_GetRarity( args ) );
 		const wchar_t *pType = g_pVGuiLocalize->Find( pDef->GetItemTypeName() );
 		const char *szRarityToken = pRarity ? ( StringHasPrefix( pDef->GetDefinitionName(), "weapon_" ) ? pRarity->GetWepLocKey() : pRarity->GetLocKey() ) : "";
+		if ( pRarity && !V_strcmp( pDef->GetRawDefinition()->GetString( "item_sub_position", "" ), "customplayer" ) )
+		{
+			KeyValues *raw = static_cast<const IEconItemSchema *>( GetItemSchema() )->GetRawDefinition();
+			KeyValues *rarities = raw ? raw->FindKey( "rarities" ) : NULL;
+			KeyValues *rarity = rarities ? rarities->FindKey( pRarity->GetName() ) : NULL;
+			if ( rarity ) szRarityToken = rarity->GetString( "loc_key_character", szRarityToken );
+		}
 		const wchar_t *pRarityName = g_pVGuiLocalize->Find( szRarityToken );
 		const wchar_t *pFormat = g_pVGuiLocalize->Find( "#RarityTypeDesc" );
 		if ( pFormat )

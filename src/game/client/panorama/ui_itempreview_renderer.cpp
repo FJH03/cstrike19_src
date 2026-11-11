@@ -155,6 +155,7 @@ CUI_ItemPreviewRenderer::CUI_ItemPreviewRenderer()
 
 	m_iItemAttachment = -1;
 	m_iCameraAttachment = -1;
+	m_iCameraPivotBone = -1;
 	m_iRenderCaptureCameraAttachment = -1;
 	Q_memset( m_iDirectionalLightAttachments, ~0, sizeof( m_iDirectionalLightAttachments ) );  
 
@@ -1362,8 +1363,16 @@ void CUI_ItemPreviewRenderer::UpdateCameraManipulateTransform( float flAltitude,
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-void CUI_ItemPreviewRenderer::UpdateCameraPreset( int idx, const Vector &vecPos, const Vector &vecPivot, const QAngle &angDir, const float &fov )
+void CUI_ItemPreviewRenderer::UpdateCameraPreset( int idx, const Vector &vecPos, const Vector &vecPivot, const QAngle &angDir, const float &fov, const char *pszPivotBone )
 {
+	int nPivotBone = -1;
+	CMDL *pRoot = m_SceneMergedMDL.GetRootMDL();
+	if ( !V_isempty( pszPivotBone ) && pRoot && pRoot->GetStudioHdr() )
+	{
+		MDLCACHE_CRITICAL_SECTION();
+		CStudioHdr studio( pRoot->GetStudioHdr(), g_pMDLCache );
+		nPivotBone = Studio_BoneIndexByName( &studio, pszPivotBone );
+	}
 	if ( idx >= 0 && idx < m_aCameraPresets.Count() )
 	{
 		// Update the existing preset
@@ -1371,6 +1380,8 @@ void CUI_ItemPreviewRenderer::UpdateCameraPreset( int idx, const Vector &vecPos,
 		m_aCameraPresets[ idx ].m_pivot = vecPivot;
 		m_aCameraPresets[ idx ].m_ang = angDir;
 		m_aCameraPresets[ idx ].m_fov = fov;
+		m_aCameraPresets[ idx ].m_pivotOffset = vecPivot;
+		m_aCameraPresets[ idx ].m_nPivotBone = nPivotBone;
 	}
 	else
 	{	
@@ -1382,6 +1393,8 @@ void CUI_ItemPreviewRenderer::UpdateCameraPreset( int idx, const Vector &vecPos,
 			pCameraPreset->m_pivot = vecPivot;
 			pCameraPreset->m_ang = angDir;
 			pCameraPreset->m_fov = fov;
+			pCameraPreset->m_pivotOffset = vecPivot;
+			pCameraPreset->m_nPivotBone = nPivotBone;
 		}
 	}
 }
@@ -1406,6 +1419,40 @@ void CUI_ItemPreviewRenderer::UpdateCameraPreset0()
 	GetCameraPivotPosition( pCameraPreset->m_pivot );
 	GetCameraPositionAndAngles( pCameraPreset->m_pos, pCameraPreset->m_ang );
 	pCameraPreset->m_fov = (float)GetCameraFOV();
+	pCameraPreset->m_pivotOffset = pCameraPreset->m_pivot;
+	pCameraPreset->m_nPivotBone = m_iCameraPivotBone;
+}
+
+void CUI_ItemPreviewRenderer::SetCameraPivotBone( CUI_SceneItem *pItem, const char *pszBone )
+{
+	m_iCameraPivotBone = -1;
+	if ( !pItem || V_isempty( pszBone ) || !pItem->GetRootMDL()->GetStudioHdr() ) return;
+	MDLCACHE_CRITICAL_SECTION();
+	CStudioHdr studio( pItem->GetRootMDL()->GetStudioHdr(), g_pMDLCache );
+	m_iCameraPivotBone = Studio_BoneIndexByName( &studio, pszBone );
+}
+
+void CUI_ItemPreviewRenderer::UpdateCameraPresetBones()
+{
+	bool bNeedsBones = false;
+	FOR_EACH_VEC( m_aCameraPresets, i )
+		if ( i == m_nCurrCameraPreset || i == m_nLastCameraPreset )
+			bNeedsBones = bNeedsBones || m_aCameraPresets[i].m_nPivotBone >= 0;
+	CMDL *pRoot = m_SceneMergedMDL.GetRootMDL();
+	if ( !bNeedsBones || !pRoot || !pRoot->GetStudioHdr() ) return;
+	MDLCACHE_CRITICAL_SECTION();
+	CStudioHdr studio( pRoot->GetStudioHdr(), g_pMDLCache );
+	matrix3x4_t identity, bones[MAXSTUDIOBONES];
+	SetIdentityMatrix( identity );
+	pRoot->SetUpBones( identity, MAXSTUDIOBONES, bones, m_SceneMergedMDL.GetPoseParameters(),
+		m_SceneMergedMDL.GetNumSequenceLayers() ? m_SceneMergedMDL.GetSequenceLayer( 0 ) : NULL,
+		m_SceneMergedMDL.GetNumSequenceLayers() );
+	FOR_EACH_VEC( m_aCameraPresets, i )
+	{
+		sCameraPreset &preset = m_aCameraPresets[i];
+		if ( preset.m_nPivotBone >= 0 && preset.m_nPivotBone < studio.numbones() )
+			VectorTransform( preset.m_pivotOffset, bones[preset.m_nPivotBone], preset.m_pivot );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1501,25 +1548,16 @@ void CUI_ItemPreviewRenderer::BlendCameraPreset( Vector &blendedPos, Vector &ble
 
 		if ( pLastCameraPreset && pLastCameraPreset != pCurrCameraPreset )
 		{
-			Vector vD;
-
 			// blend pivot
 			blendedPivot = ( ( 1.0f - s ) * pLastCameraPreset->m_pivot ) + ( s * pCurrCameraPreset->m_pivot );
 
-			// blend distance
-			vD = pLastCameraPreset->m_pos - pLastCameraPreset->m_pivot;
-			float d0 = vD.Length();
-			vD = pCurrCameraPreset->m_pos - pCurrCameraPreset->m_pivot;
-			float d1 = vD.Length();
-
-			float d = ( ( 1.0f - s ) * d0 ) + ( s * d1 );
-			blendedAng = ( ( 1.0f - s ) * pLastCameraPreset->m_ang ) + ( s * pCurrCameraPreset->m_ang );
-
-			matrix3x4_t mat;
-			AngleMatrix( blendedAng, vec3_origin, mat );
-
-			vD = d * mat.GetForward();
-			blendedPos = blendedPivot - vD;
+			// Official Legacy interpolates positions directly and rotations as quaternions.
+			Quaternion qLast, qCurrent, qBlended;
+			AngleQuaternion( pLastCameraPreset->m_ang, qLast );
+			AngleQuaternion( pCurrCameraPreset->m_ang, qCurrent );
+			QuaternionSlerp( qLast, qCurrent, s, qBlended );
+			QuaternionAngles( qBlended, blendedAng );
+			blendedPos = ( 1.0f - s ) * pLastCameraPreset->m_pos + s * pCurrCameraPreset->m_pos;
 
 			// blended FOV
 			blendedFOV = ( ( 1.0f - s ) * pLastCameraPreset->m_fov ) + ( s * pCurrCameraPreset->m_fov );

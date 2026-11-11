@@ -71,6 +71,7 @@ private:
 
 	panorama::CPanel2D* m_pMainMenuMovieParent;
 	panorama::CMoviePlayer* m_pMainMenuMovie;
+	CUtlString m_sBackgroundMoviePreference;
 	panorama::CPanel2D* m_pVanityPanelParent;
 	panorama::CPanel2D* m_pVanityPanel;
 	panorama::CPanel2D *m_pInputPanel;	// Panel having focus

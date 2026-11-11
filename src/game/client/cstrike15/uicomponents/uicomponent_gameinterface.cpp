@@ -8,6 +8,7 @@
 #include "cbase.h"
 #include "uicomponent_gameinterface.h"
 #include "uicomponent_settings.h"
+#include "panorama/uievent.h"
 //#include "uicomponent_mypersona.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -18,6 +19,9 @@
 // Component events
 //
 
+// Official Legacy client 105A7E00 registers a zero-argument readiness event.
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_GameInterface_EngineSoundSystemsRunning );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_GameInterface_EngineSoundSystemsRunning );
 
 //////////////////////////////////////////////////////////////////////////
 //
@@ -39,11 +43,35 @@ UI_COMPONENT_API_DEF_COMMON( CUiComponent_GameInterface, GameInterface )
 
 
 CUiComponent_GameInterface::CUiComponent_GameInterface()
+	: m_nEngineSoundSystemsRunning( 0 )
 {
 }
 
 CUiComponent_GameInterface::~CUiComponent_GameInterface()
 {
+}
+
+void CUiComponent_GameInterface::OnEngineSoundSystemsRunning()
+{
+	// Official Legacy client 102669D0: engine notification queues state 1.
+	m_nEngineSoundSystemsRunning = 1;
+}
+
+void CUiComponent_GameInterface::Tick()
+{
+	// Official 105A7980 changes 1 -> 2 and dispatches once on the UI tick.
+	if ( m_nEngineSoundSystemsRunning == 1 && panorama::UIEngine() )
+	{
+		m_nEngineSoundSystemsRunning = 2;
+		panorama::UIEngine()->DispatchEvent(
+			PanoramaComponent_GameInterface_EngineSoundSystemsRunning::MakeEvent( NULL ) );
+	}
+}
+
+UI_COMPONENT_FUNCTION_IMPL( CUiComponent_GameInterface, GetEngineSoundSystemsRunning )
+{
+	// Official 105A79A0 tests the recorded notification, not an interface pointer.
+	pui->Params_SetResult( obj, m_nEngineSoundSystemsRunning != 0 );
 }
 
 UI_COMPONENT_FUNCTION_IMPL( CUiComponent_GameInterface, ConsoleCommand )

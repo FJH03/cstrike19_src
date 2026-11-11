@@ -14,7 +14,8 @@
 
 using namespace panorama;
 
-REGISTER_PANEL2D_FACTORY( CCircularProgressBar, CircularProgressBar );
+// Factory lives in panel2d.cpp to retain this layout-only control when linking
+// the static panorama_client library, as already done for CFramePanel.
 
 //-----------------------------------------------------------------------------
 // Purpose: ctor; sets up default ranges

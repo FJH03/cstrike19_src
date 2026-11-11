@@ -1,4 +1,4 @@
-//========= Copyright © Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© Valve Corporation, All rights reserved. ============//
 //
 // Purpose:  Panorama menu for selecting team
 //
@@ -12,6 +12,7 @@
 #include "panorama/ui_itempreview_panel.h"
 
 DECLARE_PANORAMA_EVENT1( CSGOShowTeamSelectMenu, bool );
+DECLARE_PANORAMA_EVENT1( CSGOShowTeamSelectMenu_Test, const char * );
 DECLARE_PANORAMA_EVENT3( PlayerTeamChanged, uint64, int32, int32 );
 DECLARE_PANORAMA_EVENT3( LocalPlayerTeamChanged, uint64, int32, int32 );
 DECLARE_PANORAMA_EVENT1( ServerForcingTeamJoin, float );
@@ -46,6 +47,9 @@ protected:
 	void BuildDebugPanel( panorama::CPanel2D* pPanel );
 	const char* GetCTModel( void ) const;
 	const char* GetTModel( void ) const;
+	const char* GetPlayerItemCT() const;
+	const char* GetPlayerItemTerrorist() const;
+	const char* GetPlayerItemForTeam( int team ) const;
 	int GetTeamNumber( void ) const;
 
 	panorama::CPanelPtr< CUI_ItemPreviewPanel > m_pTeamCharacterCT;

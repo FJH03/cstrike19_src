@@ -8,6 +8,13 @@
 #include "cbase.h"
 
 #include "uicomponent_partybrowser.h"
+#include "panorama/uievent.h"
+
+// Official Legacy client.dll RVA 6510D0 registers this with zero parameters.
+// No advertising producer exists in the offline party browser, so it is not
+// dispatched as if a backend operation had succeeded.
+DECLARE_PANORAMA_EVENT0( PanoramaComponent_PartyBrowser_LocalPlayerForHireAdvertisingChanged );
+DEFINE_PANORAMA_EVENT( PanoramaComponent_PartyBrowser_LocalPlayerForHireAdvertisingChanged );
 #include "panorama/csgo_panorama_script_bindings.h"
 
 // memdbgon must be the last include file in a .cpp file!!!

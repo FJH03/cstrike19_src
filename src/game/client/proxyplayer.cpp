@@ -33,6 +33,48 @@
 #include "tier0/memdbgon.h"
 
 
+// Official Legacy client.dll: registration RVA 0x34B8F0, factory 0x34B8C0,
+// OnBind 0x34B880. Keep the previous proxy's value when a real entity resolves;
+// otherwise suppress entity-only effects (for example the C4 light in previews).
+class CEntityResolveProxy : public CResultProxy
+{
+public:
+	virtual void OnBind( void *pBindArg )
+	{
+		if ( !pBindArg || !BindArgToEntity(pBindArg) )
+			m_pResult->SetFloatValue(0.0f);
+	}
+};
+EXPOSE_MATERIAL_PROXY( CEntityResolveProxy, EntityResolve );
+
+// Official Legacy client.dll: registration RVA 0x34C6B0, factory 0x34C680,
+// OnBind 0x34C510. Jumpsuit materials use this result to select teammate hue.
+class CSurvivalTeammateProxy : public CResultProxy
+{
+public:
+	virtual void OnBind( void *pBindArg )
+	{
+		if ( !pBindArg ) return; // The official null-bind path leaves the result unchanged.
+		C_BaseEntity *pEntity = BindArgToEntity(pBindArg);
+		if ( pEntity && !pEntity->IsPlayer() )
+		{
+			C_CSRagdoll *pRagdoll = dynamic_cast<C_CSRagdoll *>(pEntity);
+			pEntity = pRagdoll ? pRagdoll->GetPlayerHandle().Get() : NULL;
+		}
+		C_CSPlayer *pPlayer = pEntity && pEntity->IsPlayer() ? ToCSPlayer(pEntity) : NULL;
+		float result = 0.0f;
+		if ( pPlayer && pPlayer->m_nSurvivalTeam >= 0 )
+		{
+			// GetHudPlayer follows both in-eye and chase observers, as does Legacy.
+			C_CSPlayer *pViewer = GetHudPlayer();
+			if ( pViewer && !pViewer->IsOtherEnemy(pPlayer) ) result = 1.0f;
+		}
+		SetFloatResult(result);
+	}
+};
+EXPOSE_MATERIAL_PROXY( CSurvivalTeammateProxy, SurvivalTeammate );
+
+
 class CMoneyProxy : public CResultProxy
 {
 public:

@@ -32,6 +32,8 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetPlayerMoney, "XUID", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetPlayerScore, "XUID", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetPlayerClanTag, "XUID", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetPlayerActiveCoinRank, "XUID", "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetPlayerCharacterItemID, "XUID", "Character definition received from the server, as a definition item ID." )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetActiveQuestID, "", "Active quest network ID while quest progression is allowed." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetPlayerCompetitiveRanking, "XUID", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetPlayerCompetitiveWins, "XUID", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetPlayerDisplayFlairItem, "XUID", "" )
@@ -62,6 +64,8 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT( float, GetSurvivalTimeUntilNextWave, "", "" )
 
 // Ported methods of sfhudcallvotepanel
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, IsQueuedMatchmaking, "", "Return true if this match was entered " )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, IsQueuedMatchmakingMode_Team, "", "Whether the received queued-matchmaking mode includes team matchmaking." )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetCSGOGameUIStateName, "", "Current game UI state." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, IsEndMatchMapVoteEnabled, "", "If we should show map vote at end of match" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( Object, GetKickTargets, "Get array of objects representing kickable players for display in a popup." );
 
@@ -88,6 +92,7 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( object, GetMyCommendationsJSOForUser, "XU
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool,SubmitCommendation, "XUID, CommendationString", "" )
 
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, IsSelectedPlayerMuted, "XUID", "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, HasCommunicationAbuseMute, "XUID", "Received communication-abuse penalty state for a connected player." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( void, ToggleMute, "XUID", "" )
 
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( bool, IsDemoOrHltv, "", "" )

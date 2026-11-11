@@ -48,6 +48,7 @@ public:
 	int GetFriendCommendations( const char *szXuid, const char *szType );		// [TODO RE]
 	int GetFriendMedalRankByType( const char *szXuid, const char *szType );		// [TODO RE]
 	int GetFriendLevel( const char *szXuid );									// [TODO RE]
+	bool GetFriendPrimeEligible( const char *szXuid );
 	int GetFriendXp( const char *szXuid );										// [TODO RE]
 	int GetFriendClanId( const char *szXuid );									// [TODO RE]
 	const char *GetFriendClanTag( const char *szXuid );							// [TODO RE]

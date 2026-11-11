@@ -1,4 +1,4 @@
-//====== Copyright © Valve Corporation, All rights reserved. =======
+//====== Copyright Â© Valve Corporation, All rights reserved. =======
 //
 // Purpose: Container that allows client & server access to data in player inventories & loadouts
 //
@@ -52,6 +52,7 @@ public:
 #endif
 
 	virtual int			GetMaxItemCount( void ) const;
+	bool IsPrimeAccount() const;
 	virtual bool		CanPurchaseItems( int iItemCount ) const;
 	virtual int			GetPreviewItemDef( void ) const;
 	

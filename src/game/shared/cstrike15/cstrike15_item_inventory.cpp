@@ -1766,6 +1766,13 @@ bool CCSPlayerInventory::CanPurchaseItems( int iItemCount ) const
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+bool CCSPlayerInventory::IsPrimeAccount() const
+{
+	// Official Legacy 10632370 checks the actual account SO's elevated state.
+	const CEconGameAccountClient *account = GetSOCacheGameAccountClient( m_pSOCache );
+	return account && account->Obj().elevated_state() == k_EGameAccountElevatedState_Elevated;
+}
+
 int	CCSPlayerInventory::GetMaxItemCount( void ) const
 {
 	int iMaxItems = DEFAULT_NUM_BACKPACK_SLOTS;

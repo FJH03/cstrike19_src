@@ -739,6 +739,7 @@ CCSPlayer::CCSPlayer()
 {
 	V_memset(m_bOfflineLoadoutReceived,0,sizeof(m_bOfflineLoadoutReceived));
 	m_bOfflineInitialJoinComplete = false;
+	m_nCharacterDefIndex = 0;
 	m_bOfflineLoadoutJoinPending = false;
 	m_nOfflineLoadoutJoinTeam = TEAM_UNASSIGNED;
 	m_OfflineLoadoutJoinState = STATE_WELCOME;
@@ -1107,6 +1108,22 @@ CCSPlayer *CCSPlayer::CreatePlayer( const char *className, edict_t *ed )
 }
 
 
+static void CollectCharacterDefinitionIndices( CUtlVector< int > &indices )
+{
+	const CEconItemSchema::ItemDefinitionMap_t &definitions = GetItemSchema()->GetItemDefinitionMap();
+	for ( int i = 0; i < definitions.MaxElement(); ++i )
+	{
+		if ( !definitions.IsValidIndex( i ) )
+			continue;
+		const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >( definitions[i] );
+		if ( pDefinition->GetDefaultLoadoutSlot() == LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER )
+			indices.AddToTail( pDefinition->GetDefinitionIndex() );
+	}
+	// The source schema uses a hash map; the official metadata query visits
+	// definitions in numeric order, including when models are shared.
+	indices.Sort();
+}
+
 void CCSPlayer::Precache()
 {
 	Vector mins( -13, -13, -10 );
@@ -1150,6 +1167,38 @@ void CCSPlayer::Precache()
 			g_pMDLCache->EnableVCollideLoad();
 		}
 
+	}
+
+	// Official Legacy 1045C923: precache customplayer definitions whose
+	// legacy_character flag is false (104924C0 / 105C1954).
+	if ( !CSGameRules() || !CSGameRules()->IsPlayingSurvival() )
+	{
+		CUtlVector< int > indices;
+		CollectCharacterDefinitionIndices( indices );
+		FOR_EACH_VEC( indices, i )
+		{
+			const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >( GetItemSchema()->GetItemDefinition( indices[i] ) );
+			if ( pDefinition->GetRawDefinition()->GetBool( "legacy_character", false ) )
+				continue;
+			const char *pszModel = pDefinition->GetBasePlayerDisplayModel();
+			if ( !pszModel ) pszModel = "";
+			g_pMDLCache->DisableFileNotFoundWarnings();
+			engine->PrecacheModel( pszModel, bPreload );
+			engine->ForceModelBounds( pszModel, mins, maxs );
+			g_pMDLCache->EnableFileNotFoundWarnings();
+			pViewmodelArmConfig = GetPlayerViewmodelArmConfigForPlayerModel( pszModel );
+			if ( pViewmodelArmConfig )
+			{
+				g_pMDLCache->DisableVCollideLoad();
+				if ( pViewmodelArmConfig->szAssociatedGloveModel && pViewmodelArmConfig->szAssociatedGloveModel[0] )
+					PrecacheModel( pViewmodelArmConfig->szAssociatedGloveModel );
+				if ( pViewmodelArmConfig->szAssociatedSleeveModel && pViewmodelArmConfig->szAssociatedSleeveModel[0] )
+					PrecacheModel( pViewmodelArmConfig->szAssociatedSleeveModel );
+				if ( pViewmodelArmConfig->szAssociatedSleeveModelEconOverride && pViewmodelArmConfig->szAssociatedSleeveModelEconOverride[0] )
+					PrecacheModel( pViewmodelArmConfig->szAssociatedSleeveModelEconOverride );
+				g_pMDLCache->EnableVCollideLoad();
+			}
+		}
 	}
 
 #ifdef CS_SHIELD_ENABLED
@@ -1521,6 +1570,46 @@ void CCSPlayer::SetModelFromClass( void )
 	
 	SetModel( PlayerModelInfo::GetPtr()->GetClassModelPath( m_iClass ) );
 }
+
+bool CCSPlayer::SetModelFromEquippedCharacter( void )
+{
+	// Official Legacy Spawn (1045E7C7) reads the canonical customplayer slot 38.
+	const int nTeam = GetTeamNumber();
+	if ( ( nTeam != TEAM_TERRORIST && nTeam != TEAM_CT ) || IsControllingBot()
+		|| ( CSGameRules() && CSGameRules()->IsPlayingSurvival() ) )
+		return false;
+
+	const CEconItemView *pItem = Inventory()->GetItemInLoadout( nTeam, LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER );
+	if ( !pItem || !pItem->IsValid() )
+		return false;
+	const CCStrike15ItemDefinition *pDefinition = pItem->GetStaticData();
+	// Official vfunc +78 is IsDefaultSlotItem, not IsBaseItem.
+	if ( !pDefinition || pDefinition->GetDefaultLoadoutSlot() != LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER
+		|| pDefinition->IsDefaultSlotItem() )
+		return false;
+
+	// 10492440 resolves the definition's model_player (vfunc +18).
+	const char *pszModel = pDefinition->GetBasePlayerDisplayModel();
+	if ( !pszModel || !pszModel[0] )
+		return false;
+
+	if ( !engine->IsModelPrecached( pszModel ) && PrecacheModel( pszModel ) == 0 )
+		return false;
+	const PlayerViewmodelArmConfig *pArms = GetPlayerViewmodelArmConfigForPlayerModel( pszModel );
+	if ( pArms )
+	{
+		g_pMDLCache->DisableVCollideLoad();
+		if ( pArms->szAssociatedGloveModel && pArms->szAssociatedGloveModel[0] )
+			PrecacheModel( pArms->szAssociatedGloveModel );
+		if ( pArms->szAssociatedSleeveModel && pArms->szAssociatedSleeveModel[0] )
+			PrecacheModel( pArms->szAssociatedSleeveModel );
+		if ( pArms->szAssociatedSleeveModelEconOverride && pArms->szAssociatedSleeveModelEconOverride[0] )
+			PrecacheModel( pArms->szAssociatedSleeveModelEconOverride );
+		g_pMDLCache->EnableVCollideLoad();
+	}
+	SetModel( pszModel );
+	return true;
+}
 void CCSPlayer::SetCSSpawnLocation( Vector position, QAngle angle )
 {
 	m_storedSpawnPosition = position;
@@ -1653,7 +1742,8 @@ void CCSPlayer::Spawn()
 
 	m_nMyCollisionGroup = GetCollisionGroup();
 
-	SetModelFromClass();
+	if ( bStartsWithHeavyAssaultSuitThisRound || HasHeavyAssaultSuit() || !SetModelFromEquippedCharacter() )
+		SetModelFromClass();
 
 	if ( GetTeamNumber() == TEAM_TERRORIST && CSGameRules()->IsPlayingCoopGuardian() && IsBot() )
 	{
@@ -5703,6 +5793,26 @@ void CCSPlayer::SetModel( const char *szModelName )
 
 	if ( m_bUseNewAnimstate && m_PlayerAnimStateCSGO )
 		m_PlayerAnimStateCSGO->Reset();
+
+	// Official Legacy 1046C0E2 / predicate 10491380: identify the actual
+	// model after BaseClass::SetModel, including default/legacy characters.
+	m_nCharacterDefIndex = 0;
+	const char *pszActualModel = STRING( GetModelName() );
+	if ( pszActualModel && pszActualModel[0] )
+	{
+		CUtlVector< int > indices;
+		CollectCharacterDefinitionIndices( indices );
+		FOR_EACH_VEC( indices, i )
+		{
+			const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >( GetItemSchema()->GetItemDefinition( indices[i] ) );
+			const char *pszDefinitionModel = pDefinition->GetBasePlayerDisplayModel();
+			if ( pszDefinitionModel && !V_stricmp( pszDefinitionModel, pszActualModel ) )
+			{
+				m_nCharacterDefIndex = pDefinition->GetDefinitionIndex();
+				break;
+			}
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -11679,7 +11789,8 @@ bool CCSPlayer::HasInitialOfflineLoadout() const
 	return ( team == TEAM_CT || team == TEAM_TERRORIST )
 		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_MELEE]
 		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_SECONDARY0]
-		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_CLOTHING_HANDS];
+		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_CLOTHING_HANDS]
+		&& m_bOfflineLoadoutReceived[team][LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER];
 }
 
 void CCSPlayer::CancelInitialOfflineLoadoutWait()

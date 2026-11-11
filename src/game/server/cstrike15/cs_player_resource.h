@@ -85,6 +85,7 @@ protected:
 
 	CNetworkArray( int, m_nActiveCoinRank, MAX_PLAYERS + 1 );
 	CNetworkArray( int, m_nMusicID, MAX_PLAYERS + 1 );
+	CNetworkArray( int, m_nCharacterDefIndex, MAX_PLAYERS + 1 );
 	CNetworkArray( bool, m_bIsAssassinationTarget, MAX_PLAYERS + 1 );
 	CNetworkArray( int, m_iGunGameLevel, MAX_PLAYERS + 1 );
 	

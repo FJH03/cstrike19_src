@@ -95,6 +95,7 @@
 #include "uicomponents/uicomponent_overwatch.h"
 #include "uicomponents/uicomponent_blog.h"
 #include "uicomponents/uicomponent_datagraph.h"
+#include "uicomponents/uicomponent_deepstats.h"
 #include "uicomponents/uicomponent_embeddedstream.h"
 #include "uicomponents/uicomponent_fantasy.h"
 #include "uicomponents/uicomponent_globalgame.h"
@@ -114,6 +115,7 @@
 #include "uicomponents/uicomponent_store.h"
 #include "uicomponents/uicomponent_streams.h"
 #include "uicomponents/uicomponent_teammates.h"
+#include "uicomponents/uicomponent_tournaments.h"
 #include "uicomponents/uicomponent_ugc.h"
 #include "uicomponents/uicomponent_workshop.h"
 
@@ -417,6 +419,7 @@ void CGameUI::Initialize( CreateInterfaceFn factory )
 		m_arrUiComponents.AddToTail( CUiComponent_Fantasy::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_CompetitiveMatch::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_DataGraph::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_DeepStats::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_GameTypes::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_GlobalGame::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_Leaderboards::GetInstance() );
@@ -427,6 +430,7 @@ void CGameUI::Initialize( CreateInterfaceFn factory )
 		m_arrUiComponents.AddToTail( CUiComponent_SteamOverlay::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_Streams::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_Teammates::GetInstance() );
+		m_arrUiComponents.AddToTail( CUiComponent_Tournaments::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_Overwatch::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_UGC::GetInstance() );
 		m_arrUiComponents.AddToTail( CUiComponent_ItemData::GetInstance() );

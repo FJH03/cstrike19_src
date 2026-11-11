@@ -13,6 +13,7 @@
 #  here.  video.dll + vaudio_miles.dll (FFmpeg-backed) and the FFmpeg 8.1
 #  runtime DLLs: our two modules are build products and come from the tree,
 #  the FFmpeg runtime DLLs live in the zip (nothing in the tree to take).
+#  Assets in extra-pak/csgo are deployed manually by the user.
 #
 #  Usage:
 #    powershell -NoProfile -File tools\deploy_x64.ps1 [-Dst E:\csgo_2019] [-Zip <add.zip>] [-SkipHashCheck]

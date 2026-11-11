@@ -1193,6 +1193,9 @@ public:
 	virtual bool PlayerDeathInfo(IClientEntity* e, float* timeSinceDeath) = 0;
 
 	virtual bool PlayerOnSameTeamAsLocalPlayer(IClientEntity* e) = 0;
+
+	// Called after the engine's first sound-device check has completed.
+	virtual void OnEngineSoundSystemsRunning( bool bDeviceChanged ) = 0;
 };
 
 #define CLIENT_DLL_INTERFACE_VERSION		"VClient018"

@@ -560,11 +560,17 @@ private:
 
 	bool SetScene( const char *szManifest, const char *szItem, bool bInventory );
 	bool SetPlayerModel( const char *szPlayer );
+	bool SetPlayerCharacterItemID( const char *itemId );
 	bool EquipPlayer( const char *szItem, const char *szTeam, const char *szPos );
 	bool EquipPlayerFromLoadout( const char *szTeam, const char *szPos );
 	bool EquipPlayerWithItem( const char *szItem );
 
 	bool ResetAnimation( bool bResetUsingManifest );
+	bool ApplyActivityModifier( const char *modifier );
+	bool ClearActivityModifiers();
+	bool PlayActivity( const char *activity, bool immediate );
+	bool SaveLightingState();
+	bool RestoreLightingState();
 	bool LayerSequence( const char *szAnim, bool bLoop, bool bWaitForPreviousLayerSequenceToFinish );
 	bool QueueSequence( const char *szAnim, bool bImmediate );
 
@@ -723,6 +729,10 @@ private:
 	sLightInfo m_aDirLightInfo[ MAX_PANEL_LIGHTS ];
 	sFlashlightInfo m_flashlightInfo;
 	Vector m_vAmbientLightColor;
+	sLightInfo m_SavedDirLightInfo[ MAX_PANEL_LIGHTS ];
+	sFlashlightInfo m_SavedFlashlightInfo;
+	Vector m_vSavedAmbientLightColor;
+	bool m_bLightingStateSaved;
 
 	bool m_bAllowSuspendRepaint;
 	bool m_bSuppressAutoReload;
@@ -744,4 +754,6 @@ private:
 	CUtlVector< sEquipItem > m_aEquippedItems;
 
 	CUtlString m_sSound;
+	CUtlVector< CUtlSymbol > m_ActivityModifiers;
+	CUtlString m_PlayerCharacterItemId;
 };

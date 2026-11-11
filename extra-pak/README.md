@@ -3,8 +3,9 @@
 `CSGO-2019-Libs-x64-add.zip`：x64 移植需要的**差集输入包**（在 2026-09-01 的
 `CSGO-2019-Libs.zip` 之外新增、且无法由本仓库构建直接再生成的部分）。
 
-`vpk/` 保存新增游戏资产；`csgo/` 保留散装的 `gameinfo.txt`、`scripts/items/items_game.txt`、`resource/vmtcache.txt`、中英本地化与 `cfg/`，也作为新增/修改资产的暂存入口。
-`CSGO-2019-Shaders.zip.001/.002` 保存官方 Legacy 珠光与闪耀 Shader；两卷放在同一目录，从 `.001` 解压到安装根目录。需配套本仓库 `stdshader_dx9.dll`，见 `tools/SHADERS.md`。
+`csgo_legacy` 分支的安装目录为 `E:/steam/steamapps/common/csgo legacy/`。原官方 DLL/EXE 移至 `E:/垃圾/` 后，部署自编 x64 程序到同一目录；官方数据、VPK 和 `code.pbin` 原样保留。
+
+schema、VMT 清单、本地化、模型、材质、声音、UI 和 Shader 直接读取官方 2023 数据，不分发旧数据副本，不生成 alias 覆盖层。自有四件资源散装保存在 `extra-pak/csgo/`。Shader 说明见 [tools/SHADERS.md](../tools/SHADERS.md)。
 
 ## 内容
 
@@ -19,7 +20,7 @@
 
 ## 唯一副本（2026-10-06 起）
 
-`game\` 树只放构建产物：`game/bin/x64/` 的预编译 DLL（steam_api64、offline_steam_x64、offline_inventory_x64、
+`game/bin/x64/` 只放构建产物；预编译 DLL（steam_api64、offline_steam_x64、offline_inventory_x64、
 MSYS2 pango/cairo 栈、FFmpeg 8.1 运行库）只存在于本 zip。自编的 `video.dll` /
 `vaudio_miles.dll` 不进 zip，部署时由 `tools\deploy_x64.ps1` 从 `game\bin\x64\` 拷
 （`$BuildOwned`），zip 只负责解包第三方运行库。
@@ -29,30 +30,34 @@ FFmpeg 8.1 来源：BtbN `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip`（LGPL v
 
 ## 恢复 / 同步
 
-### 新增资产 VPK
+### 一次性库存迁移
 
 ```powershell
-# vpk 已加入 csgo_partner；单独构建工具
-tools\build_x64.cmd src\utils\vpk\vpk_win64.vcxproj
-
-# 重打独立资源包，并部署到两个目录
-python -B tools\package_extra_assets.py --prune-source --deploy E:\csgo_2019 --deploy E:\csgo-2019-win64
-
-# 验证真实文件系统挂载和包内全部资源读取（不启动客户端）
-powershell -NoProfile -File tools\test_extra_assets.ps1
+$legacy = 'E:\steam\steamapps\common\csgo legacy'
+$source = 'E:\csgo_2019\userdata\13371337\730\local'
+python -B tools\legacy_assets\migrate_inventory.py --source $source --schema "$legacy\csgo\scripts\items\items_game.txt" --dry-run
+python -B tools\legacy_assets\migrate_inventory.py --source $source --schema "$legacy\csgo\scripts\items\items_game.txt" --output "$env:TEMP\csgo2019_work\canonical_inventory"
 ```
 
-- `vpk/csgo2019_extra_dir.vpk` 是索引，`csgo2019_extra_000.vpk` 等是数据卷，必须一起管理和部署。目标卷大小 64 MiB，打包后强制检查每件低于 100 MiB，可用普通 Git；VPK 不压缩数据。
-- `csgo/gameinfo.txt` 显式挂载 `csgo2019_extra.vpk`，优先级为 custom → 新增资产包 → 官方包/主目录 → download。
-- 重打包从现有 VPK 读取旧资产，再合并 `csgo/` 中新增/修改的文件；`--prune-source` 校验后移除这些已入包的仓库散装副本。安装目录也只移除哈希完全一致的重复散装文件；库存、配装和个人配置保留。官方 `pak01_*.vpk` / `code.pbin` 不改。
-- `gameinfo.txt`、`cfg/`、`items_game.txt`、`vmtcache.txt`、中英本地化和 Shader 保持散装。两份可编辑配置沿用 Legacy 的目录布局；Panorama 使用跨目录本地化路径；Shader 仍由现有 ZIP 分卷恢复。
-- 部署不生成库存 catalog；需要批量导入时手动运行 `offline_inventory_catalog.py --schema extra-pak/csgo/scripts/items/items_game.txt --catalog <输出路径>`。
+工具只读源存档，输出目录须为空。确认报告后，先备份正式存档到 `E:/垃圾/`，再把生成的三个存档文件放入 Legacy 安装目录的同账号 `userdata/<account>/730/local/`。
 
-schema 直接编辑 `csgo/scripts/items/items_game.txt`，材质清单直接编辑 `csgo/resource/vmtcache.txt`。修改包内资源时先提取，编辑后重打包：
+- 28 个旧自定义 paint kit 迁至官方编号；原音乐盒 1 迁至官方 70。
+- 2931 个唯一物品 ID、原有 48 条装备及外观属性保留；两条独立 StatTrak 累计值 3/1 保留，账本引用和 CRC 同步更新。
+- 角色使用官方槽 38，46 为未用服饰占位。仅旧隔离测试中的角色装备 46 迁至 38，其他槽号不变。
+- 后续直接使用官方 schema；没有运行时 kit/slot 翻译。常规部署不覆盖 `userdata`。
 
-```powershell
-python -B tools\vpk_extract.py extra-pak\vpk\csgo2019_extra_dir.vpk extract materials/models/weapons/customization/paints/custom/workshop/ak47_nightwish.vtf extra-pak\csgo
-```
+### Legacy 与自有资源
+
+安装目录的 `csgo/` 与 `platform/` 直接提供官方数据，搜索路径配置为本额外包的 `csgo/gameinfo.txt`，全部使用 `|gameinfo_path|` 相对路径。不再保存旧 `items_game.txt`、`vmtcache.txt` 和中英本地化副本。
+
+资产由用户手动部署：从仓库 `extra-pak/csgo/` 按相对路径复制到安装目录的 `csgo/`。部署脚本只处理二进制和预编译运行库，不复制资产。这四件自有文件为：
+
+- `resource/csgo2019_killfeed_events.res`
+- `materials/panorama/images/hud/deathnotice/inair.svg`
+- `scripts/game_sounds_csgo2019.txt`
+- `sound/csgo2019/items/flashlight1.wav`
+
+`tools/verify_build_x64.ps1 -LegacyRoot $legacy -Dst $legacy` 检查官方数据可读性、构建产物、运行库及四件散装文件，并核对部署 SHA256。通用 VPK 提取保留 `tools/vpk_extract.py`，文件系统挂载回归保留 `tools/test_filesystem_mounts.ps1`。
 
 ### 运行库
 
@@ -62,10 +67,10 @@ python -B tools\vpk_extract.py extra-pak\vpk\csgo2019_extra_dir.vpk extract mate
 python tools\make_x64_add_zip.py        # Python 路径见 tools\PATHS.md
 
 # 首次加入或更新离线运行库，从本地目录导入两件 DLL
-python tools\make_x64_add_zip.py --offline-runtime-dir E:\csgo_2019\bin\x64
+python tools\make_x64_add_zip.py --offline-runtime-dir "E:\steam\steamapps\common\csgo legacy\bin\x64"
 
 # 运行库统一从 ZIP 部署到安装目录，不解包进 game/
-powershell -NoProfile -File tools\deploy_x64.ps1 -Dst E:\csgo_2019
+powershell -NoProfile -File tools\deploy_x64.ps1 -Dst "E:\steam\steamapps\common\csgo legacy"
 ```
 
 干净仓库恢复构建输入时只提取 ZIP 的 `src/` 条目；不要整包解到仓库根。
@@ -84,9 +89,9 @@ python tools\make_x64_add_zip.py
 
 ## 游戏搜索路径配置（2026-10-15）
 
-- `csgo/gameinfo.txt`：与当前自编引擎/文件系统配套，部署到安装目录 `csgo/gameinfo.txt`。
+- 安装目录 `csgo/gameinfo.txt`：直接使用当前目录的 Legacy 数据及自有散装资源。
 - `csgo/cfg/offline_inventory_unusual_loot_lists.txt`：离线开箱的稀有奖池；随附 `LICENSE.csgo_gc.txt` 保留第三方许可。
-- Mod 放 `csgo/custom/<名称>/materials、models、sound…` 或 `csgo/custom/<名称>.vpk`；启动时按名称升序挂载，先匹配的优先。服务器资源写入 `csgo/download`，搜索优先级最低。
+- 自有散装资源优先，服务器资源写入 `csgo/download`，搜索优先级最低。官方数据包保持原样。
 - 已覆盖 VPK v2；预编译 vpklib 的旧 VPK v1 内嵌正文读取存在偏移问题，未改该库。挂载回归入口：`tools/test_filesystem_mounts.ps1`。
 
 ## 手电筒音效
@@ -97,13 +102,13 @@ python tools\make_x64_add_zip.py
 ## Killfeed
 
 - 客户端、服务端配套更新；`csgo/resource/csgo2019_killfeed_events.res` 扩展死亡事件，不替换原事件包。
-- 新图标放在 `csgo/materials/panorama/images/icons/csgo2019_killfeed/`：`noscope.svg`（无镜）、`smoke_kill.svg`（穿烟）、`blind_kill.svg`（盲杀）、`flashbang_assist.svg`（闪光助攻）、`inair.svg`（空中击杀）。
+- `inair.svg`（空中击杀）与其他击杀图标共用 `materials/panorama/images/hud/deathnotice/`；无镜、穿烟、盲杀和闪光助攻直接使用 Legacy 官方图标。
 - 空中击杀按 CSSO 判定：枪械击杀且击杀者在生成死亡通知时未落地，可与无镜、爆头等标记同时显示。
-- 这些 SVG 从用户提供的本地 CSMOS VPK 复制，随新增资产 VPK 提供，不修改官方 `code.pbin` 或 VPK。
+- 空中击杀图标来自用户提供的本地 CSMOS VPK；不修改官方 `code.pbin` 或 VPK。
 
 ## 离线贴纸
 
-- 已加入 16 款 Legacy 闪耀（Glitter）贴纸：蓝钻、毁灭吧、飘雪、溜光大道艺人及 12 款巴黎 2023 战队贴纸。原 kit ID 保留；材质、依赖贴图和大小图标随 `csgo/` 同步，需配套 Shader 分卷包和自编 `stdshader_dx9.dll`。库存快照每款 10 张。
+- 已加入 16 款 Legacy 闪耀（Glitter）贴纸：蓝钻、毁灭吧、飘雪、溜光大道艺人及 12 款巴黎 2023 战队贴纸。原 kit ID 保留；材质、图标和 Shader 直接使用 Legacy 资源，配套自编 `stdshader_dx9.dll`。库存快照每款 10 张。
 - `userdata/13371337/730/local/stub_items.txt`：来自正式目录的库存快照，纳入版本管理；需要恢复时复制到安装目录相同路径，常规 DLL 部署不覆盖存档。
 - 库存支持贴纸预览、选择位置、应用及刮除；默认武器贴纸后生成可保存的库存物品，重新启动仍保留。
 - 控制台 `csgo2019_inventory_grant 1209 <贴纸 kit ID>` 发放贴纸，例如 `csgo2019_inventory_grant 1209 1`。应用会消耗一张贴纸，最后一次刮除需确认。
@@ -111,7 +116,7 @@ python tools\make_x64_add_zip.py
 
 ## 离线库存扩展
 
-- 已搬入 Legacy 全部 24 款非零珠光枪皮，paint kit `12004–12027`；原始正负珠光值、法线与本地化保留。库存快照包含已发放物品，合集皮肤为普通版，有官方 StatTrak 的使用 StatTrak。
+- 旧 paint kit `12000–12027` 经一次性迁移后使用对应官方编号；24 款珠光枪皮的属性和材质直接读取 Legacy。
 - 原版库存菜单接入改名/清名、StatTrak 互换、喷漆拆封与次数保存、删除及删除中断恢复。客户端与服务端需配套更新。
 - 支持本地 schema/奖池已有的音乐盒箱、涂鸦箱、徽章胶囊和纪念包；开箱/汰换随机图案模板会保存，沿用本地奖励规则。
 - StatTrak 支持离线 BOT 击杀和音乐盒 MVP 累计；这两项属于离线扩展。商店价格仅展示，购买直接发放本地物品，不发生真实扣款。

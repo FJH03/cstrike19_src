@@ -2,21 +2,22 @@
 #  [CSGO2019] Verify that a Release|x64 build produced the expected artifacts.
 #
 #  用法:
-#    powershell -NoProfile -File tools\verify_build_x64.ps1 [-Dst <install dir>]
+#    powershell -NoProfile -File tools\verify_build_x64.ps1 [-Dst <install dir>] [-LegacyRoot <legacy dir>]
 #
-#  不带 -Dst 时只检查仓库内的构建产物（game\ 树），并顺带确认主要的
+#  不带 -Dst 时检查 game\ 构建产物和 extra-pak\csgo 四件自有散装资源，并确认主要的
 #  预编译输入存在（v8 导入库 / video64.lib 等），以及 ZIP 中的离线两件运行库。
-#  带 -Dst 时额外检查部署目录里对应的文件（不做哈希，哈希在 deploy 脚本里）。
+#  官方数据直接读 Legacy；带 -Dst 时检查部署文件及其与 game\ 的 SHA256。
 #
 #  退出码 0 = 全部就位；1 = 有缺失（逐条列在输出里）。
 # ===========================================================================
 param(
-    [string]$Dst = ""
+    [string]$Dst = "",
+    [string]$LegacyRoot = 'E:\steam\steamapps\common\csgo legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
-$Game = Join-Path $Root 'game'
+$ExtraAssets = Join-Path $Root 'extra-pak\csgo'
 
 # game\ tree artifacts (relative to repo root)
 $treeChecks = @(
@@ -69,17 +70,14 @@ $treeChecks = @(
     'src\lib\public\x64\libz.lib',
     'src\lib\public\x64\gcsdk.lib',
     'src\lib\public\x64\joltphysics_sse2.lib',
-    'extra-pak\csgo\scripts\items\items_game.txt',
-    'extra-pak\csgo\resource\vmtcache.txt'
+    'extra-pak\csgo\gameinfo.txt'
 )
 
-$killfeedFiles = @(
+$customAssetFiles = @(
     'resource/csgo2019_killfeed_events.res',
-    'materials/panorama/images/icons/csgo2019_killfeed/noscope.svg',
-    'materials/panorama/images/icons/csgo2019_killfeed/smoke_kill.svg',
-    'materials/panorama/images/icons/csgo2019_killfeed/blind_kill.svg',
-    'materials/panorama/images/icons/csgo2019_killfeed/flashbang_assist.svg',
-    'materials/panorama/images/icons/csgo2019_killfeed/inair.svg'
+    'materials/panorama/images/hud/deathnotice/inair.svg',
+    'scripts/game_sounds_csgo2019.txt',
+    'sound/csgo2019/items/flashlight1.wav'
 )
 
 $missing = New-Object System.Collections.Generic.List[string]
@@ -88,30 +86,52 @@ foreach ($rel in $treeChecks) {
     if (-not (Test-Path $full)) { $missing.Add($rel) }
 }
 
-# Packed assets replace the loose source files; the manifest records every volume.
-$packageRoot = Join-Path $Root 'extra-pak\vpk'
-$manifestPath = Join-Path $packageRoot 'manifest.json'
-$assetManifest = $null
-if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-    $assetManifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $packedFiles = @($assetManifest.files | ForEach-Object { $_.path })
-    foreach ($rel in @('scripts/items/items_game.txt', 'resource/vmtcache.txt')) {
-        if ($packedFiles -contains $rel) { throw "Editable configuration must remain loose: $rel" }
-    }
-    foreach ($rel in $killfeedFiles) {
-        if ($packedFiles -notcontains $rel) { $missing.Add("${manifestPath}!$rel") }
-    }
-    foreach ($item in $assetManifest.archives) {
-        $full = Join-Path $packageRoot $item.path
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
-    }
+# Legacy supplies the official assets through gameinfo search paths.
+# The user manually deploys these four loose assets from extra-pak/csgo.
+foreach ($rel in $customAssetFiles) {
+    $full = Join-Path $ExtraAssets $rel
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
 }
-else {
-    foreach ($rel in $killfeedFiles) {
-        $full = Join-Path (Join-Path $Root 'extra-pak\csgo') $rel
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
-    }
-}
+
+# Read the original Legacy loose files or VPK entries without extracting to disk.
+$python = if ($env:PYTHON3_EXE) { $env:PYTHON3_EXE }
+          elseif (Test-Path -LiteralPath 'E:\py 3.12\python.exe') { 'E:\py 3.12\python.exe' }
+          else { (Get-Command python -ErrorAction Stop).Source }
+$legacyProbe = @'
+import hashlib, pathlib, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+from vpk_extract import read_tree, extract
+root = pathlib.Path(sys.argv[2])
+files = []
+for folder, names in (
+    ('csgo', ('scripts/items/items_game.txt', 'resource/vmtcache.txt',
+              'resource/csgo_english.txt', 'resource/csgo_schinese.txt')),
+    ('platform', ('shaders/fxc/phong_ps30.vcs', 'shaders/fxc/weapondecal_vs30.vcs',
+                  'shaders/fxc/weapondecal_ps30.vcs'))):
+    directory = root / folder
+    archive = directory / ('pak01_dir.vpk' if folder == 'csgo' else 'platform_pak01_dir.vpk')
+    entries, _ = read_tree(archive)
+    for name in names:
+        loose = directory / name
+        if loose.is_file():
+            data = loose.read_bytes()
+        elif name in entries:
+            data = extract(archive, entries[name])
+        else:
+            raise ValueError('Missing official Legacy asset: ' + folder + '/' + name)
+        if not data:
+            raise ValueError('Empty official Legacy asset: ' + name)
+        files.append((folder + '/' + name, len(data), hashlib.sha256(data).hexdigest()))
+pbin = root / 'csgo/panorama/code.pbin'
+data = pbin.read_bytes()
+if data[:4] != b'PAN\x02':
+    raise ValueError('Legacy Panorama requires the original PAN02 code.pbin')
+files.append(('csgo/panorama/code.pbin', len(data), hashlib.sha256(data).hexdigest()))
+print('official Legacy data readable (' + str(len(files)) + ' files)')
+'@
+$legacyProbe | & $python -B - $PSScriptRoot $LegacyRoot
+if ($LASTEXITCODE -ne 0) { throw 'Official Legacy data verification failed' }
 
 # Both closed offline modules are distributed only through the runtime ZIP.
 $runtimeZip = Join-Path $Root 'extra-pak\CSGO-2019-Libs-x64-add.zip'
@@ -130,8 +150,16 @@ else {
 
 if ($Dst) {
     if (-not (Test-Path $Dst)) { throw "找不到部署目录: $Dst" }
-    foreach ($name in @('csgo_win64.exe', 'csgo_win64.dat', 'srcds_x64.exe')) {
-        if (-not (Test-Path (Join-Path $Dst $name))) { $missing.Add("$Dst\$name") }
+    foreach ($rel in $treeChecks) {
+        if (-not $rel.StartsWith('game\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $source = Join-Path $Root $rel
+        $target = Join-Path $Dst $rel.Substring(5)
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $missing.Add($target) }
+        elseif ((Test-Path -LiteralPath $source -PathType Leaf) -and
+                (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash) {
+            $missing.Add("SHA256 mismatch: $target")
+        }
     }
     foreach ($rel in @('bin\x64\vphysics.dll',
                        'bin\x64\vpk.exe',
@@ -139,23 +167,20 @@ if ($Dst) {
                        'bin\x64\offline_steam_x64.dll', 'bin\x64\offline_inventory_x64.dll',
                        'bin\x64\avcodec-62.dll',
                        'csgo\bin\x64\server.dll', 'csgo\bin\x64\client_panorama.dll',
-                       'csgo\scripts\items\items_game.txt', 'csgo\resource\vmtcache.txt')) {
+                       'csgo\gameinfo.txt')) {
         if (-not (Test-Path (Join-Path $Dst $rel))) { $missing.Add("$Dst\$rel") }
     }
     $installedGame = Join-Path $Dst 'csgo'
-    if (Test-Path -LiteralPath (Join-Path $installedGame 'csgo2019_extra_dir.vpk') -PathType Leaf) {
-        if (-not $assetManifest) { $missing.Add($manifestPath) }
+    foreach ($rel in $customAssetFiles) {
+        $full = Join-Path $installedGame $rel
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
         else {
-            foreach ($item in $assetManifest.archives) {
-                $full = Join-Path $installedGame $item.path
-                if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
+            $source = Join-Path $ExtraAssets $rel
+            if ((Test-Path -LiteralPath $source -PathType Leaf) -and
+                (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash) {
+                $missing.Add("SHA256 mismatch: $full")
             }
-        }
-    }
-    else {
-        foreach ($rel in $killfeedFiles) {
-            $full = Join-Path $installedGame $rel
-            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { $missing.Add($full) }
         }
     }
 }

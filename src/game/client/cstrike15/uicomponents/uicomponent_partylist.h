@@ -15,12 +15,16 @@
 #endif
 
 #include "uicomponent_common.h"
+#include "tier1/utlstring.h"
 
 class CUiComponent_PartyList : public CUiComponentGlobalInstanceHelper< CUiComponent_PartyList >
 {
 	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_PartyList );
 
 public:
+	void Tick() OVERRIDE;
+	void SetLocalPlayerVanityPresence( const char *szTeam, const char *szCharacterItemID,
+		const char *szGlovesItemID, const char *szLoadoutSlot, const char *szWeaponItemID );
 	const char *GetFriendName( const char *szXuid );
 	int GetFriendIsVacBanned( const char *szXuid );					// [TODO RE]
 	int GetFriendCompetitiveRank( const char *szXuid );				// [TODO RE]
@@ -49,8 +53,15 @@ public:
 	const char *GetPartyMemberSetting( const char *szXuid, const char *szKey );
 	const char *GetPartySessionSetting( const char *szKey );
 	const char *GetPartySystemSetting( const char *szKey );
+	const char *GetLocalPlayerForHireAdvertising();
+	bool IsPlayerForHireAdvertisingEnabledForGameMode( const char *szGameMode );
 	int GetCount();													// [TODO RE]
 	const char *GetXuidByIndex( int idx );							// [TODO RE]
+
+private:
+	void UpdateLocalPlayerVanityPresence();
+	CUtlString m_strLocalVanityPresence[5];
+	bool m_bLocalVanityPresenceSet;
 };
 
 #endif // UICOMPONENT_PARTYLIST_H

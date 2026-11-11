@@ -3,6 +3,7 @@
 // Generated from _official_api_730/api_spec.json (184 functions).
 //
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetInventoryCount, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetInventoryUsagePercentage, "Inventory space used, rounded up to a whole percentage." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetInventoryItemIDByIndex, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, SetInventorySortAndFilters, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetSavedSortMethod, "" )
@@ -45,6 +46,8 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ItemHasScorecardValues, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetScorecardAttributes, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetItemInventoryImage, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetItemDefinitionIndex, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetWeaponTypeString, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, IsFauxItemID, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, DoesItemMatchDefinitionByName, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetFauxItemIDFromDefAndPaintIndex, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetSlot, "" )

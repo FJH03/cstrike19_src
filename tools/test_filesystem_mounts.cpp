@@ -9,6 +9,7 @@
 #include "tier0/icommandline.h"
 #include "tier1/utlstring.h"
 #include "tier1/utlvector.h"
+#include "tier1/utlbuffer.h"
 #include "../src/engine/download.h"
 
 static IFileSystem *g_FS;
@@ -92,6 +93,40 @@ static void ExpectMissing( const char *file, const char *pathID )
 	if ( resolved ) printf( "  resolved: %s\n", resolved );
 }
 
+static void ExpectOptimalRead( const char *file, const char *expected )
+{
+	FileHandle_t handle = g_FS->Open( file, "rb", "GAME" );
+	char label[512];
+	snprintf( label, sizeof( label ), "optimal read opens %s", file );
+	Check( handle != FILESYSTEM_INVALID_HANDLE, label );
+	if ( !handle ) return;
+	unsigned offsetAlign = 0, sizeAlign = 0, bufferAlign = 0;
+	bool optimal = g_FS->GetOptimalIOConstraints( handle, &offsetAlign, &sizeAlign, &bufferAlign );
+	bool valid = offsetAlign && sizeAlign && bufferAlign &&
+		!( offsetAlign & ( offsetAlign - 1 ) ) && !( sizeAlign & ( sizeAlign - 1 ) ) &&
+		!( bufferAlign & ( bufferAlign - 1 ) );
+	snprintf( label, sizeof( label ), "optimal read initializes constraints for %s", file );
+	Check( valid, label );
+	if ( valid )
+	{
+		Check( optimal || ( offsetAlign == 1 && sizeAlign == 1 && bufferAlign == 1 ),
+			"non-optimal files have byte alignment" );
+		unsigned bytes = ( (unsigned)strlen( expected ) + sizeAlign - 1 ) & ~( sizeAlign - 1 );
+		void *buffer = g_FS->AllocOptimalReadBuffer( handle, bytes, 0 );
+		snprintf( label, sizeof( label ), "optimal allocation and read match %s", file );
+		bool matched = buffer && g_FS->Read( buffer, bytes, handle ) == (int)strlen( expected ) &&
+			memcmp( buffer, expected, strlen( expected ) ) == 0;
+		Check( matched, label );
+		if ( buffer ) g_FS->FreeOptimalReadBuffer( buffer );
+	}
+	g_FS->Close( handle );
+	CUtlBuffer wholeFile;
+	snprintf( label, sizeof( label ), "binary ReadFile preserves every byte of %s", file );
+	Check( g_FS->ReadFile( file, "GAME", wholeFile ) &&
+		wholeFile.TellPut() - wholeFile.TellGet() == (int)strlen( expected ) &&
+		memcmp( wholeFile.PeekGet(), expected, strlen( expected ) ) == 0, label );
+}
+
 static void ExpectResolved( const char *file, const char *pathID, const char *expected,
 	const char *physicalFile, const char *expectedText )
 {
@@ -166,6 +201,7 @@ static void TestCommon( const char *root, CFSSearchPathsInit &init )
 {
 	Check( SamePath( init.m_ModPath, root ), "m_ModPath remains the main game directory" );
 	ExpectRead( "probe/base_only.txt", "GAME", "base-only" );
+	ExpectOptimalRead( "probe/base_only.txt", "base-only" );
 	ExpectRead( "probe/root_vs_download.txt", "GAME", "root-wins" );
 	ExpectRead( "probe/download_only.txt", "GAME", "download-only" );
 	ExpectRead( "probe/download_only.txt", "DOWNLOAD", "download-only" );
@@ -209,6 +245,8 @@ static void TestMountLifecycle( const char *root )
 	g_FS->AddSearchPath( split, "GAME" );
 	g_FS->AddSearchPath( splitDirectory, "MOD" );
 	ExpectRead( "probe/split_chunk.txt", "GAME", "split-chunk" );
+	ExpectOptimalRead( "probe/split_chunk.txt", "split-chunk" );
+	ExpectOptimalRead( "probe/vpk_vs_download.txt", "main-vpk" );
 	ExpectRead( "probe/split_chunk.txt", "MOD", "split-chunk" );
 	packages.RemoveAll();
 	g_FS->GetVPKFileNames( packages );
@@ -328,7 +366,7 @@ static void TestCustom( const char *root )
 
 int main( int argc, char **argv )
 {
-	if ( argc != 4 )
+	if ( argc < 4 || argc > 5 )
 	{
 		printf( "usage: test_filesystem_mounts.exe <bin/x64> <fixture-root> <custom|legacy>\n" );
 		return 2;

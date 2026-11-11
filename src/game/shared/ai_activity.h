@@ -1,4 +1,4 @@
-//========= Copyright � 1996-2005, Valve Corporation, All rights reserved. ============//
+﻿//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -1219,6 +1219,12 @@ typedef enum
 	ACT_CSGO_EXIT_LADDER_TOP,
 	ACT_CSGO_EXIT_LADDER_BOTTOM,
 	ACT_CSGO_PARACHUTE,
+	ACT_CSGO_UIPLAYER_IDLE,
+	ACT_CSGO_UIPLAYER_WALKUP,
+	ACT_CSGO_UIPLAYER_CELEBRATE,
+	ACT_CSGO_UIPLAYER_CONFIRM,
+	ACT_CSGO_UIPLAYER_BUYMENU,
+	ACT_CSGO_UIPLAYER_PATCH,
 
 	// this is the end of the global activities, private per-monster activities start here.
 	LAST_SHARED_ACTIVITY,

@@ -756,6 +756,19 @@ void CUiComponent_Inventory::GetInventoryCount( const v8::FunctionCallbackInfo< 
 	args.GetReturnValue().Set( v8::Int32::New( pIsolate, m_vecInventoryQuery.Count() ) );
 }
 
+void CUiComponent_Inventory::GetInventoryUsagePercentage( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Official Legacy 105DADF0: round used capacity upward, then clamp 0..100.
+	// No local inventory leaves the JS result undefined, as in the official path.
+	CCSPlayerInventory *inventory = CSInventoryManager() ? CSInventoryManager()->GetLocalCSInventory() : NULL;
+	if ( !inventory ) return;
+	const int capacity = inventory->GetMaxItemCount();
+	if ( capacity <= 0 ) return;
+	const float usage = 100.0f * float( inventory->GetItemCount() ) / float( capacity );
+	const int percent = usage >= 100.0f ? 100 : usage <= 0.0f ? 0 : int( ceilf( usage ) );
+	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), percent ) );
+}
+
 void CUiComponent_Inventory::GetInventoryItemIDByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	v8::Isolate *pIsolate = args.GetIsolate();
@@ -1011,6 +1024,13 @@ void CUiComponent_Inventory::GetItemType( const v8::FunctionCallbackInfo< v8::Va
 	{
 		const CEconItemRarityDefinition *pRarity = GetItemSchema()->GetRarityDefinition( pItem->GetRarity() );
 		const char *szRarityToken = pRarity ? ( StringHasPrefix( pDef->GetDefinitionName(), "weapon_" ) ? pRarity->GetWepLocKey() : pRarity->GetLocKey() ) : "";
+		if ( pRarity && !V_strcmp( pDef->GetRawDefinition()->GetString( "item_sub_position", "" ), "customplayer" ) )
+		{
+			KeyValues *raw = static_cast<const IEconItemSchema *>( GetItemSchema() )->GetRawDefinition();
+			KeyValues *rarities = raw ? raw->FindKey( "rarities" ) : NULL;
+			KeyValues *rarity = rarities ? rarities->FindKey( pRarity->GetName() ) : NULL;
+			if ( rarity ) szRarityToken = rarity->GetString( "loc_key_character", szRarityToken );
+		}
 		const wchar_t *pType = g_pVGuiLocalize->Find( pDef->GetItemTypeName() );
 		const wchar_t *pRarityName = g_pVGuiLocalize->Find( szRarityToken );
 		const wchar_t *pFormat = g_pVGuiLocalize->Find( "#RarityTypeDesc" );
@@ -1389,6 +1409,29 @@ void CUiComponent_Inventory::GetItemDefinitionIndex( const v8::FunctionCallbackI
 
 	const GameItemDefinition_t *pDef = HelperJS_ResolveItemDef( HelperJS_GetItemIDArg( args, 0 ) );
 	args.GetReturnValue().Set( v8::Int32::New( pIsolate, pDef ? ( int )pDef->GetDefinitionIndex() : 0 ) );
+}
+
+void CUiComponent_Inventory::GetWeaponTypeString( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Official Legacy 105D31D0: one string item ID; unresolved items leave
+	// the JS result undefined, while a definition without a weapon type is "".
+	if ( args.Length() < 1 || !args[0]->IsString() )
+		return;
+	const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) );
+	const GameItemDefinition_t *pDefinition = pItem ? pItem->GetStaticData() : NULL;
+	if ( !pDefinition )
+		return;
+	const char *pszType = pDefinition->GetWeaponTypeString();
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), pszType ? pszType : "" ) );
+}
+
+void CUiComponent_Inventory::IsFauxItemID( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Official Legacy 105D2D90 checks the encoded ID range directly; it
+	// does not require that the definition or an owned item exists.
+	const bool bFaux = args.Length() >= 1 && args[0]->IsString()
+		&& CombinedItemIdIsDefIndexAndPaint( HelperJS_GetItemIDArg( args, 0 ) );
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), bFaux ) );
 }
 
 void CUiComponent_Inventory::DoesItemMatchDefinitionByName( const v8::FunctionCallbackInfo< v8::Value > &args )

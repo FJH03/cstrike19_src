@@ -29,6 +29,7 @@
 #define RESOURCEFILE_H
 #define RESOURCETYPE_H
 #include "cdll_int.h"
+#include "engine/inetsupport.h"
 #endif
 
 #include "iimemanager.h"
@@ -47,6 +48,10 @@ COpenGLEntryPoints *gGL = NULL;
 CPanoramaUIEngine s_PanoramaUIEngine;
 CPanoramaUIEngine *g_pPanoramaUIEngineImpl = &s_PanoramaUIEngine;
 EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CPanoramaUIEngine, IPanoramaUIEngine, PANORAMAUI_ENGINE_INTERFACE_VERSION, s_PanoramaUIEngine )
+
+#ifdef PANORAMA_USE_S1WRAPPER
+static INetSupport *s_pPanoramaNetSupport = NULL;
+#endif
 
 #ifndef PANORAMA_USE_S1WRAPPER
 
@@ -120,6 +125,7 @@ bool CPanoramaUIEngine::Connect( CreateInterfaceFn factory )
 	g_pEnginesound = ( IEngineSound* )factory( IENGINESOUND_CLIENT_INTERFACE_VERSION, NULL );
 	g_pSoundEmitterSystemBase = (ISoundEmitterSystemBase *)factory( SOUNDEMITTERSYSTEM_INTERFACE_VERSION, NULL );
 	g_pEngineclient = ( IVEngineClient* ) factory( VENGINE_CLIENT_INTERFACE_VERSION, NULL );
+	s_pPanoramaNetSupport = ( INetSupport * ) factory( INETSUPPORT_VERSION_STRING, NULL );
 #endif
 	m_pShaderDeviceMgr = (IShaderDeviceMgr*)factory( SHADER_DEVICE_MGR_INTERFACE_VERSION, NULL );
 
@@ -146,6 +152,9 @@ bool CPanoramaUIEngine::Connect( CreateInterfaceFn factory )
 void CPanoramaUIEngine::Disconnect()
 {
 	ShutdownUIEngine();
+#ifdef PANORAMA_USE_S1WRAPPER
+	s_pPanoramaNetSupport = NULL;
+#endif
 	BaseClass::Disconnect();
 }
 
@@ -169,28 +178,56 @@ bool launcher_keypair_verifymsg( const byte *pubData, int cbData, const byte *pu
 extern bool( *g_pfnPanoramaResourceFileIntegrityCheck )( CUtlBuffer &bufFileData, void *&pvResourceData, int &numResourceBytes );
 static bool PanoramaResourceFileIntegrityCheck( CUtlBuffer &bufFileData, void *&pvResourceData, int &numResourceBytes )
 {
-	// File layout expected:
-	// 4-bytes of the header 'P' 'A' 'N' 1
-	// 256 bytes of digest signature
-	// [zipblob]
-	// 1-byte of the version (same as in the header, but this byte is included in the digest)
+	// Both versions sign everything after the 512-byte RSA signature.
+	// V1: PAN1, signature, ZIP, version.
+	// V2: PAN2, signature, ZIP, little-endian engine build, version.
 	const int numSignatureDigestBytes = 512;
-	if ( bufFileData.TellPut() < 64 + numSignatureDigestBytes )
+	const int numHeaderBytes = 4;
+	const int numFileBytes = bufFileData.TellPut() - bufFileData.TellGet();
+	pvResourceData = NULL;
+	numResourceBytes = 0;
+	if ( numFileBytes < 64 + numSignatureDigestBytes )
 		return false;
 
-	char chHeader[4] = {'P', 'A', 'N', PANORAMA_ZIPFILE_VERSION };
-	if ( memcmp( bufFileData.Base(), chHeader, 4 ) )
+	const byte *pFileData = ( const byte * ) bufFileData.PeekGet();
+	if ( memcmp( pFileData, "PAN", 3 ) )
 		return false;
-	if ( ( ( char * ) bufFileData.Base() )[ bufFileData.TellPut() - 1 ] != PANORAMA_ZIPFILE_VERSION )
+	const byte nVersion = pFileData[3];
+	if ( nVersion != PANORAMA_ZIPFILE_VERSION && nVersion != PANORAMA_ZIPFILE_VERSION_SIGNED_BUILD )
+		return false;
+	if ( pFileData[ numFileBytes - 1 ] != nVersion )
 		return false;
 
-	pvResourceData = ( ( char * ) bufFileData.Base() ) + 4 + numSignatureDigestBytes;
-	numResourceBytes = bufFileData.TellPut() - 4 - numSignatureDigestBytes - 1;
+	const bool bSignedBuild = ( nVersion == PANORAMA_ZIPFILE_VERSION_SIGNED_BUILD );
+	const int numTrailerBytes = bSignedBuild ? 5 : 1;
+	if ( bSignedBuild )
+	{
+		if ( numFileBytes < 64 + numSignatureDigestBytes + numTrailerBytes )
+			return false;
+		const byte *pBuild = pFileData + numFileBytes - numTrailerBytes;
+		const uint32 unResourceBuild = uint32( pBuild[0] ) | ( uint32( pBuild[1] ) << 8 ) |
+			( uint32( pBuild[2] ) << 16 ) | ( uint32( pBuild[3] ) << 24 );
+		if ( !s_pPanoramaNetSupport || unResourceBuild != uint32( s_pPanoramaNetSupport->GetEngineBuildNumber() ) )
+			return false;
+	}
 
-	const byte CertificateData[] = {
+	static const byte CertificateDataV1[] = {
 #include "../../devtools/bin/certificates/panoramapack.public.h"
 	};
-	return launcher_keypair_verifymsg( ( const byte * ) pvResourceData, numResourceBytes + 1, CertificateData, sizeof( CertificateData ), ( const byte * )( ( ( char * ) bufFileData.Base() ) + 4 ), numSignatureDigestBytes );
+	static const byte CertificateDataV2[] = {
+#include "../../devtools/bin/certificates/panoramapack_v2.public.h"
+	};
+	const byte *pCertificateData = bSignedBuild ? CertificateDataV2 : CertificateDataV1;
+	const int numCertificateBytes = bSignedBuild ? sizeof( CertificateDataV2 ) : sizeof( CertificateDataV1 );
+	const byte *pSignedData = pFileData + numHeaderBytes + numSignatureDigestBytes;
+	const int numSignedBytes = numFileBytes - numHeaderBytes - numSignatureDigestBytes;
+	if ( !launcher_keypair_verifymsg( pSignedData, numSignedBytes, pCertificateData, numCertificateBytes,
+		pFileData + numHeaderBytes, numSignatureDigestBytes ) )
+		return false;
+
+	pvResourceData = ( byte * ) pSignedData;
+	numResourceBytes = numSignedBytes - numTrailerBytes;
+	return true;
 }
 
 static void PanoramaReleaseMaterialSystemObjects( int nChangeFlags )

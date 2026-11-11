@@ -235,8 +235,9 @@ static const DeathNoticeEventWeaponRename sRenames[] = {
 	{ "molotov_projectile_impact", "inferno" },
 };
 
-static panorama::CImagePanel *UpdateDeathNoticeIcon( panorama::CPanel2D *pParent, const char *pchID, const char *pchFilename, bool bVisible )
+static panorama::CImagePanel *UpdateInAirDeathNoticeIcon( panorama::CPanel2D *pParent, bool bVisible )
 {
+	const char *pchID = "CSGO2019InAirIcon";
 	panorama::CImagePanel *pIcon = panorama::panel_cast< panorama::CImagePanel * >( pParent->FindChild( pchID ) );
 	if ( !pIcon )
 	{
@@ -244,7 +245,7 @@ static panorama::CImagePanel *UpdateDeathNoticeIcon( panorama::CPanel2D *pParent
 		pIcon->AddClass( "DeathNoticeIcon" );
 		pIcon->SetScaling( panorama::k_EImageScalingStretchBothToFitPreserveAspectRatio );
 		pIcon->SetAlignment( panorama::k_EImageHorizontalAlignmentCenter, panorama::k_EImageVerticalAlignmentCenter );
-		pIcon->SetImage( CFmtStr( "file://{images}/icons/csgo2019_killfeed/%s", pchFilename ).Get(), nullptr, false, 24, 24 );
+		pIcon->SetImage( "file://{images}/hud/deathnotice/inair.svg", nullptr, false, 24, 24 );
 	}
 	// Notices are reused; collapse inactive icons so old events leave no gaps.
 	pIcon->SetVisible( bVisible );
@@ -556,9 +557,12 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 	panorama::CImagePanel *pWeaponIcon = panorama::panel_cast< panorama::CImagePanel * >( pDeathNotice->RequireChildInLayoutFile( "Weapon" ) );
 	pWeaponIcon->SetImageJS( szWeaponPath );
 
-	// Extend the 2019 snippet without replacing its packed layout or styles.
+	// Legacy owns the normal icons and their paths in huddeathnotice.xml.
+	// Official client.dll RVA 518800 only sets their notice classes (noscope,
+	// through-smoke, attacker-blind, DeathNoticeFlashbang); do not duplicate
+	// those images. The in-air indicator is our sole additional icon.
 	panorama::CPanel2D *pIconParent = pWeaponIcon->GetParent();
-	panorama::CImagePanel *pInAirIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019InAirIcon", "inair.svg", bInAir );
+	panorama::CImagePanel *pInAirIcon = UpdateInAirDeathNoticeIcon( pIconParent, bInAir );
 	// Raise the wing above the weapon while keeping the notice's occupied height.
 	panorama::CUILength inAirLeft( 2.0f, panorama::CUILength::k_EUILengthLength );
 	panorama::CUILength inAirTop( -8.0f, panorama::CUILength::k_EUILengthLength );
@@ -566,16 +570,6 @@ void CCSGO_HudDeathNotice::OnPlayerDeath( IGameEvent *event )
 	panorama::CUILength inAirBottom( 6.0f, panorama::CUILength::k_EUILengthLength );
 	pInAirIcon->AccessStyle()->SetMargin( inAirLeft, inAirTop, inAirRight, inAirBottom );
 	pIconParent->MoveChildBefore( pInAirIcon, pWeaponIcon );
-	panorama::CImagePanel *pNoScopeIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019NoScopeIcon", "noscope.svg", bNoScope );
-	panorama::CImagePanel *pSmokeIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019ThroughSmokeIcon", "smoke_kill.svg", bThroughSmoke );
-	panorama::CImagePanel *pBlindIcon = UpdateDeathNoticeIcon( pIconParent, "CSGO2019AttackerBlindIcon", "blind_kill.svg", bAttackerBlind );
-	pIconParent->MoveChildAfter( pNoScopeIcon, pWeaponIcon );
-	pIconParent->MoveChildAfter( pSmokeIcon, pNoScopeIcon );
-	pIconParent->MoveChildAfter( pBlindIcon, pSmokeIcon );
-
-	panorama::CPanel2D *pAssistParent = pAssisterLabel->GetParent();
-	panorama::CImagePanel *pFlashIcon = UpdateDeathNoticeIcon( pAssistParent, "CSGO2019FlashAssistIcon", "flashbang_assist.svg", bAssistedFlash && nAssister > 0 );
-	pAssistParent->MoveChildAfter( pFlashIcon, pAssisterLabel );
 	
 	// Change death notice style
 	pDeathNotice->SetHasClass( k_symDeathNoticeVictim, isVictim );

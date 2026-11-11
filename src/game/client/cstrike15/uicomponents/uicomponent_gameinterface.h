@@ -14,6 +14,8 @@ class CUiComponent_GameInterface : public CUiComponentGlobalInstanceHelper< CUiC
 	UI_COMPONENT_DECLARE_GLOBAL_INSTANCE_ONLY( CUiComponent_GameInterface );
 
 public:
+	void Tick() OVERRIDE;
+	void OnEngineSoundSystemsRunning();
 #define UI_COMPONENT_FUNCTIONLIST_ELEMENT( returntype, fnname ) UI_COMPONENT_FUNCTION( returntype, fnname );
 #include "uicomponent_gameinterface.functions.inc"
 #undef UI_COMPONENT_FUNCTIONLIST_ELEMENT
@@ -21,4 +23,7 @@ public:
 	// UI Preferences access
 	char const * GetSettingString( char const *szSettingKey );
 	void SetSettingString( char const *szSettingKey, char const *szSettingValue );
+
+private:
+	int m_nEngineSoundSystemsRunning;
 };
