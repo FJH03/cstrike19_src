@@ -16167,7 +16167,21 @@ void CCSPlayer::ModifyOrAppendCriteria( AI_CriteriaSet& set )
 	// Fix up the model name for rule matching
 	char modelName[MAX_PATH];
 
-	if( HasHeavyAssaultSuit() )
+	// Official Legacy server 104840F6: a character's vo_prefix takes
+	// precedence over the model/heavy-suit fallback for response rules.
+	const char *pszVoicePrefix = NULL;
+	if ( m_nCharacterDefIndex > 0 )
+	{
+		const CEconItemDefinition *pDefinition = GetItemSchema()->GetItemDefinition( m_nCharacterDefIndex );
+		if ( pDefinition && pDefinition->GetRawDefinition() )
+			pszVoicePrefix = pDefinition->GetRawDefinition()->GetString( "vo_prefix", NULL );
+	}
+
+	if ( pszVoicePrefix && pszVoicePrefix[0] )
+	{
+		V_strncpy( modelName, pszVoicePrefix, sizeof( modelName ) );
+	}
+	else if( HasHeavyAssaultSuit() )
 	{
 		// HACK: If we have the heavy assault suit, use the default model for our team
 		V_FileBase( PlayerModelInfo::GetPtr()->GetClassModelPath( m_iClass ), modelName, sizeof( modelName ) );
