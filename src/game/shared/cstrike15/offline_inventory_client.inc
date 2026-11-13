@@ -73,12 +73,6 @@ typedef uint32 (__cdecl *OfflineO1)( uint32, const void *, uint32, void *, uint3
 #include "offline_inventory_attributes.inc"
 #include "offline_inventory_stattrak_counts.inc"
 
-struct OfflineStatTrakEarning
-{
-	uint64 session, item;
-	uint32 sequence, definition, scoreType, amount;
-};
-
 struct OfflineInventoryDelete
 {
 	uint64 id;
@@ -137,7 +131,6 @@ public:
 		// Network commands are reliable, but retaining the event until the durable
 		// ledger accepts it also handles a temporarily unavailable save directory.
 		m_StatTrakEarnings.push_back(earned);
-		SaveStatTrakEarnings();
 	}
 	void PrintTransaction() const
 	{
@@ -262,7 +255,36 @@ public:
 	virtual void LevelInitPreEntity() OVERRIDE { ++m_unSprayWorld; m_SprayTraceIDs.clear(); AbandonSprayTrace(); m_RetiredServerItems.RemoveAll(); }
 	virtual void LevelShutdownPreEntity() OVERRIDE { ++m_unSprayWorld; m_SprayTraceIDs.clear(); AbandonSprayTrace(); m_RetiredServerItems.RemoveAll(); }
 
+	virtual void Shutdown() OVERRIDE
+	{
+		// The client inventory is still live here. Join the last writer before
+		// client teardown, including earnings queued since that writer started.
+		for ( int failures=0; !m_StatTrakEarnings.empty() && failures<8; )
+		{
+			if ( (m_StatTrakSave.Active() || StartStatTrakSave()) && FinishStatTrakSave(true)==COfflineStatTrakSave::Saved )
+				failures=0;
+			else
+			{
+				++failures;
+				if ( failures<8 ) ThreadSleep(250);
+			}
+		}
+		if ( !m_StatTrakEarnings.empty() )
+			Warning("[offline inventory] could not save %u pending StatTrak earnings before shutdown\n",uint32(m_StatTrakEarnings.size()));
+	}
+
 	virtual void Update( float ) OVERRIDE
+	{
+		// The inventory pump also takes the ledger lock for SOs, swaps and
+		// deletions. Let it resume only once our writer has released that lock.
+		if ( m_StatTrakSave.Active() && FinishStatTrakSave(false)==COfflineStatTrakSave::Pending ) return;
+		UpdateInventory();
+		if ( !m_StatTrakEarnings.empty() && Plat_FloatTime()>=m_flCountRetry && !StartStatTrakSave() )
+			RetryStatTrakSave();
+	}
+
+private:
+	void UpdateInventory()
 	{
 		if ( !GetModuleHandleA("offline_steam_x64.dll") || !steamapicontext
 			|| !steamapicontext->SteamUser() || !steamapicontext->SteamClient()
@@ -325,7 +347,6 @@ public:
 			if ( header > received-8 ) continue;
 			Handle(type & 0x7fffffffu, packet.Base()+8+header, received-8-header);
 		}
-		SaveStatTrakEarnings();
 		RefreshStatTrakCounts(now,messages<64 || !m_pGC->IsMessageAvailable(&size));
 		// Finish the newly awarded souvenir's planned stickers through the same
 		// serialized backend mailbox. Reserved tool IDs make these internal
@@ -493,7 +514,7 @@ private:
 	{
 		if ( !drained || !m_bReady || !m_bDeleteRecoveryLoaded || m_flBridgeReady<=0 || now<m_flBridgeReady || now<m_flCountRefresh
 			|| m_Transaction.Active() || m_Sticker.Active() || m_Name.Active() || m_Swap.Active()
-			|| m_Delete.Active() || m_Spray.Active() || m_StorePurchase.Active() || m_Commands.Count()
+			|| m_Delete.Active() || m_Spray.Active() || m_StorePurchase.Active() || m_Commands.Count() || !m_StatTrakEarnings.empty()
 			|| (g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt","MOD") && g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt","MOD")) ) return;
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
 		const bool pending=m_Counts.HasPendingSwap();
@@ -506,34 +527,44 @@ private:
 		}
 		m_flCountRefresh=now+1;
 	}
-	void SaveStatTrakEarnings()
+	bool StartStatTrakSave()
 	{
-		if ( !m_bDeleteRecoveryLoaded ) return;
-		if ( !m_bReady || m_StatTrakEarnings.empty() || Plat_FloatTime()<m_flCountRetry ) return;
-		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
-		while ( !m_StatTrakEarnings.empty() )
+		if ( !m_bDeleteRecoveryLoaded || !m_bReady || m_StatTrakEarnings.empty() ) return false;
+		const OfflineStatTrakEarning &earned=m_StatTrakEarnings.front();
+		if ( m_Delete.Active() && earned.item==m_Delete.id ) return false;
+		return m_StatTrakSave.Start(m_Counts,earned,CSInventoryManager()->GetLocalCSInventory());
+	}
+	void RetryStatTrakSave()
+	{
+		const double now=Plat_FloatTime();
+		if ( now>=m_flCountWarning )
 		{
-			const OfflineStatTrakEarning earned=m_StatTrakEarnings.front();
-			if ( m_Delete.Active() && earned.item==m_Delete.id ) return;
-			uint32 count=0;
-			if ( !m_Counts.Increment(earned.item,earned.definition,earned.scoreType,earned.session,earned.sequence,earned.amount,inventory,count) )
-			{
-				if ( Plat_FloatTime()>=m_flCountWarning )
-				{
-					Warning("[offline inventory] StatTrak save pending item=%llu; no acknowledgement sent\n",earned.item);
-					m_flCountWarning=Plat_FloatTime()+5;
-				}
-				m_flCountRetry=Plat_FloatTime()+0.25;
-				return;
-			}
-			m_StatTrakEarnings.erase(m_StatTrakEarnings.begin());
-			// The server ignores an older acknowledgement if a newer kill has
-			// already advanced its weapon. Replayed events do not earn twice.
+			Warning("[offline inventory] StatTrak save pending item=%llu; no acknowledgement sent\n",m_StatTrakEarnings.front().item);
+			m_flCountWarning=now+5;
+		}
+		m_flCountRetry=now+0.25;
+	}
+	COfflineStatTrakSave::Result FinishStatTrakSave( bool shuttingDown )
+	{
+		OfflineStatTrakCount committed;
+		const COfflineStatTrakSave::Result result=m_StatTrakSave.Finish(committed,shuttingDown);
+		if ( result!=COfflineStatTrakSave::Saved )
+		{
+			if ( result==COfflineStatTrakSave::Failed && !shuttingDown ) RetryStatTrakSave();
+			return result;
+		}
+		const OfflineStatTrakEarning earned=m_StatTrakEarnings.front();
+		Assert(earned.item==committed.id);
+		m_StatTrakEarnings.erase(m_StatTrakEarnings.begin());
+		m_flCountRetry=0;
+		if ( !shuttingDown )
+		{
+			m_Counts.PublishIncrement(CSInventoryManager()->GetLocalCSInventory(),committed);
 			if ( engine->IsInGame() && !engine->IsPlayingDemo() )
-				engine->ServerCmd(CFmtStr("csgo2019_inventory_stattrak_saved %llu %u %llu %u",earned.session,earned.sequence,earned.item,count));
+				engine->ServerCmd(CFmtStr("csgo2019_inventory_stattrak_saved %llu %u %llu %u",earned.session,earned.sequence,earned.item,committed.value));
 			NotifyOfflineInventoryUI();
 		}
-		m_flCountRetry=0;
+		return result;
 	}
 	bool RejectBusy()
 	{
@@ -840,6 +871,7 @@ private:
 	double m_flRetiredServerItem;
 	OfflineStatTrakSwap m_Swap;
 	COfflineInventoryCounts m_Counts;
+	COfflineStatTrakSave m_StatTrakSave;
 	std::vector<OfflineStatTrakEarning> m_StatTrakEarnings;
 	double m_flCountRetry, m_flCountWarning, m_flCountRefresh;
 	COfflineInventoryTransaction m_Transaction;

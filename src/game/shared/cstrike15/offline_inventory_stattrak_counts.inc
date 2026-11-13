@@ -1,5 +1,17 @@
 // Account-local counters. The runtime's inventory file is only read; all earned
 // values and in-flight swap recovery data live in this independently locked file.
+struct OfflineStatTrakEarning
+{
+	uint64 session, item;
+	uint32 sequence, definition, scoreType, amount;
+};
+
+struct OfflineStatTrakSaveRequest
+{
+	OfflineStatTrakEarning earned;
+	OfflineStatTrakCount identity, raw;
+};
+
 class COfflineInventoryCounts
 {
 	class Lock
@@ -8,11 +20,11 @@ class COfflineInventoryCounts
 		OVERLAPPED overlap;
 		bool locked;
 	public:
-		Lock( const char *path ) : file(INVALID_HANDLE_VALUE),locked(false)
+		Lock( const char *path, bool wait=true ) : file(INVALID_HANDLE_VALUE),locked(false)
 		{
 			V_memset(&overlap,0,sizeof(overlap));
 			file=CreateFileA(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
-			if ( file!=INVALID_HANDLE_VALUE ) locked=LockFileEx(file,LOCKFILE_EXCLUSIVE_LOCK,0,MAXDWORD,MAXDWORD,&overlap)!=0;
+			if ( file!=INVALID_HANDLE_VALUE ) locked=LockFileEx(file,LOCKFILE_EXCLUSIVE_LOCK | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY),0,MAXDWORD,MAXDWORD,&overlap)!=0;
 		}
 		~Lock()
 		{
@@ -288,28 +300,42 @@ public:
 		}
 		return changed;
 	}
-	bool Increment( uint64 id, uint32 definition, uint32 type, uint64 session, uint32 sequence, uint32 amount,
-		CPlayerInventory *inventory, uint32 &out )
+	bool PrepareIncrement( const OfflineStatTrakEarning &earned, CPlayerInventory *inventory, OfflineStatTrakSaveRequest &request )
 	{
-		if ( !Initialize() || !inventory || !session || !sequence || !amount ) return false;
-		CEconItem *data=inventory->GetSOCDataForItem(id); if ( !data ) return false;
-		CSOEconItem item; data->SerializeToProtoBufItem(item); OfflineStatTrakCount identity;
-		if ( !Identity(item,identity) || identity.id!=id || identity.definition!=definition || identity.type!=type ) return false;
-		Lock lock(m_LockPath); OfflineStatTrakCountsState state;
+		if ( !Initialize() || !inventory || !earned.session || !earned.sequence || !earned.amount ) return false;
+		CEconItem *data=inventory->GetSOCDataForItem(earned.item); if ( !data ) return false;
+		CSOEconItem item; data->SerializeToProtoBufItem(item);
+		if ( !Identity(item,request.identity) || request.identity.id!=earned.item
+			|| request.identity.definition!=earned.definition || request.identity.type!=earned.scoreType ) return false;
+		request.earned=earned;
+		const OfflineStatTrakCount *raw=Raw(earned.item);
+		request.raw=raw ? *raw : OfflineStatTrakCount();
+		return true;
+	}
+	COfflineInventoryCounts SaveStore() const { return COfflineInventoryCounts(m_Account,m_Path,m_BackendPath); }
+	bool SaveIncrement( const OfflineStatTrakSaveRequest &request, OfflineStatTrakCount &committed )
+	{
+		const OfflineStatTrakEarning &earned=request.earned;
+		const uint64 id=earned.item;
+		OfflineStatTrakCount identity=request.identity;
+		Lock lock(m_LockPath,false); OfflineStatTrakCountsState state;
 		if ( !lock.Good() || !ReadState(state) ) return false;
 		if ( const OfflineStatTrakCount *record=state.Find(id) ) { if ( !record->SameItem(identity) ) return false; identity=*record; }
-		else if ( const OfflineStatTrakCount *raw=Raw(id) ) { if ( !raw->SameItem(identity) ) return false; identity=*raw; }
+		else if ( request.raw.id ) { if ( !request.raw.SameItem(identity) ) return false; identity=request.raw; }
 		OfflineStatTrakReceipt saved,unused; bool tool=false;
 		if ( !Backend(id,0,0,saved,unused,tool) || !ReceiptMatches(identity,saved) ) return false;
 		const bool inSwap=state.swap.Active() && (id==state.swap.first || id==state.swap.second);
 		const uint32 swappedBase=id==state.swap.first ? state.swap.beforeSecond : state.swap.beforeFirst;
 		if ( saved.count!=identity.base && (!inSwap || saved.count!=swappedBase) ) return false;
-		const int result=state.Increment(identity,session,sequence,amount,out);
+		uint32 count=0;
+		const int result=state.Increment(identity,earned.session,earned.sequence,earned.amount,count);
 		if ( !result || (result==1 && !SaveState(state)) ) return false;
-		const OfflineStatTrakCount *committed=state.Find(id);
-		if ( !committed ) return false;
-		out=committed->value; Publish(inventory,*committed); return true;
+		const OfflineStatTrakCount *record=state.Find(id);
+		if ( !record ) return false;
+		committed=*record;
+		return true;
 	}
+	void PublishIncrement( CPlayerInventory *inventory, const OfflineStatTrakCount &committed ) const { Publish(inventory,committed); }
 	bool RemoveDeleted( uint64 id )
 	{
 		if ( !OfflineStatTrakCountsState::RealID(id) || !Initialize() ) return false;
@@ -382,5 +408,56 @@ public:
 		// The caller has drained the bridge and GC before recovery. A surviving
 		// tool with both original raw counters proves the prepared swap did not run.
 		return CancelSwap(pending.tool,pending.first,pending.second);
+	}
+};
+
+// The job owns its store and immutable request. Only the main thread publishes
+// the result, after joining the worker and confirming the atomic save.
+class COfflineStatTrakSave
+{
+	struct Job
+	{
+		COfflineInventoryCounts store;
+		const OfflineStatTrakSaveRequest request;
+		OfflineStatTrakCount committed;
+		bool saved;
+		Job( const COfflineInventoryCounts &counts, const OfflineStatTrakSaveRequest &value )
+			: store(counts.SaveStore()), request(value), saved(false) {}
+	};
+	Job *m_pJob;
+	ThreadHandle_t m_hThread;
+	COfflineStatTrakSave( const COfflineStatTrakSave & ) = delete;
+	COfflineStatTrakSave &operator=( const COfflineStatTrakSave & ) = delete;
+	static uintp Run( void *param )
+	{
+		Job *job=static_cast<Job *>(param);
+		job->saved=job->store.SaveIncrement(job->request,job->committed);
+		return 0;
+	}
+public:
+	enum Result { Pending, Saved, Failed };
+	COfflineStatTrakSave() : m_pJob(NULL), m_hThread(NULL) {}
+	bool Active() const { return m_hThread!=NULL; }
+	bool Start( COfflineInventoryCounts &counts, const OfflineStatTrakEarning &earned, CPlayerInventory *inventory )
+	{
+		OfflineStatTrakSaveRequest request;
+		if ( Active() || !counts.PrepareIncrement(earned,inventory,request) ) return false;
+		m_pJob=new Job(counts,request);
+		m_hThread=CreateSimpleThread(Run,m_pJob,0u);
+		if ( m_hThread ) return true;
+		delete m_pJob;
+		m_pJob=NULL;
+		return false;
+	}
+	Result Finish( OfflineStatTrakCount &committed, bool wait=false )
+	{
+		if ( !Active() || !ThreadJoin(m_hThread,wait ? TT_INFINITE : 0) ) return Pending;
+		const Result result=m_pJob->saved ? Saved : Failed;
+		if ( result==Saved ) committed=m_pJob->committed;
+		ReleaseThreadHandle(m_hThread);
+		delete m_pJob;
+		m_hThread=NULL;
+		m_pJob=NULL;
+		return result;
 	}
 };
