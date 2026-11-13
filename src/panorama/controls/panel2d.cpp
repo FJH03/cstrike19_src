@@ -429,6 +429,7 @@ void CPanel2D::SetupJavascriptObjectTemplate()
 	RegisterJSMethod( "LoadLayoutFromStringAsync", PANORAMA_DELEGATE( &CPanel2D::LoadLayoutFromStringAsync ) );
 	RegisterJSMethod( "LoadLayoutAsync", PANORAMA_DELEGATE( &CPanel2D::LoadLayoutAsync ) );
 	RegisterJSMethod( "BLoadLayoutSnippet", PANORAMA_DELEGATE( &CPanel2D::BLoadLayoutSnippet ) );
+	RegisterJSMethod( "BHasLayoutSnippet", PANORAMA_DELEGATE( &CPanel2D::BHasLayoutSnippet ) );
 	RegisterJSMethod( "BCreateChildren", PANORAMA_DELEGATE( &CPanel2D::BCreateChildren ) );
 	RegisterJSMethod( "SetTopOfInputContext", PANORAMA_DELEGATE( &CPanel2D::SetTopOfInputContext ) );
 

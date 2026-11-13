@@ -22,6 +22,7 @@ class CUiComponent_CompetitiveMatch : public CUiComponentGlobalInstanceHelper< C
 
 public:
 	void HasOngoingMatch( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetRotatingOfficialMapGroupCurrentState( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void ActionReconnectToOngoingMatch( const v8::FunctionCallbackInfo< v8::Value > &args );	// [TODO RE]
 	void ActionAbandonOngoingMatch( const v8::FunctionCallbackInfo< v8::Value > &args );		// [TODO RE]
 	void ActionMatchmaking( const v8::FunctionCallbackInfo< v8::Value > &args );				// [TODO RE]

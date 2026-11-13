@@ -1690,6 +1690,13 @@ bool CUI_ItemPreviewPanel::LaunchPanelHelper_Manifest( CEconItemView *pEquippedI
 	// record UI events - TODO - do we still need this, and if so, should this be modified or updated here (taken from SF WeaponPreviewPanel
 	if ( pEquippedItem )
 	{
+		const CEconItemDefinition *pDefinition = pEquippedItem->GetStaticData();
+		if ( pDefinition && pDefinition->GetRawDefinition() )
+		{
+			m_bIsPlayerPanel = !V_strcmp(
+				pDefinition->GetRawDefinition()->GetString( "item_sub_position", "" ), "customplayer" );
+		}
+
 		//[OGS] UIEvent, Inspect. Categorized by player state, coarse item type.
 // 		if ( !engine->IsConnected() )
 // 		{
@@ -1917,7 +1924,7 @@ bool CUI_ItemPreviewPanel::InitSceneModels( CEconItemView *pEquippedItem, const 
 					pszItem = bUsePedestalModel ? pEquippedItem->GetPedestalDisplayModel() : pEquippedItem->GetPlayerDisplayModel();
 					int iModelIndex = pScene->AddMergeMDL( pszItem, pEquippedItem ? szEconItemOrMDLName : NULL, pEquippedItem, NULL, true, m_econItemTextureSize );
 
-					if ( iModelIndex >= 0 )
+					if ( iModelIndex >= 0 && !m_bIsPlayerPanel )
 					{
 						pScene->SetMainMDL( iModelIndex );
 					}

@@ -312,7 +312,12 @@ CImageDecodeWorkThreadPool::CImageDecodeWorkThreadPool()
 	{
 		m_pWorkThreads[i] = new CImageDecodeThread( this );
 		m_pWorkThreads[i]->SetName( "Panorama Image Decode" );
+#ifdef _WIN64
+		// Cairo and Pixman can exceed 64 KiB when rasterizing SVGs on x64.
+		m_pWorkThreads[i]->Start( 128 * 1024 );
+#else
 		m_pWorkThreads[i]->Start( 64 * 1024 );
+#endif
 #ifdef PANORAMA_USE_S1WRAPPER
 		ThreadSetDebugName( m_pWorkThreads[i]->GetThreadHandle(), "Panorama Image Decode" );
 #endif

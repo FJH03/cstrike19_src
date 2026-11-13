@@ -3,6 +3,7 @@
 // (matches official build 730 client_panorama.dll; see _official_api_730/SPEC_CompetitiveMatch.md)
 //
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, HasOngoingMatch, "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, GetRotatingOfficialMapGroupCurrentState, "Returns the current map rotation schedule, if available." )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionReconnectToOngoingMatch, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionAbandonOngoingMatch, "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT_RAW( void, ActionMatchmaking, "" )

@@ -59,6 +59,11 @@ void CUiComponent_CompetitiveMatch::HasOngoingMatch( const v8::FunctionCallbackI
 	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), false ) );
 }
 
+void CUiComponent_CompetitiveMatch::GetRotatingOfficialMapGroupCurrentState( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Offline sessions have no rotation schedule. Panorama hides the timer for undefined.
+}
+
 // The remaining tournament / cooldown API is not needed for the main menu; return
 // safe defaults until the official behaviour is reverse-engineered.
 void CUiComponent_CompetitiveMatch::ActionReconnectToOngoingMatch( const v8::FunctionCallbackInfo< v8::Value > &args )	{}

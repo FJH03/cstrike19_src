@@ -3373,7 +3373,7 @@ void JSLanguage( const v8::FunctionCallbackInfo<v8::Value>& args )
 //-----------------------------------------------------------------------------
 // Purpose: Helper for panorama Localize call from JS
 //-----------------------------------------------------------------------------
-void JSLocalize( const v8::FunctionCallbackInfo<v8::Value>& args )
+static void JSLocalizeInternal( const v8::FunctionCallbackInfo<v8::Value>& args, bool bAllowMissingToken )
 {
 	if( args.Length() < 1 )
 	{
@@ -3386,6 +3386,12 @@ void JSLocalize( const v8::FunctionCallbackInfo<v8::Value>& args )
 	if( !pchLocToken )
 	{
 		args.GetIsolate()->ThrowException( v8::String::NewFromUtf8( args.GetIsolate(), "Localize() requires a string as it's first argument" ) );
+		return;
+	}
+
+	if ( bAllowMissingToken && !UILocalize()->PchFindRawString( pchLocToken ) )
+	{
+		args.GetReturnValue().Set( v8::String::Empty( args.GetIsolate() ) );
 		return;
 	}
 
@@ -3423,6 +3429,16 @@ void JSLocalize( const v8::FunctionCallbackInfo<v8::Value>& args )
 	PanoramaTypeToV8Param( pchTitle->String(), &retVal );
 	args.GetReturnValue().Set( retVal );
 	pchTitle->Release();
+}
+
+void JSLocalize( const v8::FunctionCallbackInfo<v8::Value>& args )
+{
+	JSLocalizeInternal( args, false );
+}
+
+void JSLocalizeSafe( const v8::FunctionCallbackInfo<v8::Value>& args )
+{
+	JSLocalizeInternal( args, true );
 }
 
 
@@ -5043,6 +5059,7 @@ void CUIEngine::InitializePanoramaContext( v8::Persistent<v8::Context> *pPersist
 		REGFN( AsyncWebRequest, "Make a web request" );
 		REGFN_NAMED( PanelConstructor, "CreatePanel", "Create a new panel" );
 		REGFN( Localize, "Localize a string" );
+		REGFN( LocalizeSafe, "Localize a string, returning an empty string if the token is missing" );
 		REGFN( Language, "Get the current language" );
 		REGFN( Schedule, "Schedule a function to be called later" );
 		REGFN( CancelScheduled, "Cancelse a scheduled function" );

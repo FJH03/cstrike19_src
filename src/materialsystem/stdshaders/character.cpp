@@ -177,6 +177,11 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 
 	SHADER_INIT_PARAMS()
 	{
+		// A missing decal squash is an identity transform.
+		InitFloatParam( DECAL0SQUASH, params, 1.0f );
+		InitFloatParam( DECAL1SQUASH, params, 1.0f );
+		InitFloatParam( DECAL2SQUASH, params, 1.0f );
+
 		if ( !params[PHONGBOOST]->IsDefined() )
 		{
 			params[PHONGBOOST]->SetFloatValue( 1.0f );

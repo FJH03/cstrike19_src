@@ -42,6 +42,7 @@ UI_SETTINGS_CVAR( ui_nearbylobbies_filter, "survival" );
 UI_SETTINGS_CVAR( ui_playsettings_mode_official_dz, "survival" );
 UI_SETTINGS_CVAR_ALIAS_NAME( ui_playsettings_mode_official, ui_playsettings_mode_official_dz );
 UI_SETTINGS_CVAR( ui_playsettings_mode_listen, "casual" );
+UI_SETTINGS_CVAR( ui_playsettings_custom_preset, "" );
 
 // Preference per game mode of mapgroups to play on official servers
 // extern ConVar player_competitive_maplist;
