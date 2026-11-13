@@ -382,6 +382,7 @@ void CPanel2D::SetupJavascriptObjectTemplate()
 	RegisterJSMethod( "AddClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::AddClass, const char* ) );
 	RegisterJSMethod( "RemoveClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::RemoveClass, const char* ) );
 	RegisterJSMethod( "BHasClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::BHasClass, const char* ) );
+	RegisterJSMethod( "BAscendantHasClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::BAscendantHasClass, const char* ) );
 	RegisterJSMethod( "SetHasClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::SetHasClass, const char*, bool ) );
 	RegisterJSMethod( "ToggleClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::ToggleClass, const char* ) );
 	RegisterJSMethod( "SwitchClass", PANORAMA_DELEGATE_RESOLVE( &CPanel2D::SwitchClass, const char*, const char* ) );

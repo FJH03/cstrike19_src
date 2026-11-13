@@ -55,6 +55,7 @@
 
 #if defined ( PANORAMA_ENABLE ) && defined ( CLIENT_DLL )
 #include "uicomponents/uicomponent_inventory.h"
+#include "uicomponents/uicomponent_gamestate.h"
 #include "panorama/csgo_globalpopups.h"
 #include "panorama/ui_popup_manager.h"
 #include "panorama/popups/ui_popup_generic.h"
@@ -1911,6 +1912,10 @@ const CEconItemView * CEconItemView::FindOrCreateEconItemViewForItemID( uint64 u
 #if defined ( PANORAMA_ENABLE )
 	if ( GameUI().IsPanoramaEnabled() )
 	{
+		// Match lineup IDs carry the definition and paint, but refer to private snapshots.
+		if ( ( uiItemId >> 56 ) == 0xF1 )
+			return CUiComponent_GameState::GetInstance()->FindEndOfMatchLineupItem( uiItemId );
+
 		if ( CombinedItemIdIsDefIndexAndPaint( uiItemId ) )
 		{
 			uint16 iPaintIndex = CombinedItemIdGetPaint( uiItemId );

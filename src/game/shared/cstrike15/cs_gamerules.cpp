@@ -11744,6 +11744,8 @@ void ServerThinkReplayUploader()
 	{
 	}
 
+	#include "cs_endofmatch_players.inc"
+
 	void CCSGameRules::GoToIntermission( bool bAbortedMatch )
 	{
 		Msg( "Going to intermission...\n" );
@@ -11759,6 +11761,8 @@ void ServerThinkReplayUploader()
 		{
 			engine->StopClientsHltvReplay();
 		}
+
+		SendEndOfMatchPlayers( *this );
 
 		bool bAnnounceNextMap = true;
 		bool bDoGenericRewardMatchEndDrops = true;

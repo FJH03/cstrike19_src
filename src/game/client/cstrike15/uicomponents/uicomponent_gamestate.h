@@ -12,6 +12,8 @@
 #include "panorama/csgo_endofmatch.h"
 #include "c_cs_playerresource.h"
 
+class CCSUsrMsg_EndOfMatchAllPlayersData;
+
 #if defined ( PANORAMA_ENABLE )
 	DECLARE_PANORAMA_EVENT1( GameState_UpdatePlayer, int );
 	DECLARE_PANORAMA_EVENT1( GameState_UpdateAllPlayers, bool );
@@ -163,6 +165,11 @@ public:
 	void GetTimeDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args );
 	void GetScoreDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args );
 	void GetMatchEndWinDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args );
+	void GetAllPlayersMatchDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args );
+	const char *GetAccoladeLocalizationString( int nAccolade );
+	void SetEndOfMatchLineup( const CCSUsrMsg_EndOfMatchAllPlayersData &msg );
+	bool HasEndOfMatchLineup() const;
+	const CEconItemView *FindEndOfMatchLineupItem( uint64 nItemID ) const;
 	
 #endif
 

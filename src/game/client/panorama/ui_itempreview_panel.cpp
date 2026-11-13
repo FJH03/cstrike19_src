@@ -423,6 +423,7 @@ void CUI_ItemPreviewPanel::SetupJavascriptObjectTemplate()
 	RegisterJSMethod( "ClearActivityModifiers", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::ClearActivityModifiers ) );
 	RegisterJSMethod( "ResetActivityModifiers", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::ClearActivityModifiers ) );
 	RegisterJSMethod( "PlayActivity", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::PlayActivity ) );
+	RegisterJSMethod( "TriggerSlowmo", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::TriggerSlowmo ) );
 	RegisterJSMethod( "SaveLightingState", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::SaveLightingState ) );
 	RegisterJSMethod( "RestoreLightingState", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::RestoreLightingState ) );
 	RegisterJSMethod( "QueueSequence", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::QueueSequence ) );
@@ -4263,6 +4264,15 @@ bool CUI_ItemPreviewPanel::PlayActivity( const char *activity, bool immediate )
 		return true;
 	}
 	return false;
+}
+
+bool CUI_ItemPreviewPanel::TriggerSlowmo( float flFreeze, float flUnfreeze )
+{
+	if ( !m_pItemPreviewRenderer )
+		return false;
+
+	m_pItemPreviewRenderer->TriggerSlowmo( flFreeze, flUnfreeze );
+	return true;
 }
 
 bool CUI_ItemPreviewPanel::ResetAnimation( bool bResetUsingManifest )

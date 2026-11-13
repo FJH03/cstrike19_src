@@ -2192,9 +2192,9 @@ bool CHLClient::IN_IsKeyDown( const char *name, bool& isdown )
 //-----------------------------------------------------------------------------
 void CHLClient::IN_PreKeyEvent( int eventcode, ButtonCode_t keynum, const char *pszCurrentBinding )
 {
-#ifdef PANORAMA_ENABLE
-// 	extern void PanoramaPreKeyEventHandlerForLobbyVoice( int eventcode, ButtonCode_t keynum, const char *pszCurrentBinding );
-// 	PanoramaPreKeyEventHandlerForLobbyVoice( eventcode, keynum, pszCurrentBinding );
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+	extern void PanoramaPreKeyEventForEndOfMatch( int down, ButtonCode_t keynum, const char *pszCurrentBinding );
+	PanoramaPreKeyEventForEndOfMatch( eventcode, keynum, pszCurrentBinding );
 #endif
 }
 int CHLClient::IN_KeyEvent( int eventcode, ButtonCode_t keynum, const char *pszCurrentBinding )

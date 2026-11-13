@@ -39,6 +39,8 @@ DEFINE_PANORAMA_EVENT( Scoreboard_OnEndOfMatch );
 
 DECLARE_PANORAMA_EVENT0( EndOfMatch_Survival_Death );
 DEFINE_PANORAMA_EVENT( EndOfMatch_Survival_Death );
+DECLARE_PANORAMA_EVENT0( EndOfMatch_Latch );
+DEFINE_PANORAMA_EVENT( EndOfMatch_Latch );
 
 REGISTER_PANEL2D_FACTORY( CCSGO_EndOfMatch, CSGOEndOfMatch )
 
@@ -80,6 +82,7 @@ CCSGO_EndOfMatch::CCSGO_EndOfMatch( CPanel2D *pParent, const char *pchID )
 
 	RegisterEventHandler( EndOfMatch_Survival_Spectate_Clicked(), this, &CCSGO_EndOfMatch::OnEndOfMatchSurvivalSpectateClicked );
 	RegisterEventHandler( EndOfMatch_Survival_Death(), this, &CCSGO_EndOfMatch::OnEndOfMatchSurvivalDeath );
+	RegisterEventHandler( EndOfMatch_Latch(), this, &CCSGO_EndOfMatch::OnEndOfMatchLatch );
 }
 
 CCSGO_EndOfMatch::~CCSGO_EndOfMatch()
@@ -128,10 +131,12 @@ void CCSGO_EndOfMatch::LevelShutdownPreEntity()
 	CloseEndOfMatch();
 }
 
-// void CCSGO_EndOfMatch::LatchPlayerData( void )
-// {
-// 	CUiComponent_GameState::GetInstance()->Latch();
-// }
+bool CCSGO_EndOfMatch::OnEndOfMatchLatch()
+{
+	if ( m_bOpen )
+		CUiComponent_GameState::GetInstance()->Latch();
+	return true;
+}
 
 void CCSGO_EndOfMatch::SetMouseCapture( bool bVal)
 {
@@ -230,18 +235,20 @@ void CCSGO_EndOfMatch::CloseEndOfMatch( void )
 
 	CCSGO_HudVoiceStatus* pHudVoiceStatus = (CCSGO_HudVoiceStatus *)GetHud().FindElement( "CCSGO_HudVoiceStatus" );
 	CCSGO_HudHealthArmor* pHudHealthArmor = (CCSGO_HudHealthArmor *)GetHud().FindElement( "CCSGO_HudHealthArmor" );
-	if( pHudVoiceStatus && pHudHealthArmor )
+	CPanel2D* pHudParent = pHudHealthArmor ? pHudHealthArmor->GetParent() : CCSGO_Hud::GetInstance();
+	if ( pHudVoiceStatus && pHudParent )
 	{
 		// Move HudVoiceStatus panel back to its normal position in the Hud 
-		CPanel2D* pHudParent = pHudHealthArmor->GetParent();
 		pHudVoiceStatus->SetParent( pHudParent );
 
-		pHudParent->MoveChildBefore( pHudVoiceStatus, pHudHealthArmor );
+		if ( pHudHealthArmor )
+			pHudParent->MoveChildBefore( pHudVoiceStatus, pHudHealthArmor );
 	}
 
 	static const panorama::CPanoramaSymbol k_symEndOfMatchChat( "EndOfMatchChat" );
 	CCSGO_HudChat* pHudChat = (CCSGO_HudChat*)GetHud().FindElement( "CCSGO_HudChat" );
-	pHudChat->RemoveClass( k_symEndOfMatchChat );
+	if ( pHudChat )
+		pHudChat->RemoveClass( k_symEndOfMatchChat );
 
 	if ( CCSGO_SurvivalEndOfMatch* pSurvivalEndOfMatch = m_pSurvivalEndOfMatch.Get() )
 	{
@@ -266,6 +273,10 @@ void CCSGO_EndOfMatch::CloseEndOfMatch( void )
 		m_pScoreboard = nullptr;
 	}
 
+	// The scoreboard and voice panel belong to the HUD and must be moved back first.
+	if ( !pHudVoiceStatus || pHudParent )
+		RequireChildTraverse( "id-eom-chat-and-score" )->RemoveAndDeleteChildren();
+
 	SetVisible( false );
 
 	// Removing chat panel from the input context stack
@@ -286,8 +297,9 @@ void CCSGO_EndOfMatch::OpenEndOfMatch( bool bHardCut )
 
 	m_bOpen = true;
 
-	// Latch scores
-	CUiComponent_GameState::GetInstance()->Latch();
+	const bool bSurvival = CSGameRules()->IsPlayingSurvival();
+	CPanel2D *pLowerLayout = RequireChildTraverse( "id-eom-chat-and-score" );
+	pLowerLayout->RequireLoadLayoutSnippet( bSurvival ? "snippet-eom-lower--survival" : "snippet-eom-lower--default" );
 
 // 		We want chat during end of match
 //	GetHud().DisableHud();
@@ -318,36 +330,41 @@ void CCSGO_EndOfMatch::OpenEndOfMatch( bool bHardCut )
 //	SetMouseCapture( true );
 
 	// force close the scoreboard
-	CCSGO_Scoreboard::GetInstance()->CloseScoreboard();
+	if ( CCSGO_Scoreboard* pScoreboard = CCSGO_Scoreboard::GetInstance() )
+		pScoreboard->CloseScoreboard();
 
 	// Move HudVoiceStatus panel to be part of endofmatch screen so it shows on top of blur
 	CCSGO_HudVoiceStatus* pHudVoiceStatus = (CCSGO_HudVoiceStatus*)GetHud().FindElement( "CCSGO_HudVoiceStatus" );
-	CPanel2D* pEomLayout = FindChildTraverse( "id-eom-chat-container" );
-	if( !pEomLayout )
+	CPanel2D* pEomChat = pLowerLayout->FindChildInLayoutFile( "id-eom-chat-container" );
+	if ( pHudVoiceStatus && pEomChat )
 	{
-		Msg( "Error locating panel id-eom-layout, unable to move HudVoiceStatus to endofmatch screen\n" );
-	}
-	if( pHudVoiceStatus && pEomLayout )
-	{
-		pHudVoiceStatus->SetParent( pEomLayout );
+		pHudVoiceStatus->SetParent( pEomChat );
 	}
 
 	// Set chat panel class so styling can be tailored for endofmatch
 	static const panorama::CPanoramaSymbol k_symEndOfMatchChat( "EndOfMatchChat" );
 	CCSGO_HudChat* pPanHudChat = (CCSGO_HudChat*)GetHud().FindElement( "CCSGO_HudChat" );
-	pPanHudChat->AddClass( k_symEndOfMatchChat );
+	if ( pPanHudChat )
+		pPanHudChat->AddClass( k_symEndOfMatchChat );
 
 	// Move the scoreboard into the End of Match screen
-	CPanel2D* pEomScoreboard = RequireChildTraverse( "id-eom-scoreboard-container" );
-	if ( CSGameRules()->IsPlayingSurvival() )
+	CPanel2D* pEomScoreboard = pLowerLayout->RequireChildTraverse( "id-eom-scoreboard-container" );
+	if ( bSurvival )
 	{
 		m_pSurvivalEndOfMatch = new CCSGO_SurvivalEndOfMatch( pEomScoreboard, "id-eom-survival-panel" );
 	}
 	else
 	{
-		CCSGO_Hud* pHud = CCSGO_Hud::GetInstance();
-		CCSGO_Scoreboard* pScoreboard = panorama::panel_cast< CCSGO_Scoreboard* >( pHud->FindChildTraverse( "Scoreboard" ) );
-		if ( pScoreboard )
+		if ( !CUiComponent_GameState::GetInstance()->HasEndOfMatchLineup() )
+		{
+			pEomScoreboard->SetOpacity( 1.0f );
+			CUtlVector< CPanel2D* > instructions;
+			pLowerLayout->FindChildrenWithClassTraverse( panorama::CPanoramaSymbol( "eom-scoreboard-toggle-instructions" ), &instructions );
+			FOR_EACH_VEC( instructions, i )
+				instructions[i]->SetVisible( false );
+		}
+
+		if ( CCSGO_Scoreboard* pScoreboard = CCSGO_Scoreboard::GetInstance() )
 		{
 			m_pScoreboard = pScoreboard;
 			m_pScoreboardHolder = pScoreboard->GetParent();
@@ -362,7 +379,7 @@ void CCSGO_EndOfMatch::OpenEndOfMatch( bool bHardCut )
 	}
 
 	// Start end of match sequence
-	panorama::DispatchEvent( EndOfMatch_Show(), NULL, bHardCut );
+	panorama::DispatchEvent( EndOfMatch_Show(), this, bHardCut );
 }
 
 

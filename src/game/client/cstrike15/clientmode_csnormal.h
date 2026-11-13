@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -153,6 +153,9 @@ public:
 
 	CUserMessageBinder m_UMCMsgKillCam;
 	CUserMessageBinder m_UMCMsgMatchEndConditions;
+#if defined( PANORAMA_ENABLE )
+	CUserMessageBinder m_UMCMsgEndOfMatchAllPlayersData;
+#endif
 	CUserMessageBinder m_UMCMsgDisconnectToLobby;
 	CUserMessageBinder m_UMCMsgDisconnectToLobby2;
 	CUserMessageBinder m_UMCMsgDisplayInventory;

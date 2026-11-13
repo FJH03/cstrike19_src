@@ -28,6 +28,8 @@
 
 #if defined ( PANORAMA_ENABLE )
 #include "panorama/hud/csgo_hudvoicestatus.h"
+#include "econ_item_view.h"
+#include "google/protobuf/descriptor.h"
 #endif
 
 #include "gameui_util.h"
@@ -42,6 +44,21 @@ EXTERN_RECV_TABLE( DT_CSGameRules );
 // Component instance
 //
 #if defined ( PANORAMA_ENABLE )
+namespace
+{
+	CCSUsrMsg_EndOfMatchAllPlayersData s_EndOfMatchLineup;
+	CUtlMap< uint64, CEconItemView *, int, CDefLess< uint64 > > s_EndOfMatchLineupItems;
+	uint32 s_nNextLineupItem = 0;
+	int s_nLineupTick = -1;
+
+	void ClearEndOfMatchLineup()
+	{
+		s_EndOfMatchLineup.Clear();
+		s_EndOfMatchLineupItems.PurgeAndDeleteElements();
+		s_nLineupTick = -1;
+	}
+}
+
 	// Official Legacy registrations 10562940 / 10562180 / 10562880.
 	DECLARE_PANORAMA_EVENT1( HudWinPanel_MVP, uint64 );
 	DECLARE_PANORAMA_EVENT3( Player_Hurt, uint64, uint64, int32 );
@@ -1868,6 +1885,219 @@ void CUiComponent_GameState::GetTimeDataJSO( const v8::FunctionCallbackInfo<v8::
 
 }
 
+namespace
+{
+	float LineupAttributeBits( uint32 nValue )
+	{
+		float flValue;
+		V_memcpy( &flValue, &nValue, sizeof( flValue ) );
+		return flValue;
+	}
+
+	uint64 CreateEndOfMatchLineupItem( const CEconItemPreviewDataBlock &item )
+	{
+		const uint32 nDefIndex = item.defindex();
+		const CEconItemDefinition *pDef = nDefIndex && nDefIndex <= 0xFFFF
+			? GetItemSchema()->GetItemDefinition( nDefIndex, true ) : NULL;
+		if ( !pDef )
+			return 0;
+
+		const uint32 nPaint = item.paintindex() && item.paintindex() <= 0xFFFF &&
+			GetItemSchema()->GetPaintKitDefinition( item.paintindex() ) ? item.paintindex() : 0;
+		// Match previews have their own namespace and keep definition/paint in the low bits.
+		const uint64 nItemID = 0xF100000000000000ull
+			| ( uint64( ++s_nNextLineupItem & 0xFFFFFF ) << 32 )
+			| ( uint64( nPaint ) << 16 ) | nDefIndex;
+
+		CEconItem *pData = new CEconItem;
+		pData->SetItemID( nItemID );
+		pData->SetOriginalID( item.itemid() );
+		pData->SetDefinitionIndex( nDefIndex );
+		pData->SetQuality( item.has_quality() && item.quality() < AE_MAX_TYPES
+			? int( item.quality() ) : ( pDef->GetQuality() < AE_MAX_TYPES ? pDef->GetQuality() : AE_NORMAL ) );
+		pData->SetRarity( item.has_rarity() && item.rarity() < k_unItemRarity_Any
+			? item.rarity() : pDef->GetRarity() );
+		pData->SetItemLevel( pDef->RollItemLevel() );
+		pData->SetOrigin( kEconItemOrigin_PreviewItem );
+		if ( item.has_customname() )
+			pData->SetCustomName( item.customname().c_str() );
+
+		CEconItemView *pView = new CEconItemView;
+		if ( !pView->Init( pData ) )
+		{
+			delete pView;
+			delete pData;
+			return 0;
+		}
+		pView->SetNonSOEconItem( pData );
+		if ( nPaint )
+		{
+			pView->SetOrAddAttributeValueByName( "set item texture prefab", nPaint );
+			pView->SetOrAddAttributeValueByName( "set item texture seed", MIN( item.paintseed(), 1000u ) );
+			const float flWear = LineupAttributeBits( item.paintwear() );
+			if ( item.has_paintwear() && IsFinite( flWear ) )
+				pView->SetOrAddAttributeValueByName( "set item texture wear", clamp( flWear, 0.0f, 1.0f ) );
+		}
+		if ( item.has_killeatervalue() )
+		{
+			pView->SetOrAddAttributeValueByName( "kill eater", LineupAttributeBits( item.killeatervalue() ) );
+			if ( item.has_killeaterscoretype() )
+				pView->SetOrAddAttributeValueByName( "kill eater score type", LineupAttributeBits( item.killeaterscoretype() ) );
+		}
+		if ( item.has_musicindex() && GetItemSchema()->GetMusicDefinition( item.musicindex() ) )
+			pView->SetOrAddAttributeValueByName( "music id", LineupAttributeBits( item.musicindex() ) );
+		for ( int i = 0; i < item.stickers_size(); ++i )
+		{
+			const CEconItemPreviewDataBlock::Sticker &sticker = item.stickers( i );
+			if ( !sticker.has_slot() || sticker.slot() >= uint32( MAX( 0, pDef->GetNumSupportedStickerSlots() ) )
+				|| !sticker.sticker_id() || !GetItemSchema()->GetStickerKitDefinition( sticker.sticker_id() ) )
+				continue;
+			const uint32 nSlot = sticker.slot();
+			pView->SetOrAddAttributeValueByName( CFmtStr( "sticker slot %u id", nSlot ), LineupAttributeBits( sticker.sticker_id() ) );
+			if ( IsFinite( sticker.wear() ) )
+				pView->SetOrAddAttributeValueByName( CFmtStr( "sticker slot %u wear", nSlot ), clamp( sticker.wear(), 0.0f, 1.0f ) );
+			if ( sticker.has_scale() && IsFinite( sticker.scale() ) )
+				pView->SetOrAddAttributeValueByName( CFmtStr( "sticker slot %u scale", nSlot ), sticker.scale() );
+			if ( IsFinite( sticker.rotation() ) )
+				pView->SetOrAddAttributeValueByName( CFmtStr( "sticker slot %u rotation", nSlot ), sticker.rotation() );
+		}
+		s_EndOfMatchLineupItems.Insert( nItemID, pView );
+		return nItemID;
+	}
+
+	// This message's repeated fields are all messages. Its scalar fields are
+	// optional, and uint64 identifiers must remain strings in JavaScript.
+	v8::Local<v8::Object> EndOfMatchMessageToJSO( v8::Isolate *pIsolate, const google::protobuf::Message &msg )
+	{
+		using namespace google::protobuf;
+		v8::Local<v8::Object> result = v8::Object::New( pIsolate );
+		const Descriptor *pDesc = msg.GetDescriptor();
+		const Reflection *pReflection = msg.GetReflection();
+		for ( int i = 0; i < pDesc->field_count(); ++i )
+		{
+			const FieldDescriptor *pField = pDesc->field( i );
+			v8::Local<v8::Value> value;
+			if ( pField->is_repeated() )
+			{
+				const int nCount = pReflection->FieldSize( msg, pField );
+				v8::Local<v8::Array> entries = v8::Array::New( pIsolate, nCount );
+				for ( int j = 0; j < nCount; ++j )
+					entries->Set( j, EndOfMatchMessageToJSO( pIsolate, pReflection->GetRepeatedMessage( msg, pField, j ) ) );
+				value = entries;
+			}
+			else if ( pReflection->HasField( msg, pField ) )
+			{
+				switch ( pField->cpp_type() )
+				{
+				case FieldDescriptor::CPPTYPE_INT32:
+					value = v8::Int32::New( pIsolate, pReflection->GetInt32( msg, pField ) );
+					break;
+				case FieldDescriptor::CPPTYPE_UINT32:
+					value = v8::Integer::NewFromUnsigned( pIsolate, pReflection->GetUInt32( msg, pField ) );
+					break;
+				case FieldDescriptor::CPPTYPE_UINT64:
+					value = v8::String::NewFromUtf8( pIsolate, CFmtStr( "%llu", static_cast<unsigned long long>( pReflection->GetUInt64( msg, pField ) ) ) );
+					break;
+				case FieldDescriptor::CPPTYPE_FLOAT:
+					value = v8::Number::New( pIsolate, pReflection->GetFloat( msg, pField ) );
+					break;
+				case FieldDescriptor::CPPTYPE_BOOL:
+					value = v8::Boolean::New( pIsolate, pReflection->GetBool( msg, pField ) );
+					break;
+				case FieldDescriptor::CPPTYPE_STRING:
+					value = v8::String::NewFromUtf8( pIsolate, pReflection->GetString( msg, pField ).c_str() );
+					break;
+				case FieldDescriptor::CPPTYPE_MESSAGE:
+					value = EndOfMatchMessageToJSO( pIsolate, pReflection->GetMessage( msg, pField ) );
+					break;
+				default:
+					break;
+				}
+			}
+			if ( !value.IsEmpty() )
+				result->Set( v8::String::NewFromUtf8( pIsolate, pField->name().c_str() ), value );
+		}
+		return result;
+	}
+}
+
+void CUiComponent_GameState::SetEndOfMatchLineup( const CCSUsrMsg_EndOfMatchAllPlayersData &msg )
+{
+	if ( s_nLineupTick == gpGlobals->tickcount )
+		return;
+
+	ClearEndOfMatchLineup();
+	s_nLineupTick = gpGlobals->tickcount;
+	s_EndOfMatchLineup.CopyFrom( msg );
+	const CDemoPlaybackParameters_t *pDemo = engine->GetDemoPlaybackParameters();
+	const bool bAnonymousDemo = pDemo && pDemo->m_bAnonymousPlayerIdentity;
+	extern ConVar cl_sanitize_player_names;
+	for ( int i = 0; i < s_EndOfMatchLineup.allplayerdata_size(); ++i )
+	{
+		CCSUsrMsg_EndOfMatchAllPlayersData::PlayerData *pPlayer = s_EndOfMatchLineup.mutable_allplayerdata( i );
+		if ( bAnonymousDemo )
+			pPlayer->set_xuid( pPlayer->entindex() );
+		if ( bAnonymousDemo || cl_sanitize_player_names.GetBool() )
+			pPlayer->set_name( GetPlayerNameWithNoHTMLEscapes( CFmtStr( "%llu", pPlayer->xuid() ) ) );
+
+		for ( int j = 0; j < pPlayer->items_size(); ++j )
+		{
+			CEconItemPreviewDataBlock *pItem = pPlayer->mutable_items( j );
+			pItem->set_itemid( CreateEndOfMatchLineupItem( *pItem ) );
+		}
+	}
+}
+
+bool CUiComponent_GameState::HasEndOfMatchLineup() const
+{
+	return s_EndOfMatchLineup.allplayerdata_size() > 0;
+}
+
+const CEconItemView *CUiComponent_GameState::FindEndOfMatchLineupItem( uint64 nItemID ) const
+{
+	const int iItem = s_EndOfMatchLineupItems.Find( nItemID );
+	return s_EndOfMatchLineupItems.IsValidIndex( iItem ) ? s_EndOfMatchLineupItems.Element( iItem ) : NULL;
+}
+
+void CUiComponent_GameState::GetAllPlayersMatchDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args )
+{
+	v8::Isolate *pIsolate = args.GetIsolate();
+	v8::Local<v8::Object> result = EndOfMatchMessageToJSO( pIsolate, s_EndOfMatchLineup );
+	v8::Local<v8::Array> players = v8::Local<v8::Array>::Cast(
+		result->Get( v8::String::NewFromUtf8( pIsolate, "allplayerdata" ) ) );
+	for ( int i = 0; i < s_EndOfMatchLineup.allplayerdata_size(); ++i )
+	{
+		v8::Local<v8::Object> player = players->Get( i )->ToObject();
+		const CCSUsrMsg_EndOfMatchAllPlayersData::PlayerData &data = s_EndOfMatchLineup.allplayerdata( i );
+		uint64 nXuid = data.xuid();
+		if ( !data.isbot() )
+		{
+			const uint64 nDisplayXuid = PlayerAvatar_GetDisplayXuid( data.entindex() );
+			if ( nDisplayXuid && ( nXuid == uint64( data.entindex() ) || PlayerAvatar_ResolveSteamID( nDisplayXuid ) == nXuid ) )
+				nXuid = nDisplayXuid;
+		}
+		const CFmtStr xuid( "%llu", nXuid );
+		CreateJSOEntry_String( player, "xuid", xuid );
+		CreateJSOEntry_String( player, "teamcolor", GetPlayerColor( xuid ) );
+	}
+	args.GetReturnValue().Set( result );
+}
+
+const char *CUiComponent_GameState::GetAccoladeLocalizationString( int nAccolade )
+{
+	static const char *const kAccoladeNames[] =
+	{
+		"", "gimme_01", "gimme_02", "gimme_03", "gimme_04", "gimme_05", "gimme_06",
+		"kills", "damage", "adr", "mvps", "assists", "hsp", "3k", "4k", "5k",
+		"headshotkills", "killreward", "utilitydamage", "enemiesflashed", "objective",
+		"score", "livetime", "deaths", "nopurchasewins", "clutchkills", "loudest",
+		"quietest", "pistolkills", "firstkills", "sniperkills", "roundssurvived",
+		"chickenskilled", "killswhileblind", "bombcarrierkills", "burndamage",
+		"cashspent", "uniqueweaponkills", "dinks"
+	};
+	return nAccolade >= 0 && nAccolade < ARRAYSIZE( kAccoladeNames ) ? kAccoladeNames[nAccolade] : "";
+}
+
 void CUiComponent_GameState::GetMatchEndWinDataJSO( const v8::FunctionCallbackInfo<v8::Value>& args )
 {
 	if ( !CSGameRules() )
@@ -2333,6 +2563,7 @@ void CUiComponent_GameState::FireGameEvent( IGameEvent *event )
 	if ( !V_strcmp( type, "server_spawn" ) )
 	{
 		Unlatch();
+		ClearEndOfMatchLineup();
 
 		const char *hostname = event->GetString( "hostname" );
 		
@@ -2352,6 +2583,7 @@ void CUiComponent_GameState::FireGameEvent( IGameEvent *event )
 		( !V_strcmp( type, "cs_match_end_restart" ) ) ||
 		( !V_strcmp( type, "round_announce_match_start" ) ) )
 	{
+		ClearEndOfMatchLineup();
 		m_bServerRankRevealAll = false;
 		panorama::DispatchEvent( GameState_OnMatchStart(), NULL );
 
@@ -2624,6 +2856,9 @@ void CUiComponent_GameState::LevelInitPostEntity()
 
 void CUiComponent_GameState::LevelShutdownPreEntity()
 {
+#if defined( PANORAMA_ENABLE )
+	ClearEndOfMatchLineup();
+#endif
 	// shouldn't be latched when not in a level
 	Unlatch();
 }

@@ -85,7 +85,7 @@ CCstrike15UsermessageHelpers::CCstrike15UsermessageHelpers()
 	SETUP_MESSAGE( SurvivalStats );
 	//SETUP_MESSAGE( DisconnectToLobby2 );
 	// Not present in the 2019 proto (added in later CS:GO builds):
-	//SETUP_MESSAGE( EndOfMatchAllPlayersData );
+	SETUP_MESSAGE( EndOfMatchAllPlayersData );
 	//SETUP_MESSAGE( RoundImpactScoreData );
 	//SETUP_MESSAGE( CurrentRoundOdds );
 	//SETUP_MESSAGE( DeepStats );

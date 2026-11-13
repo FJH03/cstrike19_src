@@ -65,7 +65,7 @@ private:
 	void OpenEndOfMatch( bool bHardCut );
 
 	void SetMouseCapture( bool bVal );
-	void LatchPlayerData( void );
+	bool OnEndOfMatchLatch();
 
 	bool m_bOpen;
 	bool m_bMatchOver;

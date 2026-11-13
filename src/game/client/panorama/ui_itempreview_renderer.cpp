@@ -160,6 +160,7 @@ CUI_ItemPreviewRenderer::CUI_ItemPreviewRenderer()
 	Q_memset( m_iDirectionalLightAttachments, ~0, sizeof( m_iDirectionalLightAttachments ) );  
 
 	m_flAutoPlayTimeBase = UI_GetAutoPlayTime();
+	m_flSlowmoFreezeEnd = m_flSlowmoEnd = 0.0f;
 
 	m_bDrawDebugHelpers = true;
 	m_bDrawShadowFloor = false;
@@ -746,8 +747,21 @@ void CUI_ItemPreviewRenderer::OnTick()
 	float flCurrentTime = UI_GetAutoPlayTime();
 	float flMdlTime = flCurrentTime - m_flAutoPlayTimeBase;
 	m_flAutoPlayTimeBase = flCurrentTime;
+	if ( flCurrentTime < m_flSlowmoFreezeEnd )
+		flMdlTime = 0.0f;
+	else if ( flCurrentTime < m_flSlowmoEnd )
+	{
+		const float flProgress = ( flCurrentTime - m_flSlowmoFreezeEnd ) / ( m_flSlowmoEnd - m_flSlowmoFreezeEnd );
+		flMdlTime *= powf( flProgress, 3.3219395f );
+	}
 
 	m_SceneMergedMDL.UpdateTime( flMdlTime, m_bAnimationPaused || !m_bTimeStarted );
+}
+
+void CUI_ItemPreviewRenderer::TriggerSlowmo( float flFreeze, float flUnfreeze )
+{
+	m_flSlowmoFreezeEnd = UI_GetAutoPlayTime() + MAX( 0.0f, flFreeze );
+	m_flSlowmoEnd = m_flSlowmoFreezeEnd + MAX( 0.0f, flUnfreeze );
 }
 
 //-----------------------------------------------------------------------------

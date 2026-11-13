@@ -330,6 +330,7 @@ public:
 	void ToggleAnimationPaused() { m_bAnimationPaused = !m_bAnimationPaused; m_bNeedsRedraw = true; }
 	void SetAnimationPaused( bool bPause ) { m_bAnimationPaused = bPause; m_bNeedsRedraw = true; }
 	bool IsAnimationPaused() { return m_bAnimationPaused; }
+	void TriggerSlowmo( float flFreeze, float flUnfreeze );
 
 	void EnableRendering( bool bEnable ) { m_bEnableRendering = bEnable; m_bNeedsRedraw = true; }
 	bool IsRenderingEnabled() { return ( m_bEnableRendering /*&& !g_pWorkshopWorkbenchDialog*/ ); }
@@ -452,6 +453,7 @@ private:
 	int		m_iRenderCaptureCameraAttachment;
 	int		m_iDirectionalLightAttachments[MATERIAL_MAX_LIGHT_COUNT];
 	float	m_flAutoPlayTimeBase;
+	float	m_flSlowmoFreezeEnd, m_flSlowmoEnd;
 
 	bool	m_bDrawDebugHelpers;
 	bool	m_bDrawShadowFloor;
