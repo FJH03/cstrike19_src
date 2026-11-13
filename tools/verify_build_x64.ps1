@@ -189,7 +189,7 @@ if ($missing.Count -gt 0) {
     Write-Output ("MISSING {0} artifact(s):" -f $missing.Count)
     $missing | ForEach-Object { Write-Output "  $_" }
     Write-Output ""
-    Write-Output "提示: 先按 X64_PORT.md §16 的顺序重编缺失模块（工具类工程失败属预期）。"
+    Write-Output "提示: 先按 X64_PORT.md 的从零构建步骤重编缺失模块（工具类工程失败属预期）。"
     exit 1
 }
 
