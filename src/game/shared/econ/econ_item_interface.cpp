@@ -447,6 +447,20 @@ bool IEconItemInterface::IsMarketable() const
 	return false;
 }
 
+bool IEconItemInterface::IsPotentiallyMarketable() const
+{
+	// Legacy 1.38.8.1 client.dll (x86), 0x106E2DE0.
+	if ( !IsPotentiallyTradable() )
+		return false;
+
+	const RTime32 rtNow = CRTime::RTime32TimeCur();
+	if ( GetUseAfterDateTime() > rtNow || !GetItemID() )
+		return false;
+
+	const RTime32 rtExpiration = GetExpirationDate();
+	return !rtExpiration || rtExpiration >= rtNow;
+}
+
 // --------------------------------------------------------------------------
 // Purpose:
 // --------------------------------------------------------------------------

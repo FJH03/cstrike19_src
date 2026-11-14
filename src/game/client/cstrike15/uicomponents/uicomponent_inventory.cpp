@@ -1762,6 +1762,15 @@ void CUiComponent_Inventory::IsMarketable( const v8::FunctionCallbackInfo< v8::V
 	args.GetReturnValue().Set( v8::Boolean::New( pIsolate, pItem && pItem->GetItemID() != 0 ) );
 }
 
+void CUiComponent_Inventory::IsPotentiallyMarketable( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Legacy 1.38.8.1 client.dll (x86), 0x105D4900.
+	if ( !args.Length() || !args[0]->IsString() )
+		return;
+	if ( const CEconItemView *pItem = HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) ) )
+		args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), pItem->IsPotentiallyMarketable() ) );
+}
+
 void CUiComponent_Inventory::IsDeletable( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
 	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), OfflineInventoryCanDelete(HelperJS_GetSwapItemIDArg(args,0)) ) );
@@ -2067,6 +2076,22 @@ void CUiComponent_Inventory::GetLootListItemsCount( const v8::FunctionCallbackIn
 	CUtlVector< item_list_entry_t > items;
 	HelperJS_GetLootListItems( pItem, items );
 	args.GetReturnValue().Set( v8::Int32::New( args.GetIsolate(), items.Count() ) );
+}
+
+void CUiComponent_Inventory::GetLootListAllEntriesAreAdditionalDrops( const v8::FunctionCallbackInfo< v8::Value > &args )
+{
+	// Legacy 1.38.8.1 client.dll (x86), 0x105D7660 and 0x105D7490.
+	const CEconLootListDefinition *pList = NULL;
+	if ( args.Length() && args[0]->IsString() )
+	{
+		v8::String::Utf8Value szValue( args[0] );
+		const char *pszValue = *szValue;
+		if ( pszValue && !V_strnicmp( pszValue, "lootlist:", 9 ) )
+			pList = GetItemSchema()->GetLootListByName( pszValue + 9 );
+		else
+			pList = HelperJS_GetItemLootList( HelperJS_ResolveItemView( HelperJS_GetItemIDArg( args, 0 ) ) );
+	}
+	args.GetReturnValue().Set( v8::Boolean::New( args.GetIsolate(), pList && pList->AllEntriesAreAdditionalDrops() ) );
 }
 
 void CUiComponent_Inventory::GetLootListItemIdByIndex( const v8::FunctionCallbackInfo< v8::Value > &args )
@@ -3153,7 +3178,10 @@ namespace
 		k_FilterNotDefaultEquipped = 0x10,
 		k_FilterRecipe = 0x20,
 		k_FilterIngredient = 0x40,
+		k_FilterXRayMachine = 0x100,
 	};
+
+	const uint8 k_ItemFlagXRayMachine = 1 << 4;
 
 	uint32 Helper_FilterCapabilityFromName( const char *szName )
 	{
@@ -3367,6 +3395,8 @@ CInventoryFilters::CInventoryFilters( const char *szFilterString )
 			m_unFlags |= k_FilterEquipped;
 		else if ( !V_stricmp( szToken, "not_tradeable" ) )
 			m_unFlags |= k_FilterNotTradeable;
+		else if ( !V_stricmp( szToken, "xraymachine" ) )
+			m_unFlags |= k_FilterXRayMachine;
 		else if ( !V_stricmp( szToken, "all" ) || !V_stricmp( szToken, "any_equipment" ) ||
 			!V_stricmp( szToken, "not_equipment" ) || !V_stricmp( szToken, "only_weapons" ) ||
 			Helper_FilterStringTableContains( GetItemSchema()->GetLoadoutStrings(), szToken ) ||
@@ -3381,6 +3411,12 @@ bool CInventoryFilters::BShouldFilterItem( const CEconItemView *pItem ) const
 {
 	const GameItemDefinition_t *pDef = pItem ? pItem->GetStaticData() : NULL;
 	if ( !pDef )
+		return true;
+
+	// Legacy 1.38.8.1 client.dll (x86), 0x105CDDD8.
+	const bool bItemInXRayMachine = ( pItem->GetFlags() & k_ItemFlagXRayMachine ) != 0;
+	const bool bOnlyXRayMachine = ( m_unFlags & k_FilterXRayMachine ) != 0;
+	if ( bItemInXRayMachine != bOnlyXRayMachine )
 		return true;
 
 	if ( m_unCapability )

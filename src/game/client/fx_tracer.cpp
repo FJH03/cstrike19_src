@@ -15,8 +15,6 @@
 
 ConVar r_drawtracers( "r_drawtracers", "1", FCVAR_CHEAT );
 ConVar r_drawtracers_firstperson( "r_drawtracers_firstperson", "1", FCVAR_ARCHIVE | FCVAR_RELEASE, "Toggle visibility of first person weapon tracers" );
-ConVar r_drawtracers_movetonotintersect( "r_drawtracers_movetonotintersect", "1", FCVAR_CHEAT, "" );
-extern ConVar cl_righthand;
 void FormatViewModelAttachment( C_BasePlayer *pPlayer, Vector &vOrigin, bool bInverse );
 
 #define	TRACER_SPEED			5000 
@@ -173,29 +171,6 @@ void ParticleTracerCallback( const CEffectData &data )
 	{
 		Vector vecStart = GetTracerOrigin( data );
 		vecEnd = data.m_vOrigin;
-
-		// if the tracer visually hits anything that it should not, we move the tracer to almost match the bullet trace itself
-		if ( r_drawtracers_movetonotintersect.GetBool() )
-		{
-			trace_t tr;
-			Vector traceEnd = vecStart * 0.1f + vecEnd * 0.9f;
-			UTIL_TraceLine( vecStart, traceEnd, MASK_SHOT, pEntity, COLLISION_GROUP_PROJECTILE, &tr );
-			if ( tr.fraction != 1.0f && pPlayer )
-			{
-				vecStart = pPlayer->EyePosition();
-
-				ACTIVE_SPLITSCREEN_PLAYER_GUARD( pPlayer );
-				QAngle	vangles;
-				Vector	vforward, vright, vup;
-
-				engine->GetViewAngles( vangles );
-				AngleVectors( vangles, &vforward, &vright, &vup );
-
-				VectorMA( vecStart, cl_righthand.GetBool() ? 2.5 : -2.5, vright, vecStart );
-				VectorMA( vecStart, 10, vforward, vecStart );
-				vecStart[2] -= 2.5f;
-			}
-		}
 
 		// Create the particle effect
 		QAngle vecAngles;

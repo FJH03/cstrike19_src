@@ -1873,6 +1873,7 @@ int CEconItemSetDefinition::GetHighestItemRarityValue( void ) const
 //-----------------------------------------------------------------------------
 CEconLootListDefinition::CEconLootListDefinition( void )
 {
+	m_bAllEntriesAreAdditionalDrops = false;
 	m_bContainsStickersAutographedByProPlayers = false;
 	m_bServerList = false;
 
@@ -1904,6 +1905,7 @@ CEconLootListDefinition &CEconLootListDefinition::operator=( const CEconLootList
 	m_pszName = other.m_pszName;
 	m_ItemEntries = other.m_ItemEntries;
 	m_AdditionalDrops = other.m_AdditionalDrops;
+	m_bAllEntriesAreAdditionalDrops = other.m_bAllEntriesAreAdditionalDrops;
 	m_bServerList = other.m_bServerList;
 
 	m_bInitializedSetsInList = false; // will re-initialize if queried
@@ -1964,6 +1966,7 @@ bool CEconLootListDefinition::BInitFromKV( KeyValues *pKVLootList, KeyValues *pK
 	m_unHeroID = 0;
 
 	m_bServerList = bServerList;
+	m_bAllEntriesAreAdditionalDrops = false;
 
 	FOR_EACH_SUBKEY( pKVLootList, pKVListItem )
 	{
@@ -2009,6 +2012,12 @@ bool CEconLootListDefinition::BInitFromKV( KeyValues *pKVLootList, KeyValues *pK
 		else if ( !Q_strcmp( pszName, "public_list_contents" ) )
 		{
 			m_bPublicListContents = pKVListItem->GetBool();
+			continue;
+		}
+		if ( !Q_strcmp( pszName, "all_entries_as_additional_drops" ) )
+		{
+			// Legacy 1.38.8.1 client.dll (x86), 0x106F4496.
+			m_bAllEntriesAreAdditionalDrops = pKVListItem->GetInt() != 0;
 			continue;
 		}
 		if ( !Q_strcmp( pszName, "additional_drop" ) )

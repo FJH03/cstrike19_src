@@ -144,6 +144,7 @@ public:
 	void GetAssociatedItemsCount( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetAssociatedItemIdByIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void IsMarketable( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void IsPotentiallyMarketable( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void IsDeletable( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void CanTradeUp( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetNumItemsNeededToTradeUp( const v8::FunctionCallbackInfo< v8::Value > &args );
@@ -164,6 +165,7 @@ public:
 	void DeleteItem( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void SellItem( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetLootListItemsCount( const v8::FunctionCallbackInfo< v8::Value > &args );
+	void GetLootListAllEntriesAreAdditionalDrops( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetLootListItemIdByIndex( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetLootListUnusualItemImage( const v8::FunctionCallbackInfo< v8::Value > &args );
 	void GetLootListUnusualItemName( const v8::FunctionCallbackInfo< v8::Value > &args );

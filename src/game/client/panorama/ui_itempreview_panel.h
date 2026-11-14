@@ -571,6 +571,7 @@ private:
 	bool ApplyActivityModifier( const char *modifier );
 	bool ClearActivityModifiers();
 	bool PlayActivity( const char *activity, bool immediate );
+	bool PlaySequence( const char *szAnim, bool bImmediate );
 	bool TriggerSlowmo( float flFreeze, float flUnfreeze );
 	bool SaveLightingState();
 	bool RestoreLightingState();

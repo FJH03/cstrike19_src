@@ -435,6 +435,7 @@ public:
 	// We can check whether the item is potentially tradable in future if enough time
 	// passes, and if yes can get the exact date when it becomes tradable
 	bool IsPotentiallyTradable() const;
+	bool IsPotentiallyMarketable() const;
 	
 	RTime32 GetCacheRefreshDateTime() const;
 	

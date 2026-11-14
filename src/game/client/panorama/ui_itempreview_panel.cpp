@@ -423,6 +423,7 @@ void CUI_ItemPreviewPanel::SetupJavascriptObjectTemplate()
 	RegisterJSMethod( "ClearActivityModifiers", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::ClearActivityModifiers ) );
 	RegisterJSMethod( "ResetActivityModifiers", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::ClearActivityModifiers ) );
 	RegisterJSMethod( "PlayActivity", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::PlayActivity ) );
+	RegisterJSMethod( "PlaySequence", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::PlaySequence ) );
 	RegisterJSMethod( "TriggerSlowmo", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::TriggerSlowmo ) );
 	RegisterJSMethod( "SaveLightingState", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::SaveLightingState ) );
 	RegisterJSMethod( "RestoreLightingState", PANORAMA_DELEGATE( &CUI_ItemPreviewPanel::RestoreLightingState ) );
@@ -4354,6 +4355,77 @@ bool CUI_ItemPreviewPanel::PlayActivity( const char *activity, bool immediate )
 		return true;
 	}
 	return false;
+}
+
+// Legacy client.dll 1.38.8.1 (0x109AD000) reads the weighted sequence names
+// in the model's on_end_goto flowgraph when an animation finishes.
+static int PreviewSequenceFollowUp( CStudioHdr &studioHdr, int nSequence )
+{
+	const char *pszSequenceKeyValues = studioHdr.pSeqdesc( nSequence ).KeyValueText();
+	if ( V_isempty( pszSequenceKeyValues ) )
+		return ACT_INVALID;
+
+	KeyValues::AutoDelete kvFlowGraph( "flowgraph" );
+	if ( !kvFlowGraph->LoadFromBuffer( "flowgraph", pszSequenceKeyValues ) )
+		return ACT_INVALID;
+
+	KeyValues *pTransitions = kvFlowGraph->FindKey( "on_end_goto" );
+	if ( !pTransitions )
+		return ACT_INVALID;
+
+	int nTotalWeight = 0;
+	FOR_EACH_VALUE( pTransitions, pTransition )
+		nTotalWeight += pTransition->GetInt();
+	if ( nTotalWeight <= 0 )
+		return ACT_INVALID;
+
+	int nRoll = RandomInt( 1, nTotalWeight );
+	FOR_EACH_VALUE( pTransitions, pTransition )
+	{
+		nRoll -= pTransition->GetInt();
+		if ( nRoll <= 0 )
+			return studioHdr.LookupSequence( pTransition->GetName() );
+	}
+	return ACT_INVALID;
+}
+
+bool CUI_ItemPreviewPanel::PlaySequence( const char *szAnim, bool bImmediate )
+{
+	if ( !m_pItemPreviewRenderer || V_isempty( szAnim ) ||
+		( m_pItemPreviewRenderer->IsAnimationPaused() && !bImmediate ) )
+		return false;
+
+	MDLCACHE_CRITICAL_SECTION();
+	CUI_SceneItem &scene = m_pItemPreviewRenderer->m_SceneMergedMDL;
+	CMDL *pModel = scene.GetMDLItemConfig();
+	if ( !pModel || pModel->m_MDLHandle == MDLHANDLE_INVALID )
+		return false;
+	studiohdr_t *pStudioHdr = pModel->GetStudioHdr();
+	if ( !pStudioHdr )
+		return false;
+
+	CStudioHdr studioHdr( pStudioHdr, g_pMDLCache );
+	const int nSequence = LookupSequence( &studioHdr, szAnim );
+	if ( nSequence < 0 || nSequence >= studioHdr.GetNumSeq() )
+		return false;
+
+	pModel->m_bUseSequencePlaybackFPS = true;
+	if ( bImmediate )
+	{
+		pModel->m_nSequence = nSequence;
+		pModel->m_flTimeBasisAdjustment = pModel->m_flTime;
+		pModel->m_arrSequenceFollowLoop.RemoveAll();
+	}
+	else
+	{
+		pModel->m_arrSequenceFollowLoop.AddToTail( nSequence );
+	}
+
+	const int nFollowUp = PreviewSequenceFollowUp( studioHdr, nSequence );
+	if ( nFollowUp != ACT_INVALID )
+		pModel->m_arrSequenceFollowLoop.AddToTail( nFollowUp );
+	m_pItemPreviewRenderer->SetNeedsRedraw( true );
+	return true;
 }
 
 bool CUI_ItemPreviewPanel::TriggerSlowmo( float flFreeze, float flUnfreeze )

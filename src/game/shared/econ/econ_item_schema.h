@@ -794,6 +794,7 @@ public:
 	virtual KeyValues* GenerateKeyValues() const;
 	virtual bool IsServerList() const { return m_bServerList; }
 	virtual bool HasUnusualLoot() const;
+	bool AllEntriesAreAdditionalDrops() const { return m_bAllEntriesAreAdditionalDrops; }
 //	virtual const char *GetLocName() const { return m_pszLocName; };
 
 #ifdef CLIENT_DLL
@@ -835,6 +836,7 @@ protected:
 
 	bool				m_bPublicListContents;	// do not show loot list contents to users (ie., when listing crate contents on Steam)
 	bool				m_bContainsStickersAutographedByProPlayers;
+	bool				m_bAllEntriesAreAdditionalDrops;
 #ifndef GC_DLL
 	bool				m_bWillProduceStatTrak;	// will produce stattrak
 #endif
