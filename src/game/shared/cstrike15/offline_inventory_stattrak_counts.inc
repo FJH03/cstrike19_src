@@ -212,11 +212,19 @@ class COfflineInventoryCounts
 		if ( view ) { view->m_bKillEaterTypesCached=false; view->m_nKillEaterValuesCacheFrame=-2; view->MarkDescriptionDirty(); }
 		return true;
 	}
-	bool Backend( uint64 first, uint64 second, uint64 tool, OfflineStatTrakReceipt &a, OfflineStatTrakReceipt &b, bool &toolPresent ) const
+	struct BackendRow
 	{
-		std::vector<unsigned char> bytes; bool missing=false;
+		uint64 id;
+		size_t offset, length;
+	};
+	static bool BackendRowLess( const BackendRow &left, const BackendRow &right )
+	{
+		return left.id < right.id;
+	}
+	bool ReadBackend( std::vector<unsigned char> &bytes, std::vector<BackendRow> &rows ) const
+	{
+		bool missing = false;
 		if ( !ReadBytes(m_BackendPath,8*1024*1024,bytes,missing) || missing ) return false;
-		bool foundA=false,foundB=!second; toolPresent=false; std::vector<uint64> ids;
 		for ( size_t at=0; at<bytes.size(); )
 		{
 			const size_t firstByte=at; while ( at<bytes.size() && bytes[at]!='\n' ) ++at;
@@ -229,13 +237,31 @@ class COfflineInventoryCounts
 			if ( end==std::string::npos || !OfflineNameUnsigned(row.substr(begin,end-begin),~uint64(0),id) || !id ) return false;
 			std::string name; size_t bare=0;
 			if ( !OfflineInventoryNameRow(row.data(),row.size(),id,name,bare) ) return false;
-			ids.push_back(id); if ( id==tool ) toolPresent=true;
-			if ( id==first ) { if ( foundA || !OfflineReadStatTrakRow(row.data(),row.size(),id,a) ) return false; foundA=true; }
-			if ( second && id==second ) { if ( foundB || !OfflineReadStatTrakRow(row.data(),row.size(),id,b) ) return false; foundB=true; }
+			const BackendRow entry = { id, firstByte, row.size() };
+			rows.push_back( entry );
 		}
-		std::sort(ids.begin(),ids.end());
-		for ( size_t i=1; i<ids.size(); ++i ) if ( ids[i]==ids[i-1] ) return false;
-		return foundA && foundB;
+		std::sort( rows.begin(), rows.end(), BackendRowLess );
+		for ( size_t i=1; i<rows.size(); ++i ) if ( rows[i].id == rows[i-1].id ) return false;
+		return true;
+	}
+	static const BackendRow *FindBackendRow( const std::vector<BackendRow> &rows, uint64 id )
+	{
+		const BackendRow key = { id, 0, 0 };
+		const auto it = std::lower_bound( rows.begin(), rows.end(), key, BackendRowLess );
+		return it != rows.end() && it->id == id ? &*it : NULL;
+	}
+	static bool ReadBackendCount( const std::vector<unsigned char> &bytes, const std::vector<BackendRow> &rows, uint64 id, OfflineStatTrakReceipt &receipt )
+	{
+		const BackendRow *row = FindBackendRow( rows, id );
+		return row && OfflineReadStatTrakRow( reinterpret_cast<const char *>( bytes.data() + row->offset ), row->length, id, receipt );
+	}
+	bool Backend( uint64 first, uint64 second, uint64 tool, OfflineStatTrakReceipt &a, OfflineStatTrakReceipt &b, bool &toolPresent ) const
+	{
+		std::vector<unsigned char> bytes;
+		std::vector<BackendRow> rows;
+		if ( !ReadBackend( bytes, rows ) ) return false;
+		toolPresent = tool && FindBackendRow( rows, tool );
+		return ReadBackendCount( bytes, rows, first, a ) && (!second || ReadBackendCount( bytes, rows, second, b ));
 	}
 	static bool ReceiptMatches( const OfflineStatTrakCount &record, const OfflineStatTrakReceipt &receipt )
 	{
@@ -255,10 +281,10 @@ public:
 		V_strncpy(m_Path,path,sizeof(m_Path)); V_strncpy(m_BackendPath,backend,sizeof(m_BackendPath));
 		V_snprintf(m_LockPath,sizeof(m_LockPath),"%s.lock",path);
 	}
-	bool Load()
+	bool Load( bool wait = true )
 	{
 		if ( !Initialize() ) return false;
-		Lock lock(m_LockPath); OfflineStatTrakCountsState state;
+		Lock lock(m_LockPath,wait); OfflineStatTrakCountsState state;
 		return lock.Good() && ReadState(state);
 	}
 	bool HasPendingSwap() const { return m_State.swap.Active(); }
@@ -286,19 +312,23 @@ public:
 		}
 		return SetProtoCount(item,record->value);
 	}
-	bool Refresh( CPlayerInventory *inventory )
+	bool Refresh( CPlayerInventory *inventory, bool &changed )
 	{
+		changed = false;
 		if ( !Initialize() || !inventory ) return false;
-		Lock lock(m_LockPath); OfflineStatTrakCountsState state;
+		Lock lock(m_LockPath,false); OfflineStatTrakCountsState state;
 		if ( !lock.Good() || !ReadState(state) ) return false;
-		bool changed=false;
+		if ( state.items.empty() ) return true;
+		std::vector<unsigned char> bytes;
+		std::vector<BackendRow> rows;
+		if ( !ReadBackend( bytes, rows ) ) return false;
 		for ( size_t i=0; i<state.items.size(); ++i )
 		{
-			OfflineStatTrakReceipt current,unused; bool tool=false;
-			if ( Backend(state.items[i].id,0,0,current,unused,tool) && ReceiptMatches(state.items[i],current)
+			OfflineStatTrakReceipt current;
+			if ( ReadBackendCount(bytes,rows,state.items[i].id,current) && ReceiptMatches(state.items[i],current)
 				&& AnchorMatches(state,state.items[i],current.count) ) changed=Publish(inventory,state.items[i]) || changed;
 		}
-		return changed;
+		return true;
 	}
 	bool PrepareIncrement( const OfflineStatTrakEarning &earned, CPlayerInventory *inventory, OfflineStatTrakSaveRequest &request )
 	{
@@ -398,7 +428,7 @@ public:
 	bool Recover( CPlayerInventory *inventory )
 	{
 		if ( !Initialize() || !inventory ) return false;
-		if ( !Load() ) return false;
+		if ( !Load(false) ) return false;
 		const OfflineStatTrakCountSwap pending=m_State.swap;
 		if ( !pending.Active() ) return true;
 		OfflineStatTrakReceipt a,b; bool tool=false;

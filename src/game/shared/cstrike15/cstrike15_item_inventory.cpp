@@ -12,6 +12,7 @@
 #include "tier3/tier3.h"
 #ifdef CLIENT_DLL
 #include "c_cs_player.h"
+#include "gameeventlistener.h"
 
 #if defined( INCLUDE_SCALEFORM )
 #include "itempickup_scaleform.h"

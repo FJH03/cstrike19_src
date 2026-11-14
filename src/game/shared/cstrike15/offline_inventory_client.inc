@@ -98,12 +98,23 @@ struct OfflineSprayMutation
 	bool Active() const { return kind!=Idle; }
 };
 
-class COfflineInventory : public CAutoGameSystemPerFrame
+class COfflineInventory : public CAutoGameSystemPerFrame, public CGameEventListener
 {
 public:
 	COfflineInventory() : CAutoGameSystemPerFrame( "OfflineInventory" ), m_pGC(NULL),
 		m_pO1(NULL), m_bReady(false), m_bDeleteRecoveryLoaded(false), m_flBridgeReady(0), m_flHello(0), m_flCommand(0), m_unNextReward(0), m_unSprayWorld(0),
-		m_flRetiredServerItem(0), m_flCountRetry(0), m_flCountWarning(0), m_flCountRefresh(0) {}
+		m_flRetiredServerItem(0), m_flCountRetry(0), m_flCountWarning(0), m_flCountRefreshRetry(0), m_bCountRefreshRequested(true) {}
+
+	virtual bool Init() OVERRIDE
+	{
+		ListenForGameEvent( "round_start" );
+		return true;
+	}
+
+	virtual void FireGameEvent( IGameEvent *event ) OVERRIDE
+	{
+		m_bCountRefreshRequested = true;
+	}
 
 	bool Queue( const char *command )
 	{
@@ -257,6 +268,7 @@ public:
 
 	virtual void Shutdown() OVERRIDE
 	{
+		StopListeningForAllEvents();
 		// The client inventory is still live here. Join the last writer before
 		// client teardown, including earnings queued since that writer started.
 		for ( int failures=0; !m_StatTrakEarnings.empty() && failures<8; )
@@ -512,20 +524,27 @@ private:
 private:
 	void RefreshStatTrakCounts( double now, bool drained )
 	{
-		if ( !drained || !m_bReady || !m_bDeleteRecoveryLoaded || m_flBridgeReady<=0 || now<m_flBridgeReady || now<m_flCountRefresh
+		const bool pending = m_Counts.HasPendingSwap();
+		if ( (!m_bCountRefreshRequested && !pending) || now < m_flCountRefreshRetry )
+			return;
+		if ( !drained || !m_bReady || !m_bDeleteRecoveryLoaded || m_flBridgeReady<=0 || now<m_flBridgeReady
 			|| m_Transaction.Active() || m_Sticker.Active() || m_Name.Active() || m_Swap.Active()
 			|| m_Delete.Active() || m_Spray.Active() || m_StorePurchase.Active() || m_Commands.Count() || !m_StatTrakEarnings.empty()
 			|| (g_pFullFileSystem->FileExists("cfg/stub_bridge_cmd.txt","MOD") && g_pFullFileSystem->Size("cfg/stub_bridge_cmd.txt","MOD")) ) return;
 		CPlayerInventory *inventory=CSInventoryManager()->GetLocalCSInventory();
-		const bool pending=m_Counts.HasPendingSwap();
-		m_Counts.Recover(inventory);
-		const bool changed=m_Counts.Refresh(inventory);
+		if ( !m_Counts.Recover( inventory ) )
+		{
+			m_flCountRefreshRetry = now + 1.0;
+			return;
+		}
+		bool changed = false;
+		m_bCountRefreshRequested = !m_Counts.Refresh( inventory, changed );
+		m_flCountRefreshRetry = m_bCountRefreshRequested ? now + 1.0 : 0.0;
 		if ( changed || (pending && !m_Counts.HasPendingSwap()) )
 		{
 			NotifyOfflineInventoryUI();
 			if ( engine->IsInGame() ) engine->ClientCmd_Unrestricted("csgo2019_loadout_report");
 		}
-		m_flCountRefresh=now+1;
 	}
 	bool StartStatTrakSave()
 	{
@@ -873,7 +892,8 @@ private:
 	COfflineInventoryCounts m_Counts;
 	COfflineStatTrakSave m_StatTrakSave;
 	std::vector<OfflineStatTrakEarning> m_StatTrakEarnings;
-	double m_flCountRetry, m_flCountWarning, m_flCountRefresh;
+	double m_flCountRetry, m_flCountWarning, m_flCountRefreshRetry;
+	bool m_bCountRefreshRequested;
 	COfflineInventoryTransaction m_Transaction;
 	OfflineStickerTransaction m_Sticker;
 	OfflineSprayMutation m_Spray;

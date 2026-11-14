@@ -542,6 +542,17 @@ bool CCSGO_VideoSettingsScreen::EventPanelInit( void )
 	m_pMotionBlurDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( RequireChildInLayoutFile( "MotionBlur" ) );
 	m_pBrightness = panorama::panel_cast< CSGO_SettingsSlider* > ( RequireChildInLayoutFile( "brightness" ) );
 
+	// The official Legacy layout includes rows for features this build does not expose.
+	const char *unsupportedOptions[] = { "TextureStreaming", "PlayerContrast", "UberShader" };
+	for ( const char *pOptionID : unsupportedOptions )
+	{
+		if ( panorama::CPanel2D *pOption = FindChildInLayoutFile( pOptionID ) )
+		{
+			if ( panorama::CPanel2D *pRow = pOption->GetParent() )
+				pRow->SetVisible( false );
+		}
+	}
+
 	SetControlsToCurrent();
 		
 	// This event was handled
