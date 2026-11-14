@@ -48,13 +48,30 @@ if /i "%~x1"==".sln" set "PLATFORM=win64"
 
 set "PARAMS=/nologo /v:m /nodeReuse:false /p:Configuration=%CONFIG% /p:Platform=%PLATFORM% /p:PlatformToolset=v140 /p:UseEnv=true /p:CheckMSVCComponents=false "/p:VCTargetsPath=%VCTARGETS_DIR%/" "/p:VCInstallDir=%VS2015_DIR%\VC\\" "/p:WindowsSdkDir=%WINDOWSSDK_DIR%/" "/p:WindowsSDKVersion=%WINDOWSSDK_VERSION%/" /p:WindowsTargetPlatformVersion=%WINDOWSSDK_VERSION%"
 
+if not "%LOG%"=="" type nul > "%LOG%"
+if /i "%~nx1"=="client_panorama_win64.vcxproj" goto with_panorama_client
+if /i "%~nx1"=="panoramauiclient_win64.vcxproj" goto with_panorama_client
+goto build
+
+:with_panorama_client
+call :build_project "%REPO%\src\panorama\panorama_client_win64.vcxproj"
+if errorlevel 1 goto done
+
+:build
+call :build_project "%PROJ%"
+
+:done
+set "BUILD_RESULT=%ERRORLEVEL%"
+echo BUILD_EXIT=%BUILD_RESULT%
+exit /b %BUILD_RESULT%
+
+:build_project
 if "%LOG%"=="" (
-	"%MSBUILD%" "%PROJ%" %PARAMS%
+	"%MSBUILD%" "%~1" %PARAMS%
 ) else (
-	"%MSBUILD%" "%PROJ%" %PARAMS% > "%LOG%" 2>&1
+	"%MSBUILD%" "%~1" %PARAMS% >> "%LOG%" 2>&1
 )
-echo BUILD_EXIT=%ERRORLEVEL%
-goto :eof
+exit /b %ERRORLEVEL%
 
 :usage
 echo usage: build_x64.cmd ^<project.vcxproj^|all^> [Release^|Debug] [logfile]

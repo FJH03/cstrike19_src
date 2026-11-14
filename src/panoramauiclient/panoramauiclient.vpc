@@ -18,6 +18,11 @@ $Macro PANORAMA_USE_S1WRAPPER "1"
 
 $Configuration
 {
+	$General [$WIN64]
+	{
+		$AdditionalProjectDependencies	"$BASE;panorama_client"
+	}
+
 	$Compiler
 	{
 		$PreprocessorDefinitions	"$BASE;SOURCE2_PANORAMA;SOURCE2_PANORAMA_FIXME"
@@ -104,7 +109,8 @@ $Project "panoramauiclient"
 		//$Lib	"libprotobuf"           		[$POSIX]
 		$ImplibExternal	steam_api				[ ( $WIN32 || $POSIX || $PS3 ) && !$NO_STEAM ]
 		$ImplibExternal	steam_api64				[ $WIN64 && !$NO_STEAM ]
-		$Lib	"$LIBPUBLIC\panorama_client"
+		$Lib	"$LIBPUBLIC\panorama_client" [!$WIN64]
+		$Lib	"$SRCDIR\panorama\$(Configuration)\x64\panorama_client" [$WIN64]
 		$ImpLibExternal	"$SRCDIR\lib\common\$PLATFORM\video"				[!$WIN64]
 		$Lib	"$LIBCOMMON\video64"			[$WIN64]
 		

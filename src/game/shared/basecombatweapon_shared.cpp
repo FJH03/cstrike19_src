@@ -877,7 +877,12 @@ void CBaseCombatWeapon::Precache( void )
 //-----------------------------------------------------------------------------
 bool CBaseCombatWeapon::UsesClipsForAmmo1( void ) const
 {
+#if defined( CSTRIKE15 )
+	// CS:GO Legacy's schema uses 0 for weapons without a clip.
+	return GetMaxClip1() > 0;
+#else
 	return ( GetMaxClip1() != WEAPON_NOCLIP );
+#endif
 }
 
 //-----------------------------------------------------------------------------
@@ -885,7 +890,11 @@ bool CBaseCombatWeapon::UsesClipsForAmmo1( void ) const
 //-----------------------------------------------------------------------------
 bool CBaseCombatWeapon::UsesClipsForAmmo2( void ) const
 {
+#if defined( CSTRIKE15 )
+	return GetMaxClip2() > 0;
+#else
 	return ( GetMaxClip2() != WEAPON_NOCLIP );
+#endif
 }
 
 

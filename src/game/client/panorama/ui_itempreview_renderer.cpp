@@ -2127,7 +2127,7 @@ int CUI_SceneItem::AddMergeMDL( const char *szMDLName, const char *pEconItemName
 	return iIndex;
 }
 
-bool CUI_SceneItem::MergeEconItem( int &nMergeIndex, const char *szEconItemName, CEconItemView *pEconItemView, char const *szReason /* = NULL */ )
+bool CUI_SceneItem::MergeEconItem( int &nMergeIndex, const char *szEconItemName, CEconItemView *pEconItemView )
 {
 	nMergeIndex = -1;
 
@@ -2140,12 +2140,6 @@ bool CUI_SceneItem::MergeEconItem( int &nMergeIndex, const char *szEconItemName,
 	const char *pszItem = pEconItemView->GetWorldDisplayModel();
 	if ( !pszItem )
 		return false;
-
-	if ( szReason && !V_strcmp( szReason, "equip_player" ) )
-	{	// Mac-10 has a special model that doesn't have a jiggly strap (avoids bugs where jiggly strap doesn't hang down)
-		if ( !V_stricmp( pszItem, "models/weapons/w_smg_mac10.mdl" ) )
-			pszItem = "models/weapons/w_smg_mac10_nogrip.mdl";
-	}
 
 	int nSkinIndex = 0;
 	if ( V_strstr( pszItem, "glove" ) )

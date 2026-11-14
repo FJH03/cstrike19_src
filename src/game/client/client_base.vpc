@@ -46,6 +46,11 @@ $Configuration	"Release"
 
 $Configuration
 {
+	$General [$WIN64 && $PANORAMA_ENABLE]
+	{
+		$AdditionalProjectDependencies	"$BASE;panorama_client"
+	}
+
 	$Compiler
 	{
 		$AdditionalIncludeDirectories	".\;$BASE;$SRCDIR\game\shared;.\game_controls;$(IntDir)"
@@ -1262,7 +1267,8 @@ $Project
 		$Lib			"vtf"
 		$Lib			"resourcefile"
 
-		$Lib "$LIBPUBLIC\panorama_client" 	[$PANORAMA_ENABLE]
+		$Lib "$LIBPUBLIC\panorama_client" 	[!$WIN64 && $PANORAMA_ENABLE]
+		$Lib "$SRCDIR\panorama\$(Configuration)\x64\panorama_client" [$WIN64 && $PANORAMA_ENABLE]
 		$Lib "$LIBCOMMON\win32\video"		[$WIN32 && $PANORAMA_ENABLE]
 		$File "$SRCDIR\lib\common\$PLATFORM\video64.lib" [$WIN64 && $PANORAMA_ENABLE]
 		

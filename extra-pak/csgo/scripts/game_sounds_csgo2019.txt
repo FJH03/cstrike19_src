@@ -14,3 +14,66 @@
 	"CompatibilityAttenuation"	"1.0"
 	"wave"		"csgo2019/items/flashlight1.wav"
 }
+
+"Player.FallDamageFem"
+{
+	"volume"	"0.3"
+	"pitch"		"PITCH_NORM"
+
+	"rndwave"
+	{
+		"wave"	"~player/death_fem_02.wav"
+		"wave"	"~player/death_fem_06.wav"
+		"wave"	"~player/death_fem_07.wav"
+	}
+
+	"soundentry_version" "2"
+	"operator_stacks"
+	{
+		"start_stack"
+		{
+			"import_stack" "CS_limit_start"
+			"block_entries"
+			{
+				"operator" "sys_block_entries"
+				"input_active" "1.0"
+				"input_duration" "1.0"
+				"match_substring" "false"
+				"match_entry" "Player.FallDamageFem"
+				"match_channel" "false"
+				"match_entity" "false"
+			}
+		}
+		"update_stack"
+		{
+			"import_stack" "CS_update_foley"
+			"mixer"
+			{
+				"mixgroup" "FoleyWeapons"
+			}
+			"volume_falloff"
+			{
+				"input_min" "100"
+				"input_max" "900"
+			}
+		}
+	}
+}
+
+"Player.DeathTaserFem"
+{
+	"channel"			"CHAN_VOICE"
+	"volume"			"1"
+	"CompatibilityAttenuation"	"1.0"
+	"pitch"				"PITCH_NORM"
+
+	"rndwave"
+	{
+		"wave"	"~player/death_fem_02.wav"
+		"wave"	"~player/death_fem_03.wav"
+		"wave"	"~player/death_fem_04.wav"
+		"wave"	"~player/death_fem_06.wav"
+		"wave"	"~player/death_fem_07.wav"
+		"wave"	"~player/death_fem_08.wav"
+	}
+}

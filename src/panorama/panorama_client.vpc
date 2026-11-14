@@ -7,6 +7,7 @@
 $Macro SRCDIR				".."
 
 $Macro GENERATED_PROTO_DIR	"generated_proto_panorama_client"
+$Macro OUTLIBDIR			"$SRCDIR\panorama\$(Configuration)\x64" [$WIN64]
 
 $Include "$SRCDIR\vpc_scripts\source_lib_base.vpc"
 $include "$SRCDIR\vpc_scripts\protobuf_builder.vpc"

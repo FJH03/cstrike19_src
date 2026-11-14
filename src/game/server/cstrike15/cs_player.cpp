@@ -1207,6 +1207,7 @@ void CCSPlayer::Precache()
 
 	PrecacheScriptSound( "Player.DeathHeadShot" );
 	PrecacheScriptSound( "Player.Death" );
+	PrecacheScriptSound( "Player.DeathFem" );
 	PrecacheScriptSound( "Player.DamageHelmet" );
 	PrecacheScriptSound( "Player.DamageHeadShot" );
 	PrecacheScriptSound( "Flesh.BulletImpact" );
@@ -3966,28 +3967,33 @@ void CCSPlayer::GiveWeaponFromItemDef( const CEconItemDefinition* itemDef )
 
 void CCSPlayer::DeathSound( const CTakeDamageInfo &info )
 {
-	if( m_LastHitGroup == HITGROUP_HEAD )	
+	if ( m_LastHitGroup == HITGROUP_HEAD )
 	{
 		EmitSound( "Player.DeathHeadShot" );
+		return;
+	}
+
+	const CCStrike15ItemDefinition *pCharacter = static_cast< const CCStrike15ItemDefinition * >(
+		GetItemSchema()->GetItemDefinition( m_nCharacterDefIndex, true ) );
+	const bool bFemaleVoice = pCharacter && pCharacter->HasFemaleVoice();
+	// The client plays the female Zeus vocal when the ragdoll starts shaking.
+	if ( bFemaleVoice && m_bKilledByTaser )
+		return;
+
+	const char *pszSound = bFemaleVoice ? "Player.DeathFem" : "Player.Death";
+	const float flSpeechPitch = GetSpeechPitch();
+	if ( flSpeechPitch != 1.0f )
+	{
+		CBroadcastRecipientFilter filter;
+		EmitSound_t params;
+		params.m_pSoundName = pszSound;
+		params.m_nPitch = ( int )( flSpeechPitch * PITCH_NORM );
+		params.m_nFlags |= SND_CHANGE_PITCH;
+		EmitSound( filter, entindex(), params );
 	}
 	else
 	{
-		float speechPitch = GetSpeechPitch();
-		if(speechPitch != 1.0f)
-		{
-			// Pitch-shift sound based on player voice
-			CBroadcastRecipientFilter filter;
-			EmitSound_t params;
-			params.m_pSoundName = "Player.Death";
-			params.m_nPitch = ( int )( speechPitch * PITCH_NORM );
-			params.m_nFlags |= SND_CHANGE_PITCH;
-
-			EmitSound( filter, entindex(), params );
-		}
-		else
-		{
-			EmitSound( "Player.Death" );
-		}
+		EmitSound( pszSound );
 	}
 }
 
@@ -5796,23 +5802,8 @@ void CCSPlayer::SetModel( const char *szModelName )
 
 	// Official Legacy 1046C0E2 / predicate 10491380: identify the actual
 	// model after BaseClass::SetModel, including default/legacy characters.
-	m_nCharacterDefIndex = 0;
-	const char *pszActualModel = STRING( GetModelName() );
-	if ( pszActualModel && pszActualModel[0] )
-	{
-		CUtlVector< int > indices;
-		CollectCharacterDefinitionIndices( indices );
-		FOR_EACH_VEC( indices, i )
-		{
-			const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >( GetItemSchema()->GetItemDefinition( indices[i] ) );
-			const char *pszDefinitionModel = pDefinition->GetBasePlayerDisplayModel();
-			if ( pszDefinitionModel && !V_stricmp( pszDefinitionModel, pszActualModel ) )
-			{
-				m_nCharacterDefIndex = pDefinition->GetDefinitionIndex();
-				break;
-			}
-		}
-	}
+	const CCStrike15ItemDefinition *pCharacter = GetItemSchema()->FindCharacterDefinitionForModel( STRING( GetModelName() ) );
+	m_nCharacterDefIndex = pCharacter ? pCharacter->GetDefinitionIndex() : 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -16172,9 +16163,10 @@ void CCSPlayer::ModifyOrAppendCriteria( AI_CriteriaSet& set )
 	const char *pszVoicePrefix = NULL;
 	if ( m_nCharacterDefIndex > 0 )
 	{
-		const CEconItemDefinition *pDefinition = GetItemSchema()->GetItemDefinition( m_nCharacterDefIndex );
-		if ( pDefinition && pDefinition->GetRawDefinition() )
-			pszVoicePrefix = pDefinition->GetRawDefinition()->GetString( "vo_prefix", NULL );
+		const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >(
+			GetItemSchema()->GetItemDefinition( m_nCharacterDefIndex, true ) );
+		if ( pDefinition )
+			pszVoicePrefix = pDefinition->GetVoicePrefix();
 	}
 
 	if ( pszVoicePrefix && pszVoicePrefix[0] )

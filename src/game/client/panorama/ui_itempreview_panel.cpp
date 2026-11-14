@@ -600,6 +600,52 @@ ConVar panorama_3dpanel_camera_preset_blend_time( "panorama_3dpanel_camera_prese
 ConVar panorama_3dpanel_anim_fadeinout_time_scale( "panorama_3dpanel_anim_fadeinout_time_scale", "2.0", FCVAR_DEVELOPMENTONLY, "temp scale factor for animation fade in/out time" );
 ConVar panorama_3dpanel_anims_bookend( "panorama_3dpanel_anims_bookend", "1", FCVAR_DEVELOPMENTONLY, "default true. If all anims designed to follow on from each other" ); // TODO - this should be a per-panel attribute really
 
+bool CUI_ItemPreviewPanel::UsesTeamSelectAnimationLayers() const
+{
+	return !V_stricmp( GetManifest(), "resource/ui/econ/ItemModelPanelCharTeamSelect.res" );
+}
+
+void CUI_ItemPreviewPanel::UpdateTeamSelectAnimationLayers( CUI_SceneItem *pScene, CStudioHdr &studioHdr )
+{
+	const float flTime = pScene->GetTime();
+	const int nSequenceCount = studioHdr.GetNumSeq();
+	for ( int i = 0; i < pScene->GetNumSequenceLayers(); ++i )
+	{
+		MDLSquenceLayer_t *pLayer = pScene->GetSequenceLayer( i );
+		const int nSequence = pLayer->m_nSequenceIndex;
+		if ( nSequence < 0 || nSequence >= nSequenceCount )
+			continue;
+
+		const float flFrames = MAX( 1, Studio_MaxFrame( &studioHdr, nSequence, pScene->GetPoseParameters() ) );
+		const float flFPS = Studio_FPS( &studioHdr, nSequence, pScene->GetPoseParameters() );
+		const float flCycle = ( flTime - pLayer->m_flStartTime ) * flFPS / flFrames;
+
+		if ( !pLayer->m_bLoop && flCycle >= 1.0f )
+		{
+			if ( i > 0 )
+			{
+				pScene->RemoveSequenceLayer( i );
+				--i;
+				continue;
+			}
+
+			// Keep the last authored frame when there is no lower layer to return to.
+			// CMDL wraps layer cycles at 1, including layers with one-shot sequences.
+			pLayer->m_flStartTime = flTime - ( flFrames - 1.0f ) / flFPS;
+		}
+
+		// The official client blends preview layers using the sequence's normalized
+		// fade points (client.dll 1.38.8.1, 0x109AD370).
+		const mstudioseqdesc_t &sequence = studioHdr.pSeqdesc( nSequence );
+		float flWeight = 1.0f;
+		if ( i > 0 && sequence.fadeintime > 0.0f )
+			flWeight = clamp( flCycle / sequence.fadeintime, 0.0f, 1.0f );
+		if ( i > 0 && !pLayer->m_bLoop && sequence.fadeouttime < 1.0f )
+			flWeight *= clamp( ( 1.0f - flCycle ) / ( 1.0f - sequence.fadeouttime ), 0.0f, 1.0f );
+		pLayer->m_flWeight = SimpleSpline( flWeight );
+	}
+}
+
 void CUI_ItemPreviewPanel::UpdateSceneAnimation()
 {
 	if ( !m_pItemPreviewRenderer )
@@ -619,8 +665,10 @@ void CUI_ItemPreviewPanel::UpdateSceneAnimation()
 
 	const char *pMainEconItemName = pScene->GetMainEconItemName();
 
+	const bool bTeamSelect = UsesTeamSelectAnimationLayers();
+
 	// player anim updates
-	if ( !pMainEconItemName || V_isempty( pMainEconItemName ) )
+	if ( bTeamSelect || !pMainEconItemName || V_isempty( pMainEconItemName ) )
 	{
 		MDLCACHE_CRITICAL_SECTION();
 
@@ -630,6 +678,11 @@ void CUI_ItemPreviewPanel::UpdateSceneAnimation()
 			return;
 
 		CStudioHdr studioHdr( pMdlItemConfig->GetStudioHdr(), g_pMDLCache );
+		if ( bTeamSelect )
+		{
+			UpdateTeamSelectAnimationLayers( pScene, studioHdr );
+			return;
+		}
 
 		int nNumSeq = studioHdr.GetNumSeq();
 
@@ -3953,7 +4006,7 @@ bool CUI_ItemPreviewPanel::EquipPlayer( const char *szItem, const char *szTeam, 
 	pExtraEconItem = GetEconItem( szItem, NULL, m_aEquippedItems[ nIndex ].m_nTeam, m_aEquippedItems[ nIndex ].m_nPos );
 
 	int nMergeIndex = -1;
-	m_aEquippedItems[ nIndex ].m_bEquipped = pScene->MergeEconItem( nMergeIndex, szItem, pExtraEconItem, "equip_player" );
+	m_aEquippedItems[ nIndex ].m_bEquipped = pScene->MergeEconItem( nMergeIndex, szItem, pExtraEconItem );
 
 	// TODO
 	if ( pScene->m_aMergedItemData.IsValidIndex( nMergeIndex ) )
@@ -4259,8 +4312,45 @@ bool CUI_ItemPreviewPanel::PlayActivity( const char *activity, bool immediate )
 		int sequence = studio.SelectWeightedSequenceFromModifiers( GetSequenceActivity( &studio, i ),
 			m_ActivityModifiers.Base(), m_ActivityModifiers.Count() );
 		if ( sequence < 0 ) return false;
-		if ( immediate ) scene->SetSequence( sequence, true );
-		else scene->AddSequenceFollowLoop( sequence, true );
+		if ( immediate && UsesTeamSelectAnimationLayers() )
+		{
+			// Keep the visible pose while the new sequence fades in over it.
+			for ( int iLayer = scene->GetNumSequenceLayers() - 1; iLayer >= 0; --iLayer )
+			{
+				const float flWeight = scene->GetSequenceLayer( iLayer )->m_flWeight;
+				if ( flWeight <= 0.0f )
+				{
+					scene->RemoveSequenceLayer( iLayer );
+				}
+				else if ( flWeight >= 1.0f )
+				{
+					while ( iLayer > 0 )
+					{
+						scene->RemoveSequenceLayer( 0 );
+						--iLayer;
+					}
+					break;
+				}
+			}
+			if ( scene->GetNumSequenceLayers() >= MAX_SEQUENCE_LAYERS )
+				scene->RemoveSequenceLayer( 0 );
+
+			const bool bHasPreviousLayer = scene->GetNumSequenceLayers() > 0;
+			MDLSquenceLayer_t *pLayer = scene->GetNextEmptySequenceLayer();
+			pLayer->m_nSequenceIndex = sequence;
+			pLayer->m_flStartTime = scene->GetTime();
+			pLayer->m_bLoop = ( studio.pSeqdesc( sequence ).flags & STUDIO_LOOPING ) != 0;
+			pLayer->m_flWeight = bHasPreviousLayer ? 0.0f : 1.0f;
+			m_pItemPreviewRenderer->SetNeedsRedraw( true );
+		}
+		else if ( immediate )
+		{
+			scene->SetSequence( sequence, true );
+		}
+		else
+		{
+			scene->AddSequenceFollowLoop( sequence, true );
+		}
 		return true;
 	}
 	return false;

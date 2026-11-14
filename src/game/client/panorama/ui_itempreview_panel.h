@@ -530,6 +530,8 @@ private:
 	void MergeStickersToItem( CEconItemView *pEquippedItem, CUI_SceneItem *pScene );
 	void ApplyStickersToItemWorldModel( CUI_SceneItem *pScene, CEconItemView *pEquippedItem, MDLHandle_t hMDL );
 
+	bool UsesTeamSelectAnimationLayers() const;
+	void UpdateTeamSelectAnimationLayers( CUI_SceneItem *pScene, CStudioHdr &studioHdr );
 	void UpdateSceneAnimation();
 	void UpdateGuidedItemRotation( float flTime );
 	void UpdateItemZoomIn( float flTime );

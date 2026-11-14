@@ -79,6 +79,7 @@
 #include "c_cs_team.h"
 
 #include <engine/IEngineSound.h>
+#include "SoundEmitterSystem/isoundemittersystembase.h"
 
 #include "cs_shareddefs.h"
 
@@ -3143,6 +3144,8 @@ void C_CSPlayer::FireGameEvent( IGameEvent *event )
 		if ( PlayerUserID == EventUserID )
 		{
 			// we've just spawned, so reset our entity id stuff
+			m_firstTaserShakeTime = 0.0f;
+			m_nextTaserShakeTime = 0.0f;
 			m_iIDEntIndex = 0;
 			m_delayTargetIDTimer.Reset();
 			m_iOldIDEntIndex = 0;
@@ -7116,7 +7119,15 @@ void C_CSPlayer::HandleTaserAnimation()
 			if ( m_firstTaserShakeTime == 0.0f )
 			{
 				m_firstTaserShakeTime = gpGlobals->curtime;
-				EmitSound("Player.DeathTaser" ); // play death audio here
+				const model_t *pModel = pRagdoll && pRagdoll->GetModel() ? pRagdoll->GetModel() : GetModel();
+				const CCStrike15ItemDefinition *pCharacter = GetItemSchema()->FindCharacterDefinitionForModel( modelinfo->GetModelName( pModel ) );
+				const char *pszSound = "Player.DeathTaser";
+				if ( pCharacter && pCharacter->HasFemaleVoice() )
+				{
+					pszSound = g_pSoundEmitterSystem->IsValidIndex( g_pSoundEmitterSystem->GetSoundIndex( "Player.DeathTaserFem" ) )
+						? "Player.DeathTaserFem" : "Player.DeathFem";
+				}
+				EmitSound( pszSound );
 			}
 
 			if ( m_firstTaserShakeTime + clTaserShakeTimeTotal.GetFloat() < gpGlobals->curtime )

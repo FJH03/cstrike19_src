@@ -52,6 +52,8 @@ public:
 
 	bool		CanBePlacedInSlot( int nSlot ) const;
 	const char	*GetPlayerDisplayModel( int iTeam ) const	{ Assert( iTeam >= 0 && iTeam < LOADOUT_COUNT ); return m_pszPlayerDisplayModel[iTeam]; }
+	const char	*GetVoicePrefix() const;
+	bool		HasFemaleVoice() const;
 
 	int			GetLoadoutSlot( int iLoadoutClass ) const;
 #ifndef GC_DLL
@@ -85,6 +87,7 @@ class CCStrike15ItemSchema : public CEconItemSchema
 {
 public:
 	CCStrike15ItemSchema();
+	const CCStrike15ItemDefinition *FindCharacterDefinitionForModel( const char *pszModel ) const;
 
 	CCStrike15ItemDefinition *GetTFItemDefinition( int iItemIndex )
 	{

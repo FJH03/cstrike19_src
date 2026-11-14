@@ -403,6 +403,18 @@ void CCStrike15ItemDefinition::GeneratePrecacheModelStrings( bool bDynamicLoad, 
 //-----------------------------------------------------------------------------
 // Purpose: Return the load-out slot that this item must be placed into
 //-----------------------------------------------------------------------------
+const char *CCStrike15ItemDefinition::GetVoicePrefix() const
+{
+	KeyValues *pDefinition = GetRawDefinition();
+	return pDefinition ? pDefinition->GetString( "vo_prefix", "" ) : "";
+}
+
+bool CCStrike15ItemDefinition::HasFemaleVoice() const
+{
+	const char *pszPrefix = GetVoicePrefix();
+	return V_stristr( pszPrefix, "_fem" ) || !V_strcmp( pszPrefix, "fbihrt_epic" ) || !V_strcmp( pszPrefix, "swat_epic" );
+}
+
 int CCStrike15ItemDefinition::GetLoadoutSlot( int iTeam ) const
 {
 	if ( iTeam <= 0 || iTeam >= LOADOUT_COUNT )
@@ -792,6 +804,25 @@ CCStrike15ItemSchema::CCStrike15ItemSchema()
 
 	InitializeStringTable( &g_szWeaponSlotStrings[0],			ARRAYSIZE( g_szWeaponSlotStrings ),			&m_vecWeaponSlotStrings );
 	Assert( m_vecWeaponSlotStrings.Count() == GEAR_SLOT_COUNT );
+}
+
+const CCStrike15ItemDefinition *CCStrike15ItemSchema::FindCharacterDefinitionForModel( const char *pszModel ) const
+{
+	if ( !pszModel || !*pszModel )
+		return NULL;
+
+	const SortedItemDefinitionMap_t &definitions = GetSortedItemDefinitionMap();
+	FOR_EACH_MAP( definitions, i )
+	{
+		const CCStrike15ItemDefinition *pDefinition = static_cast< const CCStrike15ItemDefinition * >( definitions[i] );
+		if ( pDefinition->GetDefaultLoadoutSlot() != LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER )
+			continue;
+
+		const char *pszDefinitionModel = pDefinition->GetBasePlayerDisplayModel();
+		if ( pszDefinitionModel && !V_stricmp( pszDefinitionModel, pszModel ) )
+			return pDefinition;
+	}
+	return NULL;
 }
 
 //-----------------------------------------------------------------------------

@@ -6467,7 +6467,7 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		if ( pCSScorer && pCSScorer->GetFlashBangEffectStrength() > 0.5f )
 			event->SetBool( "attackerblind", true );
 
-		// CSSO 2.0 DeathNotice: use the scorer's ground flag at death, for gun kills only.
+		// Use the scorer's ground flag at death for gun, knife, and taser kills.
 		if ( pCSVictim && !V_strcmp( szEventName, "player_death" ) )
 		{
 			CWeaponCSBase *pAirKillWeapon = NULL;
@@ -6478,9 +6478,9 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 				else
 					pAirKillWeapon = dynamic_cast< CWeaponCSBase * >( pInflictor );
 			}
-			event->SetBool( "inair", pAirKillWeapon && pCSScorer &&
-				pAirKillWeapon->GetWeaponType() >= WEAPONTYPE_PISTOL &&
-				pAirKillWeapon->GetWeaponType() <= WEAPONTYPE_MACHINEGUN &&
+			const CSWeaponType airKillWeaponType = pAirKillWeapon ? pAirKillWeapon->GetWeaponType() : WEAPONTYPE_UNKNOWN;
+			event->SetBool( "inair", pCSScorer &&
+				( IsGunWeapon( airKillWeaponType ) || airKillWeaponType == WEAPONTYPE_KNIFE || airKillWeaponType == WEAPONTYPE_TASER ) &&
 				!( pCSScorer->GetFlags() & FL_ONGROUND ) );
 		}
 

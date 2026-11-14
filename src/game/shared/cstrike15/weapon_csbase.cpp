@@ -962,7 +962,7 @@ void CWeaponCSBase::ItemPostFrame()
 		if ( ItemPostFrame_ProcessSecondaryAttack( pPlayer ) )
 			pPlayer->m_nButtons &= ~IN_ATTACK2;
 	}
-	else if ( pPlayer->m_nButtons & IN_RELOAD && GetMaxClip1() != WEAPON_NOCLIP && !m_bInReload && m_flNextPrimaryAttack < gpGlobals->curtime ) 
+	else if ( pPlayer->m_nButtons & IN_RELOAD && UsesClipsForAmmo1() && !m_bInReload && m_flNextPrimaryAttack < gpGlobals->curtime )
 	{
 		ItemPostFrame_ProcessReloadAction( pPlayer );
 	}
@@ -974,7 +974,7 @@ void CWeaponCSBase::ItemPostFrame()
 
 void CWeaponCSBase::ItemPostFrame_ProcessPrimaryAttack( CCSPlayer *pPlayer )
 {
-	if ( ( m_iClip1 == 0 ) || ( GetMaxClip1() == -1 && !GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) ) )
+	if ( ( m_iClip1 == 0 ) || ( !UsesClipsForAmmo1() && !GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) ) )
 	{
 		m_bFireOnEmpty = TRUE;
 	}
@@ -1063,7 +1063,7 @@ bool CWeaponCSBase::ItemPostFrame_ProcessSecondaryAttack( CCSPlayer *pPlayer )
 		if ( pPlayer->State_Get() != STATE_ACTIVE )
 			return false;
 
-		if ( ( m_iClip1 == 0 ) || ( GetMaxClip1() == -1 && !GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) ) )
+		if ( ( m_iClip1 == 0 ) || ( !UsesClipsForAmmo1() && !GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) ) )
 		{
 			m_bFireOnEmpty = TRUE;
 		}
@@ -3278,7 +3278,7 @@ bool CWeaponCSBase::IsUseable()
 
 	if ( Clip1() <= 0 )
 	{
-		if ( GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) <= 0 && GetMaxClip1() != -1 )			
+		if ( GetReserveAmmoCount( AMMO_POSITION_PRIMARY ) <= 0 && UsesClipsForAmmo1() )
 		{
 			// clip is empty ( or nonexistant ) and the player has no more ammo of this type. 
 			return false;

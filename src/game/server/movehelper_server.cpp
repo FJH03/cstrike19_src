@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -17,6 +17,9 @@
 #ifdef CSTRIKE_DLL
 #include "cs_gamestats.h"
 #include "cs_achievement_constants.h"
+#include "game_item_schema.h"
+#include "SoundEmitterSystem/isoundemittersystembase.h"
+extern ISoundEmitterSystemBase *soundemitterbase;
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -439,7 +442,20 @@ bool CMoveHelperServer::PlayerFallingDamage( void )
 			
 			pPlayer->TakeDamage( CTakeDamageInfo( GetContainingEntity( INDEXENT( 0 ) ), GetContainingEntity( INDEXENT( 0 ) ), flFallDamage, DMG_FALL ) );
 			
-			StartSound( pPlayer->GetAbsOrigin(), "Player.FallDamage" );
+			const char *pszFallSound = "Player.FallDamage";
+#ifdef CSTRIKE_DLL
+			if ( pCSPlayer )
+			{
+				const CCStrike15ItemDefinition *pCharacter = static_cast< const CCStrike15ItemDefinition * >(
+					GetItemSchema()->GetItemDefinition( pCSPlayer->GetCharacterDefIndex(), true ) );
+				if ( pCharacter && pCharacter->HasFemaleVoice() &&
+					soundemitterbase->IsValidIndex( soundemitterbase->GetSoundIndex( "Player.FallDamageFem" ) ) )
+				{
+					pszFallSound = "Player.FallDamageFem";
+				}
+			}
+#endif
+			StartSound( pPlayer->GetAbsOrigin(), pszFallSound );
 
 #ifdef CSTRIKE_DLL
 			// Increment the stat for fall damage

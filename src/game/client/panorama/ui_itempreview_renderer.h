@@ -58,7 +58,7 @@ public:
 	void InitMDL( const char *szMDLName, const char *pEconItemName, CEconItemView *pEconItemView, IClientRenderable *pProxyData, CompositeTextureSize_t compTextureSize );
 	int AddMergeMDL( const char *szMDLName, const char *pEconItemName, CEconItemView *pEconItemView = NULL, IClientRenderable *pProxyData = NULL, bool bRequestBonemergeTakeover = false, CompositeTextureSize_t compTextureSize = COMPOSITE_TEXTURE_SIZE_1024 );
 
-	bool MergeEconItem( int &nMergeIndex, const char *szEconItemName, CEconItemView *pEconItem, char const *szReason = NULL );
+	bool MergeEconItem( int &nMergeIndex, const char *szEconItemName, CEconItemView *pEconItem );
 
 	void SetMainMDL( int iMainMDLIndex );
 	MDLHandle_t GetMainMDLHandle();
