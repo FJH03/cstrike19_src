@@ -49,6 +49,39 @@ private:
 	T *m_pObject;
 };
 
+const char *LocalAvatar_ResolveRelativePath( const char *pszPath, char *pszFullPath, int nFullPathSize )
+{
+	if ( !g_pFullFileSystem )
+		return NULL;
+
+	if ( g_pFullFileSystem->RelativePathToFullPath( pszPath, "MOD", pszFullPath, nFullPathSize, FILTER_CULLPACK ) )
+		return pszFullPath;
+
+	return g_pFullFileSystem->RelativePathToFullPath( pszPath, "USRLOCAL", pszFullPath, nFullPathSize, FILTER_CULLPACK );
+}
+
+bool LocalAvatar_MakeProfileRelative( const char *pszSource, char *pszRelative, int nRelativeSize )
+{
+	if ( !V_IsAbsolutePath( pszSource ) || !g_pFullFileSystem ||
+		!g_pFullFileSystem->FullPathToRelativePathEx( pszSource, "USRLOCAL", pszRelative, nRelativeSize ) ||
+		!*pszRelative || V_IsAbsolutePath( pszRelative ) )
+		return false;
+
+	// Keep the absolute path if a MOD file would shadow the selected image.
+	char source[MAX_PATH * 4];
+	char resolved[MAX_PATH * 4];
+	V_strncpy( source, pszSource, sizeof( source ) );
+	V_FixSlashes( source );
+	if ( !LocalAvatar_ResolveRelativePath( pszRelative, resolved, sizeof( resolved ) ) )
+		return false;
+	V_FixSlashes( resolved );
+	if ( V_stricmp( source, resolved ) )
+		return false;
+
+	V_FixSlashes( pszRelative, '/' );
+	return true;
+}
+
 bool LocalAvatar_ReadFile( const char *pszPath, CUtlVector< byte > &encoded )
 {
 	encoded.RemoveAll();
@@ -73,8 +106,7 @@ bool LocalAvatar_ReadFile( const char *pszPath, CUtlVector< byte > &encoded )
 	const char *pszFullPath = pszPath;
 	if ( !V_IsAbsolutePath( pszPath ) )
 	{
-		if ( !g_pFullFileSystem || !g_pFullFileSystem->RelativePathToFullPath(
-			pszPath, "MOD", fullPath, sizeof( fullPath ) ) )
+		if ( !LocalAvatar_ResolveRelativePath( pszPath, fullPath, sizeof( fullPath ) ) )
 		{
 			Warning( "[avatar] Image file was not found: %s\n", pszPath );
 			return false;
@@ -238,7 +270,7 @@ bool LocalAvatar_DecodeRGB( const char *, CUtlVector< byte > &rgb )
 
 static void LocalAvatar_FileChanged( IConVar *pVar, const char *pszOldValue, float flOldValue );
 static ConVar cl_avatarfile( "cl_avatarfile", "", FCVAR_ARCHIVE,
-	"Local player avatar image path (PNG/JPG/BMP); empty uses Steam, default clears the avatar.",
+	"Local avatar (PNG/JPG/BMP). Relative paths search the game and user directories. Empty uses Steam, default clears the avatar.",
 	LocalAvatar_FileChanged );
 
 bool LocalAvatar_LoadRGB( CUtlVector< byte > &rgb, bool &bOverride )
@@ -312,6 +344,12 @@ CON_COMMAND( csgo2019_avatar, "Select a local player avatar: [image path|default
 		if ( !LocalAvatar_DecodeRGB( pszSource, rgb ) )
 			return;
 	}
+#ifdef _WIN32
+	char profileRelative[MAX_PATH * 4];
+	if ( LocalAvatar_MakeProfileRelative( pszSource, profileRelative, sizeof( profileRelative ) ) )
+		pszSource = profileRelative;
+#endif
+
 	if ( !V_strcmp( cl_avatarfile.GetString(), pszSource ) )
 	{
 		LocalAvatar_InvalidateCache();

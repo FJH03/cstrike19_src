@@ -93,7 +93,8 @@ ConVar mat_software_aa_strength( "mat_software_aa_strength", "-1.0", 0, "Softwar
 ConVar mat_software_aa_strength( "mat_software_aa_strength", IsPS3()? "0" : "-1.0", 0, "Software AA - perform a software anti-aliasing post-process (an alternative/supplement to MSAA). This value sets the strength of the effect: (0.0 - off), (1.0 - full)" );
 #endif
 
-ConVar mat_async_tex_maxtime_ms( "mat_async_tex_maxtime_ms", "0.5", FCVAR_DEVELOPMENTONLY, "Cutoff time (in ms) spent in ServiceAsyncTextureLoads" );
+ConVar mat_texturestreaming( "mat_texturestreaming", "0", FCVAR_RELEASE, "Defer asynchronous loading of high-resolution textures." );
+ConVar mat_async_tex_maxtime_ms( "mat_async_tex_maxtime_ms", "3", FCVAR_DEVELOPMENTONLY, "Cutoff time (in ms) spent in ServiceAsyncTextureLoads" );
 
 // Material system console channel
 BEGIN_DEFINE_LOGGING_CHANNEL( LOG_MaterialSystemConsole, "MaterialSystemConsole", LCF_CONSOLE_ONLY );
@@ -668,6 +669,11 @@ CMaterialSystem::CMaterialSystem()
 	m_pMatQueueThreadPool = NULL;
 
 	m_pActiveAsyncTextureLoad = NULL;
+	m_nStreamingGeneration = 0;
+	m_nStreamingPreviews = 0;
+	m_nStreamingRequested = 0;
+	m_nStreamingCompleted = 0;
+	m_nStreamingFailed = 0;
 
 #ifndef _PS3
 	m_pActiveAsyncJob = NULL;
@@ -1138,6 +1144,21 @@ CreateInterfaceFn CMaterialSystem::Init( char const* pShaderAPIDLL,
 void CMaterialSystem::Shutdown( )
 {
 	DestroyMatQueueThreadPool();
+	CancelQueuedTextureStreams();
+	if ( m_StreamedTextureReads.Count() )
+	{
+		m_bLevelLoadingComplete = false;
+		g_pFullFileSystem->AsyncFinishAll( -1 );
+		while ( m_StreamedTextureReads.Count() && m_QueuedAsyncTextureLoads.Count() )
+			ServiceAsyncTextureLoads();
+
+		// An aborted filesystem job can be retired without invoking its callback.
+		while ( m_StreamedTextureReads.Count() )
+		{
+			AsyncTextureContext_t *pContext = m_StreamedTextureReads.Tail();
+			pContext->m_pTexture->FinishAsyncDownload( pContext, NULL, 0, true, 0.0f );
+		}
+	}
 
 	m_CustomMaterialManager.Shutdown();
 	m_CompositeTextureGenerator.Shutdown();
@@ -1769,6 +1790,7 @@ void CMaterialSystem::OnLevelShutdown()
 {
 	// changing contexts away from gameplay
 	m_bLevelLoadingComplete = false;
+	CancelQueuedTextureStreams();
 
 	int nSize = m_OnLevelShutdownFuncs.Count();
 	for (int i = 0 ; i < nSize ; ++i)
@@ -3431,6 +3453,73 @@ void CMaterialSystem::OnAsyncTextureDataComplete( AsyncTextureContext_t *pContex
 	m_QueuedAsyncTextureLoads.PushItem( textureLoad ); 
 }
 
+void CMaterialSystem::QueueStreamedTexture( ITextureInternal *pTexture )
+{
+	m_QueuedStreamedTextures.PushItem( pTexture );
+}
+
+void CMaterialSystem::CountStreamingPreview()
+{
+	++m_nStreamingPreviews;
+}
+
+void CMaterialSystem::OnStreamedTextureReadStarted( AsyncTextureContext_t *pContext )
+{
+	m_StreamedTextureReads.AddToTail( pContext );
+}
+
+void CMaterialSystem::OnStreamedTextureFinished( AsyncTextureContext_t *pContext, bool bUploaded )
+{
+	m_StreamedTextureReads.FindAndFastRemove( pContext );
+	if ( bUploaded )
+		++m_nStreamingCompleted;
+	else
+		++m_nStreamingFailed;
+}
+
+bool CMaterialSystem::IsCurrentTextureStreamingGeneration( int nGeneration ) const
+{
+	return nGeneration == m_nStreamingGeneration;
+}
+
+void CMaterialSystem::PrintTextureStreamingStats()
+{
+	Msg( "Texture streaming: previews=%d requested=%d completed=%d failed=%d queued=%d in_flight=%d\n",
+		m_nStreamingPreviews, m_nStreamingRequested, m_nStreamingCompleted, m_nStreamingFailed,
+		m_QueuedStreamedTextures.Count(), m_StreamedTextureReads.Count() );
+}
+
+CON_COMMAND( mat_texturestreaming_stats, "Print counts for deferred texture uploads." )
+{
+	g_MaterialSystem.PrintTextureStreamingStats();
+}
+
+void CMaterialSystem::StartQueuedTextureStreams()
+{
+	if ( !m_bLevelLoadingComplete )
+		return;
+
+	// The file system currently reads each full VTF into memory. Bound the outstanding reads.
+	const int nMaxInFlight = 4;
+	ITextureInternal *pTexture;
+	for ( int n = 0; n < nMaxInFlight && m_StreamedTextureReads.Count() < nMaxInFlight &&
+		m_QueuedStreamedTextures.PopItem( &pTexture ); ++n )
+	{
+		if ( ITextureInternal::StartStreamedTextureLoad( pTexture, m_nStreamingGeneration ) )
+		{
+			++m_nStreamingRequested;
+		}
+	}
+}
+
+void CMaterialSystem::CancelQueuedTextureStreams()
+{
+	++m_nStreamingGeneration;
+	ITextureInternal *pTexture;
+	while ( m_QueuedStreamedTextures.PopItem( &pTexture ) )
+		ITextureInternal::CancelStreamedTextureRequest( pTexture );
+}
+
 void CMaterialSystem::ServiceAsyncTextureLoads()
 {
 	if ( !m_QueuedAsyncTextureLoads.Count() && !m_pActiveAsyncTextureLoad )
@@ -3533,6 +3622,7 @@ void CMaterialSystem::ServiceEndFramePriorToNextContext()
 		// it's only driving a resident texture to a higher/lower resolution. This is more of a specific assist because the above caller
 		// is known to be the modelloader handling of weapon meshes eviction/restore.
 		ServiceAsyncTextureLoads();
+		StartQueuedTextureStreams();
 	}
 
 #if !defined( _CERT ) && defined( SPEW_SERVICE_END_FRAME_TIME )

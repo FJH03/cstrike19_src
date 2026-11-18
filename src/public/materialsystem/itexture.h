@@ -45,6 +45,7 @@ struct AsyncTextureContext_t
 	// created the next frame. Generating the texture from the file can 
 	// then be split in multiple parts across frames.
 	IVTFTexture		*m_pVTFTexture;
+	int				 m_nStreamingGeneration; // Negative for ordinary async textures.
 };
 
 //-----------------------------------------------------------------------------

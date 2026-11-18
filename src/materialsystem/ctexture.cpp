@@ -237,6 +237,14 @@ namespace TextureLodExclude
 // Base texture class
 //-----------------------------------------------------------------------------
 
+enum TextureStreamingState
+{
+	TEXTURE_STREAMING_NONE,
+	TEXTURE_STREAMING_PREVIEW,
+	TEXTURE_STREAMING_QUEUED,
+	TEXTURE_STREAMING_READING,
+};
+
 class CTexture : public ITextureInternal
 {
 public:
@@ -365,7 +373,7 @@ public:
 	virtual bool IsAsyncDone() const;
 
 	virtual void ExcludeTextureFromForceIntoHardware( bool bExclude );
-	virtual bool IsExcludedFromForceIntoHardware() const { return ( (m_nInternalFlags & TEXTUREFLAGSINTERNAL_EXCLUDE_FORCE_HW) != 0 ); }
+	virtual bool IsExcludedFromForceIntoHardware() const { return ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_EXCLUDE_FORCE_HW ) != 0 || m_nStreamingState != TEXTURE_STREAMING_NONE; }
 
 protected:
 	bool IsDepthTextureFormat( ImageFormat fmt );
@@ -387,7 +395,7 @@ protected:
 
 	// Calculates info about whether we can make the texture smaller and by how much
 	// Returns the number of skipped mip levels
-	int ComputeActualSize( bool bIgnorePicmip = false, IVTFTexture *pVTFTexture = NULL );
+	int ComputeActualSize( bool bIgnorePicmip = false, IVTFTexture *pVTFTexture = NULL, bool bStreamingPreview = false );
 
 	// Computes the actual format of the texture given a desired src format
 	ImageFormat ComputeActualFormat( ImageFormat srcFormat );
@@ -470,6 +478,8 @@ protected:
 	CUtlSymbol m_ExcludedResolvedFileName;
 	CUtlSymbol m_ResolvedFileName;
 	FSAsyncControl_t m_hAsyncControl;
+	CInterlockedInt m_nStreamingState;
+	bool m_bLoadingStreamingPreview;
 
 	// What texture group this texture is in (winds up setting counters based on the group name,
 	// then the budget panel views the counters).
@@ -570,8 +580,12 @@ protected:
 	CUtlVector< DataChunk > m_arrDataChunks;
 
 private:
+	friend class ITextureInternal;
+
+	void QueueStreamedTextureLoad();
+	bool FinishStreamedTextureLoad( AsyncTextureContext_t *pContext, void *pData, int nNumReadBytes, bool bDiscard );
 	bool ScheduleExcludeAsyncDownload();
-	bool ScheduleAsyncDownload();
+	bool ScheduleAsyncDownload( int nStreamingGeneration = -1 );
 };
 
 //a render target that is actually multiple textures that can be swapped out depending on the situation. Mostly to support recursive water in portal
@@ -1341,6 +1355,37 @@ void ITextureInternal::ChangeRenderTarget(
 	dynamic_cast< CTexture * >(pTex)->InitRenderTarget( pTex->GetName(), w, h, sizeMode, fmt, type, textureFlags, renderTargetFlags );
 }
 
+void ITextureInternal::DownloadStreamingPreview( ITextureInternal *pTexture, int nCreationFlags )
+{
+	CTexture *pFileTexture = static_cast<CTexture *>( pTexture );
+	pFileTexture->m_bLoadingStreamingPreview = true;
+	pTexture->Download( NULL, nCreationFlags );
+	pFileTexture->m_bLoadingStreamingPreview = false;
+}
+
+bool ITextureInternal::StartStreamedTextureLoad( ITextureInternal *pTexture, int nGeneration )
+{
+	CTexture *pFileTexture = static_cast<CTexture *>( pTexture );
+	if ( !pFileTexture->m_hAsyncControl && pFileTexture->m_nStreamingState.AssignIf( TEXTURE_STREAMING_QUEUED, TEXTURE_STREAMING_READING ) )
+	{
+		if ( pFileTexture->ScheduleAsyncDownload( nGeneration ) )
+			return true;
+		pFileTexture->m_nStreamingState = TEXTURE_STREAMING_PREVIEW;
+	}
+	else
+	{
+		pFileTexture->m_nStreamingState.AssignIf( TEXTURE_STREAMING_QUEUED, TEXTURE_STREAMING_PREVIEW );
+	}
+	pTexture->DecrementReferenceCount();
+	return false;
+}
+
+void ITextureInternal::CancelStreamedTextureRequest( ITextureInternal *pTexture )
+{
+	static_cast<CTexture *>( pTexture )->m_nStreamingState.AssignIf( TEXTURE_STREAMING_QUEUED, TEXTURE_STREAMING_PREVIEW );
+	pTexture->DecrementReferenceCount();
+}
+
 void ITextureInternal::Destroy( ITextureInternal *pTex )
 {
 	int iIndex = g_pTextureRefList->Find( static_cast<ITexture*>( pTex ) );
@@ -1389,6 +1434,7 @@ CTexture::CTexture() : m_ImageFormat( IMAGE_FORMAT_UNKNOWN )
 	m_nDesiredTempDimensionLimit = 0;
 	m_nActualDimensionLimit = 0;	
 	m_hAsyncControl = NULL;
+	m_bLoadingStreamingPreview = false;
 
 	m_nMipSkipCount = 0;
 
@@ -2298,7 +2344,7 @@ int CTexture::ComputeActualMipCount() const
 //-----------------------------------------------------------------------------
 // Calculates info about whether we can make the texture smaller and by how much
 //-----------------------------------------------------------------------------
-int CTexture::ComputeActualSize( bool bIgnorePicmip, IVTFTexture *pVTFTexture )
+int CTexture::ComputeActualSize( bool bIgnorePicmip, IVTFTexture *pVTFTexture, bool bStreamingPreview )
 {
 	// Must skip mip levels if the texture is too large for our board to handle
 	m_nActualWidth = m_nMappingWidth;
@@ -2511,14 +2557,17 @@ int CTexture::ComputeActualSize( bool bIgnorePicmip, IVTFTexture *pVTFTexture )
 		}
 	}
 
+	if ( bStreamingPreview && ( nDimensionLimit == 0 || nDimensionLimit > 128 ) )
+		nDimensionLimit = 128;
+
 	// honor dimension limit after picmip downgrade/upgrade
 	if ( nDimensionLimit > 0 )
 	{
 		while ( nClampX > nDimensionLimit ||
 				nClampY > nDimensionLimit )
 		{
-			nClampX >>= 1;
-			nClampY >>= 1;
+			nClampX = MAX( 1, nClampX >> 1 );
+			nClampY = MAX( 1, nClampY >> 1 );
 		}
 	}
 
@@ -2549,8 +2598,8 @@ int CTexture::ComputeActualSize( bool bIgnorePicmip, IVTFTexture *pVTFTexture )
 		    ( m_nActualHeight > nClampY ) ||
 			( m_nActualDepth  > nClampZ ) )
 	{
-		m_nActualWidth  >>= 1;
-		m_nActualHeight >>= 1;
+		m_nActualWidth = MAX( 1, m_nActualWidth >> 1 );
+		m_nActualHeight = MAX( 1, m_nActualHeight >> 1 );
 		m_nActualDepth  >>= 1;
 		if ( m_nActualDepth < 1 )
 			m_nActualDepth = 1;
@@ -2706,7 +2755,8 @@ void CTexture::DownloadTexture( Rect_t *pRect, void *pSourceData, int nSourceDat
 	if ( !g_pShaderDevice->IsUsingGraphics() )
 		return;
 
-	if ( m_nInternalFlags & ( TEXTUREFLAGSINTERNAL_SHOULDTEMPEXCLUDE|TEXTUREFLAGSINTERNAL_TEMPEXCLUDED|TEXTUREFLAGSINTERNAL_TEMPEXCLUDE_UPDATE ) )
+	if ( ( !pRect && m_nStreamingState != TEXTURE_STREAMING_NONE ) ||
+		 ( m_nInternalFlags & ( TEXTUREFLAGSINTERNAL_SHOULDTEMPEXCLUDE | TEXTUREFLAGSINTERNAL_TEMPEXCLUDED | TEXTUREFLAGSINTERNAL_TEMPEXCLUDE_UPDATE ) ) )
 	{
 		// temp exclusions are allowed to occur anytime during gameplay
 		// for expected stability, the ShaderAPITextureHandle_t must stay as-is
@@ -2892,8 +2942,11 @@ void CTexture::Download( Rect_t *pRect, int nAdditionalCreationFlags /* = 0 */ )
 	if ( g_pShaderAPI->CanDownloadTextures() ) // Only download the bits if we can...
 	{
 		MaterialLock_t hLock = MaterialSystem()->Lock();
+		const bool bSupersedesStreaming = !pRect && m_nStreamingState != TEXTURE_STREAMING_NONE;
 		m_nFlags |= nAdditionalCreationFlags; // Path to let stdshaders drive settings like sRGB-ness at creation time
 		DownloadTexture( pRect );
+		if ( bSupersedesStreaming )
+			m_nStreamingState = TEXTURE_STREAMING_NONE;
 		MaterialSystem()->Unlock( hLock );
 	}
 }
@@ -2915,6 +2968,16 @@ void CTexture::Ps3gcmRawBufferAlias( char const *pRTName )
 #endif
 
 
+void CTexture::QueueStreamedTextureLoad()
+{
+	if ( m_nStreamingState == TEXTURE_STREAMING_PREVIEW &&
+		m_nStreamingState.AssignIf( TEXTURE_STREAMING_PREVIEW, TEXTURE_STREAMING_QUEUED ) )
+	{
+		IncrementReferenceCount();
+		g_MaterialSystem.QueueStreamedTexture( this );
+	}
+}
+
 void CTexture::Bind( Sampler_t sampler, TextureBindFlags_t nBindFlags )
 {
 	Bind( sampler, nBindFlags, 0 );
@@ -2934,6 +2997,8 @@ void CTexture::Bind( Sampler_t sampler1, TextureBindFlags_t nBindFlags, int nFra
 			//			Assert(0);
 		}
 
+		QueueStreamedTextureLoad();
+
 		// Make sure we've actually allocated the texture handle
 		if ( HasBeenAllocated() )
 		{
@@ -2941,6 +3006,11 @@ void CTexture::Bind( Sampler_t sampler1, TextureBindFlags_t nBindFlags, int nFra
 		}
 		else
 		{
+			if ( m_nStreamingState != TEXTURE_STREAMING_NONE )
+			{
+				g_pShaderAPI->BindStandardTexture( sampler1, nBindFlags, TEXTURE_BLACK );
+				return;
+			}
 			Warning( "Trying to bind texture %s, but texture handles are not valid. Binding a white texture!", GetName() );
 			g_pShaderAPI->BindStandardTexture( sampler1, nBindFlags, TEXTURE_WHITE );
 		}
@@ -4031,8 +4101,20 @@ IVTFTexture *CTexture::LoadTextureBitsFromFile( char *pCacheFileName, char **ppR
 	}
 #endif
 
-	// Compute the actual texture dimensions
+	// Compute the actual texture dimensions at the current video quality first.
 	int nMipSkipCount = ComputeActualSize( false, pVTFTexture );
+	const bool bCanStream = m_bLoadingStreamingPreview && !bIsCombinedImage
+		&& !V_stristr( pCacheFileName, ".hdr.vtf" )
+		&& !( m_nFlags & ( TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_NOLOD | TEXTUREFLAGS_PROCEDURAL |
+			TEXTUREFLAGS_RENDERTARGET | TEXTUREFLAGS_DEPTHRENDERTARGET | TEXTUREFLAGS_ENVMAP | TEXTUREFLAGS_VERTEXTEXTURE ) )
+		&& pVTFTexture->Depth() == 1 && ( m_nActualWidth > 128 || m_nActualHeight > 128 );
+	if ( bCanStream )
+	{
+		nMipSkipCount = ComputeActualSize( false, pVTFTexture, true );
+		if ( nMipSkipCount >= pVTFTexture->MipCount() ||
+			( ImageLoader::IsCompressed( pVTFTexture->Format() ) && ( m_nActualWidth < 4 || m_nActualHeight < 4 ) ) )
+			nMipSkipCount = ComputeActualSize( false, pVTFTexture );
+	}
 
 #if defined( _GAMECONSOLE )
 	bool bQueuedLoad = ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_QUEUEDLOAD ) != 0;
@@ -4086,6 +4168,12 @@ IVTFTexture *CTexture::LoadTextureBitsFromFile( char *pCacheFileName, char **ppR
 	{
 		Warning( "Error reading material data \"%s\"\n", pCacheFileName );
 		return HandleFileLoadFailedTexture( pVTFTexture );
+	}
+
+	if ( bCanStream && m_nActualWidth <= 128 && m_nActualHeight <= 128 )
+	{
+		m_nStreamingState = TEXTURE_STREAMING_PREVIEW;
+		g_MaterialSystem.CountStreamingPreview();
 	}
 
 	// Build the low-res texture
@@ -4768,6 +4856,10 @@ void CTexture::ReconstructTexture( void *pSourceData, int nSourceDataSize )
 // Get the shaderapi texture handle associated w/ a particular frame
 ShaderAPITextureHandle_t CTexture::GetTextureHandle( int nFrame, int nTextureChannel )
 {
+	QueueStreamedTextureLoad();
+	if ( !HasBeenAllocated() && m_nStreamingState != TEXTURE_STREAMING_NONE )
+		return g_pShaderAPI->GetStandardTextureHandle( TEXTURE_BLACK );
+
 	if ( nFrame < 0 )
 	{
 		nFrame = 0;
@@ -5195,9 +5287,9 @@ static void IOAsyncCallbackTexture( const FileAsyncRequest_t &asyncRequest, int 
 	g_MaterialSystem.OnAsyncTextureDataComplete( (AsyncTextureContext_t *)asyncRequest.pContext, asyncRequest.pData, numReadBytes, loaderError );
 }
 
-bool CTexture::ScheduleAsyncDownload()
+bool CTexture::ScheduleAsyncDownload( int nStreamingGeneration )
 {
-	if ( !( m_nFlags & TEXTUREFLAGS_ASYNC_DOWNLOAD ) )
+	if ( nStreamingGeneration < 0 && !( m_nFlags & TEXTUREFLAGS_ASYNC_DOWNLOAD ) )
 	{
 		// only textures flagged of Async Download can be Async downloaded
 		Assert( 0 );
@@ -5237,10 +5329,14 @@ bool CTexture::ScheduleAsyncDownload()
 	pContext->m_nDesiredTempDimensionLimit = m_nActualDimensionLimit;
 	pContext->m_nActualDimensionLimit = m_nActualDimensionLimit;
 	pContext->m_pVTFTexture = NULL;
+	pContext->m_nStreamingGeneration = nStreamingGeneration;
+	if ( nStreamingGeneration >= 0 )
+		g_MaterialSystem.OnStreamedTextureReadStarted( pContext );
 
 	// schedule the async using what should be the absolute path to the file
 	FileAsyncRequest_t asyncRequest;
 	asyncRequest.pszFilename = pName;
+	asyncRequest.pszPathID = MaterialSystem()->GetForcedTextureLoadPathID();
 	asyncRequest.priority = -1;
 	asyncRequest.flags = FSASYNC_FLAGS_ALLOCNOFREE;
 	asyncRequest.pContext = (void *)pContext;
@@ -5350,6 +5446,7 @@ bool CTexture::ScheduleExcludeAsyncDownload()
 	pContext->m_nDesiredTempDimensionLimit = m_nDesiredTempDimensionLimit;
 	pContext->m_nActualDimensionLimit = m_nActualDimensionLimit;
 	pContext->m_pVTFTexture = NULL;
+	pContext->m_nStreamingGeneration = -1;
 
 	// schedule the async using what should be the absolute path to the file
 	FileAsyncRequest_t asyncRequest;
@@ -5373,8 +5470,51 @@ bool CTexture::ScheduleExcludeAsyncDownload()
 //   In order to reduce spikes on the main thread (cf CMaterialSystem::ServiceAsyncTextureLoads), the flMaxTimeMs
 //   limit has been introduced =>  you can safely exit after generating the VTF and resume it at a later date
 //-----------------------------------------------------------------------------
+bool CTexture::FinishStreamedTextureLoad( AsyncTextureContext_t *pContext, void *pData, int nNumReadBytes, bool bDiscard )
+{
+	const bool bWasReading = m_nStreamingState == TEXTURE_STREAMING_READING;
+	const bool bCurrentLevel = g_MaterialSystem.IsCurrentTextureStreamingGeneration( pContext->m_nStreamingGeneration );
+	const bool bDeviceReady = g_pShaderAPI->CanDownloadTextures();
+	bool bUploaded = false;
+
+	if ( bWasReading && !bDiscard && bCurrentLevel && pData && nNumReadBytes > 0 && bDeviceReady )
+	{
+		MaterialLock_t hLock = MaterialSystem()->Lock();
+
+		// Keep the preview if a new file has replaced the original while its read was queued.
+		// The same frame count is required to reuse handles baked into shader command buffers.
+		IVTFTexture *pVTF = GetScratchVTFTexture();
+		CUtlBuffer data;
+		data.SetExternalBuffer( pData, nNumReadBytes, nNumReadBytes, CUtlBuffer::READ_ONLY );
+		if ( pVTF->Unserialize( data, true ) && pVTF->Width() == m_nMappingWidth &&
+			pVTF->Height() == m_nMappingHeight && pVTF->Depth() == m_nMappingDepth && pVTF->FrameCount() == m_nFrameCount &&
+			pVTF->FileSize( 0 ) > 0 && pVTF->FileSize( 0 ) <= nNumReadBytes )
+		{
+			DownloadTexture( NULL, pData, nNumReadBytes );
+			bUploaded = HasBeenAllocated() && !IsError();
+		}
+		MaterialSystem()->Unlock( hLock );
+	}
+
+	if ( bWasReading )
+	{
+		// A level change can leave the same low mips in a texture reused by the next map.
+		m_nStreamingState = ( !bCurrentLevel || !bDeviceReady ) ? TEXTURE_STREAMING_PREVIEW : TEXTURE_STREAMING_NONE;
+	}
+
+	g_pFullFileSystem->FreeOptimalReadBuffer( pData );
+	g_pFullFileSystem->AsyncRelease( m_hAsyncControl );
+	m_hAsyncControl = NULL;
+	g_MaterialSystem.OnStreamedTextureFinished( pContext, bUploaded );
+	delete pContext;
+	DecrementReferenceCount();
+	return true;
+}
+
 bool CTexture::FinishAsyncDownload( AsyncTextureContext_t *pContext, void *pData, int nNumReadBytes, bool bAbort, float flMaxTimeMs )
 {
+	if ( pContext->m_nStreamingGeneration >= 0 )
+		return FinishStreamedTextureLoad( pContext, pData, nNumReadBytes, bAbort );
 	// The temp exclusions/restores are expected/desgined to be serviced at the only safe interval at the end of the frame
 	// and end of any current QMS jobs before QMS queues and start on it's next frame. Texture downloading is not thead safe
 	// and does not need to be made so. Instead, while the texture access pattens are quiescent and stable, the download

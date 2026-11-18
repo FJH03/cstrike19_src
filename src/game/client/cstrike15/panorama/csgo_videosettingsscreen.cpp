@@ -146,7 +146,7 @@ static void ModeChangeCallback( void )
 //-----------------------------------------------------------------------------
 // Given string such as "cpu_level", returns value of key "setting.cpu_level"
 //-----------------------------------------------------------------------------
-int GetValueFromConfig( KeyValues *pConfig, char *pszSetting, int nDefault )
+int GetValueFromConfig( KeyValues *pConfig, const char *pszSetting, int nDefault )
 {
 	CUtlString setting;
 	setting.Format( "setting.%s", pszSetting );
@@ -371,9 +371,9 @@ void SetOptionFromConvar( const char* pszConvar, CCSGO_SettingsEnumDropDown *pDr
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-void SetOptionFromConfig( KeyValues *pConfig, char* pszSetting, CCSGO_SettingsEnumDropDown *pDropDown )
+void SetOptionFromConfig( KeyValues *pConfig, const char *pszSetting, CCSGO_SettingsEnumDropDown *pDropDown, int nDefault = -1 )
 {
-	int nValue = GetValueFromConfig( pConfig, pszSetting, -1 );
+	int nValue = GetValueFromConfig( pConfig, pszSetting, nDefault );
 	if ( nValue != -1 )
 	{
 		DropdownSelectOptionByIndex( pDropDown, GetOptionIndexFromValue( pDropDown, nValue ) );
@@ -540,17 +540,20 @@ bool CCSGO_VideoSettingsScreen::EventPanelInit( void )
 	m_pVSyncDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( RequireChildInLayoutFile( "VSync" ) );
 	m_pMatQueueModeDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( RequireChildInLayoutFile( "MatQueueMode" ) );
 	m_pMotionBlurDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( RequireChildInLayoutFile( "MotionBlur" ) );
+	m_pTextureStreamingDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( FindChildInLayoutFile( "TextureStreaming" ) );
+	m_pUberShaderDropDown = panorama::panel_cast< CCSGO_SettingsEnumDropDown* >( FindChildInLayoutFile( "UberShader" ) );
 	m_pBrightness = panorama::panel_cast< CSGO_SettingsSlider* > ( RequireChildInLayoutFile( "brightness" ) );
 
-	// The official Legacy layout includes rows for features this build does not expose.
-	const char *unsupportedOptions[] = { "TextureStreaming", "PlayerContrast", "UberShader" };
-	for ( const char *pOptionID : unsupportedOptions )
+	if ( m_pTextureStreamingDropDown && !ConVarRef( "mat_texturestreaming", true ).IsValid() )
 	{
-		if ( panorama::CPanel2D *pOption = FindChildInLayoutFile( pOptionID ) )
-		{
-			if ( panorama::CPanel2D *pRow = pOption->GetParent() )
-				pRow->SetVisible( false );
-		}
+		if ( panorama::CPanel2D *pRow = m_pTextureStreamingDropDown->GetParent() )
+			pRow->SetVisible( false );
+		m_pTextureStreamingDropDown = nullptr;
+	}
+	if ( panorama::CPanel2D *pOption = FindChildInLayoutFile( "PlayerContrast" ) )
+	{
+		if ( panorama::CPanel2D *pRow = pOption->GetParent() )
+			pRow->SetVisible( false );
 	}
 
 	SetControlsToCurrent();
@@ -1005,6 +1008,10 @@ void CCSGO_VideoSettingsScreen::SetAdvancedOptionsFromConvars()
 	
 	SetOptionFromConvar( "mat_software_aa_strength", m_pFXAADropDown );
 	SetOptionFromConvar( "mat_motion_blur_enabled", m_pMotionBlurDropDown );
+	if ( m_pTextureStreamingDropDown )
+		SetOptionFromConvar( "mat_texturestreaming", m_pTextureStreamingDropDown );
+	if ( m_pUberShaderDropDown )
+		SetOptionFromConvar( "mat_enable_uber_shaders", m_pUberShaderDropDown );
 	SetQueueModeFromConvar();
 }
 
@@ -1289,6 +1296,10 @@ bool CCSGO_VideoSettingsScreen::EventApplyVideoSettings( void )
 	SetConvarFromOption( m_pMotionBlurDropDown, "mat_motion_blur_enabled", 0, false );
 	SetConvarFromOption( m_pColorModeDropDown, "mat_monitorgamma_tv_enabled", 0, false );
 	SetConvarFromOption( m_pPowerSavingsDropDown, "mat_powersavingsmode", 0, false );
+	if ( m_pTextureStreamingDropDown )
+		SetConvarFromOption( m_pTextureStreamingDropDown, "mat_texturestreaming", 0, false );
+	if ( m_pUberShaderDropDown )
+		SetConvarFromOption( m_pUberShaderDropDown, "mat_enable_uber_shaders", 9999999, false );
 	
 	engine->ClientCmd_Unrestricted( "mat_savechanges\n" );
 
@@ -1307,6 +1318,8 @@ bool CCSGO_VideoSettingsScreen::EventVideoSettingsResetDefaults( void )
 	// Reset convars not saved in config
 	SetConvarToDefault( "mat_monitorgamma_tv_enabled" );
 	SetConvarToDefault( "mat_powersavingsmode");
+	if ( m_pUberShaderDropDown )
+		SetConvarToDefault( "mat_enable_uber_shaders" );
 
 	// Read default config
 	if ( !ReadCurrentVideoConfig( pConfigKeys, true ) )
@@ -1332,6 +1345,8 @@ bool CCSGO_VideoSettingsScreen::EventVideoSettingsResetDefaults( void )
 
 	SetOptionFromConfig( pConfigKeys, "mat_software_aa_strength", m_pFXAADropDown );
 	SetOptionFromConfig( pConfigKeys, "mat_motion_blur_enabled", m_pMotionBlurDropDown );
+	if ( m_pTextureStreamingDropDown )
+		SetOptionFromConfig( pConfigKeys, "mat_texturestreaming", m_pTextureStreamingDropDown, 0 );
 	SetQueueModeFromConfig( pConfigKeys );
 	SetOptionFromConvar( "mat_monitorgamma_tv_enabled", m_pColorModeDropDown );
 	SetOptionFromConvar( "mat_powersavingsmode", m_pPowerSavingsDropDown );

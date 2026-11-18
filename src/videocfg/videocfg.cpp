@@ -81,6 +81,7 @@ static VideoConfigSetting_t s_pVideoConfigSettingsWhitelist[] =
 	{ "setting.csm_quality_level",								true,		true,		true,	true },
 	{ "setting.mat_software_aa_strength",						true,		true,		true },
 	{ "setting.mat_motion_blur_enabled",						true,		true,		true },
+	{ "setting.mat_texturestreaming",							true,		true,		true,	false,	true },
 
 	// Settings.
 	{ "setting.fullscreen",										true,		true,		false,  false, true },
@@ -541,6 +542,7 @@ bool CreateDefaultVideoKeyValues( VidMatConfigData_t &configData )
 	// it's now a video option, so we need a better way of defaulting mat_motion_blur_enabled in fresh installs. For now, the safest choice on all cards is 
 	// disabled.
 	configData.pConfigKeys->SetInt( "setting.mat_motion_blur_enabled", 0 );
+	configData.pConfigKeys->SetInt( "setting.mat_texturestreaming", 0 );
 	// Not all video card DXSupport configs define GPU mem level, default it to High
 	#if defined( DX_TO_GL_ABSTRACTION )
 	configData.pConfigKeys->SetInt( "setting.gpu_mem_level", 3 );
@@ -654,6 +656,10 @@ bool VerifyDefaultVideoConfig( VidMatConfigData_t &configData )
 		KeyValues *pFindKey = pDefaultKeys->FindKey( pszTestName );
 		if ( !pFindKey )
 		{
+			// Older defaults can omit texture streaming without invalidating the rest of the video config.
+			if ( !V_stricmp( pszTestName, "setting.mat_texturestreaming" ) )
+				continue;
+
 			Warning( "The default video config has changed, config key '%s=%s' is no longer default.\n", pszTestName, pTestKey->GetString() );
 			bufDiagnostic.Printf( "config key '%s=%s' is no longer default.\n", pszTestName, pTestKey->GetString() );
 			if ( VerifyVideoConfigSettingRequired( pszTestName ) )
@@ -882,6 +888,9 @@ bool BLoadUserVideoConfigFileFromDisk( KeyValues *pConfigKeys )
 		kvDefaultSettings->deleteThis();
 		kvDefaultSettings = NULL;
 	}
+
+	if ( !pConfigKeys->FindKey( "setting.mat_texturestreaming" ) )
+		pConfigKeys->SetInt( "setting.mat_texturestreaming", 0 );
 
 	return true;
 }

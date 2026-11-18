@@ -76,6 +76,13 @@ static const ShaderComboSemantics_t s_PixelSemantics = {
 	"character_ps30", s_PixelDynamic, 4, s_PixelStatic, 16
 };
 
+static const ShaderComboInformation_t s_UberPixelStatic[] = {
+	{ "CSM_MODE", 0, 3 }
+};
+static const ShaderComboSemantics_t s_UberPixelSemantics = {
+	"character_uber_ps30", NULL, 0, s_UberPixelStatic, 1
+};
+
 class CRegisterSemantics
 {
 public:
@@ -83,6 +90,7 @@ public:
 	{
 		GetShaderDLL()->AddShaderComboInformation( &s_VertexSemantics );
 		GetShaderDLL()->AddShaderComboInformation( &s_PixelSemantics );
+		GetShaderDLL()->AddShaderComboInformation( &s_UberPixelSemantics );
 	}
 };
 static CRegisterSemantics s_RegisterSemantics;

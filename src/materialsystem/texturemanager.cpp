@@ -47,6 +47,8 @@
 
 #include "tier0/memdbgon.h"
 
+extern ConVar mat_texturestreaming;
+
 #define ERROR_TEXTURE_SIZE				32
 #define WHITE_TEXTURE_SIZE				1
 #define BLACK_TEXTURE_SIZE				1
@@ -1205,8 +1207,21 @@ ITextureInternal *CTextureManager::LoadTexture( const char *pTextureName, const 
 			}
 		}
 
-		// Stick the texture onto the board
-		pNewTexture->Download( NULL, nAdditionalCreationFlags );
+#if defined( IS_WINDOWS_PC )
+		// Only defer ordinary file textures from the renderer's streaming groups.
+		const bool bStream = !IsOpenGL() && ThreadInMainThread() && mat_texturestreaming.GetBool()
+			&& pTextureGroupName && pTextureName && m_pErrorTexture
+			&& V_strnicmp( pTextureName, "_rt_", 4 )
+			&& !( nAdditionalCreationFlags & ( TEXTUREFLAGS_ASYNC_DOWNLOAD | TEXTUREFLAGS_VERTEXTEXTURE |
+				TEXTUREFLAGS_RENDERTARGET | TEXTUREFLAGS_DEPTHRENDERTARGET | TEXTUREFLAGS_ENVMAP | TEXTUREFLAGS_PROCEDURAL ) )
+			&& ( !V_stricmp( pTextureGroupName, TEXTURE_GROUP_WORLD )
+				|| !V_stricmp( pTextureGroupName, TEXTURE_GROUP_MODEL )
+				|| !V_stricmp( pTextureGroupName, TEXTURE_GROUP_STATIC_PROP ) );
+		if ( bStream )
+			ITextureInternal::DownloadStreamingPreview( pNewTexture, nAdditionalCreationFlags );
+		else
+#endif
+			pNewTexture->Download( NULL, nAdditionalCreationFlags );
 
 		// FIXME: If there's been an error loading, we don't also want this error...
 	}

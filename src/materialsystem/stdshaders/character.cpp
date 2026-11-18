@@ -11,6 +11,27 @@
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
 
+static void CharacterUberShadersChanged( IConVar *pVar, const char *, float oldValue )
+{
+	if ( static_cast<ConVar *>( pVar )->GetFloat() != oldValue && g_pMaterialSystem )
+		g_pMaterialSystem->ReloadMaterials();
+}
+
+static ConVar mat_enable_uber_shaders( "mat_enable_uber_shaders", "9999999",
+	FCVAR_ARCHIVE | FCVAR_RELEASE | FCVAR_MATERIAL_SYSTEM_THREAD, "Use the shared Character pixel shader. Auto disables it on Intel.",
+	CharacterUberShadersChanged );
+
+static bool UseCharacterUberShader()
+{
+	const int setting = mat_enable_uber_shaders.GetInt();
+	if ( setting != 9999999 )
+		return setting != 0;
+
+	MaterialAdapterInfo_t adapter;
+	g_pMaterialSystem->GetDisplayAdapterInfo( g_pMaterialSystem->GetCurrentAdapter(), adapter );
+	return adapter.m_VendorID != 0x8086;
+}
+
 //#define CHARACTER_LIMIT_LIGHTS_WITH_PHONGWARP 1
 
 BEGIN_VS_SHADER( Character, "Help for Character Shader" )
@@ -716,7 +737,8 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 		if ( bSupportsCSM )
 			nCSMQualityComboValue = g_pHardwareConfig->GetCSMShaderMode( materials->GetCurrentConfigForVideoCard().GetCSMQualityMode() );
 
-        bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
+		bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
+		const bool bUseUberShader = UseCharacterUberShader();
             
 		SHADOW_STATE
 		{
@@ -748,7 +770,10 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 				bBaseAlphaPhongMask, bBaseAlphaEnvMask, bBumpAlphaEnvMask, bHasShadowSaturation,
 				bBaseAlphaSelfIllumMask, bHasFakeRim && !bHasFlashlight, bSupportsCSM,
 				bHasFlashlight, int(nShadowFilterMode) };
-			pShaderShadow->SetPixelShader( "character_ps30", index.GetIndex() );
+			if ( bUseUberShader )
+				pShaderShadow->SetPixelShader( "character_uber_ps30", nCSMQualityComboValue );
+			else
+				pShaderShadow->SetPixelShader( "character_ps30", index.GetIndex() );
 
 			pShaderShadow->EnableTexture( SHADER_SAMPLER9, true );
 			pShaderShadow->EnableTexture( SHADER_SAMPLER10, true );
@@ -1037,8 +1062,27 @@ BEGIN_VS_SHADER( Character, "Help for Character Shader" )
 			SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, FAKERIMLIGHTSCALEMINMAX );
 
 			// Pixel Shader
-			pShaderAPI->SetPixelShaderIndex( CharacterLegacy2023::PixelDynamic( nNumLights,
-				bCSMEnabled, bWriteWaterFogToAlpha, fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) );
+			if ( bUseUberShader )
+			{
+				const ShadowFilterMode_t shadowFilter = bHasFlashlight
+					? g_pHardwareConfig->GetShadowFilterMode( false, true ) : SHADOWFILTERMODE_DEFAULT;
+				// Official Legacy character_uber_ps30 g_vControlRegister, c180-c184.
+				const float controls[5][4] = {
+					{ float(bHasFresnelRangesTexture), float(bHasPhongWarpTexture), float(bHasEnvmap), float(bHasAmbientReflection) },
+					{ float(bHasBounceColor), float(bHasAnisotropy), float(bBaseAlphaPhongMask), float(bBaseAlphaEnvMask) },
+					{ float(bBumpAlphaEnvMask), float(bHasShadowSaturation), float(bBaseAlphaSelfIllumMask), float(bHasFakeRim && !bHasFlashlight) },
+					{ float(bSupportsCSM), float(bHasFlashlight), float(fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z),
+					  float(bCSMEnabled && nCSMQualityComboValue > 0) },
+					{ float(bWriteWaterFogToAlpha), float(MIN(lightState.m_nNumLights, 4)), float(shadowFilter), 0.0f }
+				};
+				pShaderAPI->SetPixelShaderIndex( 0 );
+				pShaderAPI->SetPixelShaderConstant( 180, controls[0], ARRAYSIZE(controls) );
+			}
+			else
+			{
+				pShaderAPI->SetPixelShaderIndex( CharacterLegacy2023::PixelDynamic( nNumLights,
+					bCSMEnabled, bWriteWaterFogToAlpha, fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) );
+			}
 
 			float vEyePos[4] = { 0, 0, 0, 0 };
 			ShaderApiFast( pShaderAPI )->GetWorldSpaceCameraPosition( vEyePos );

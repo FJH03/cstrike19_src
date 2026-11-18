@@ -697,6 +697,12 @@ public:
 	virtual void							GetGPUMemoryStats( GPUMemoryStats &stats );
 
 	bool									IsLevelLoadingComplete() const;
+	void QueueStreamedTexture( ITextureInternal *pTexture );
+	void CountStreamingPreview();
+	void OnStreamedTextureReadStarted( AsyncTextureContext_t *pContext );
+	void OnStreamedTextureFinished( AsyncTextureContext_t *pContext, bool bUploaded );
+	bool IsCurrentTextureStreamingGeneration( int nGeneration ) const;
+	void PrintTextureStreamingStats();
 
 	void									OnAsyncTextureDataComplete( AsyncTextureContext_t *pContext, void *pData, int nNumReadBytes, AsyncTextureLoadError_t loadError );
 
@@ -728,6 +734,8 @@ private:
 #endif
 	
 	void									ServiceAsyncTextureLoads();
+	void StartQueuedTextureStreams();
+	void CancelQueuedTextureStreams();
 	void									ServiceEndFramePriorToNextContext();
 
 	// -----------------------------------------------------------
@@ -866,6 +874,13 @@ private:
 	bool									m_bThreadHasOwnership;
 	bool									m_bLevelLoadingComplete;
 
+	CTSQueue< ITextureInternal * > m_QueuedStreamedTextures;
+	int m_nStreamingGeneration;
+	CUtlVector< AsyncTextureContext_t * > m_StreamedTextureReads;
+	int m_nStreamingPreviews;
+	int m_nStreamingRequested;
+	int m_nStreamingCompleted;
+	int m_nStreamingFailed;
 	CTSQueue< AsyncTextureLoad_t >			m_QueuedAsyncTextureLoads;
 	AsyncTextureLoad_t						m_AsyncTextureLoad;
 	AsyncTextureLoad_t *					m_pActiveAsyncTextureLoad;

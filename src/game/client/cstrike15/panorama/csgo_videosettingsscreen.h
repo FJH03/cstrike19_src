@@ -78,6 +78,8 @@ private:
 	CCSGO_SettingsEnumDropDown *m_pVSyncDropDown = nullptr;
 	CCSGO_SettingsEnumDropDown *m_pMatQueueModeDropDown = nullptr;
 	CCSGO_SettingsEnumDropDown *m_pMotionBlurDropDown = nullptr;
+	CCSGO_SettingsEnumDropDown *m_pTextureStreamingDropDown = nullptr;
+	CCSGO_SettingsEnumDropDown *m_pUberShaderDropDown = nullptr;
 	CSGO_SettingsSlider *m_pBrightness = nullptr;
 
 	CUtlVector<vmode_t> m_aUsableResList;

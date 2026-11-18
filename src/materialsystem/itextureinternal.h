@@ -77,6 +77,9 @@ public:
 
 	// Creates a new texture
 	static ITextureInternal *CreateFileTexture( const char *pFileName, const char *pTextureGroupName );
+	static void DownloadStreamingPreview( ITextureInternal *pTexture, int nCreationFlags );
+	static bool StartStreamedTextureLoad( ITextureInternal *pTexture, int nGeneration );
+	static void CancelStreamedTextureRequest( ITextureInternal *pTexture );
 	
 	static ITextureInternal *CreateProceduralTexture( 
 		const char			*pTextureName,
