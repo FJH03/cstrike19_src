@@ -813,6 +813,9 @@ BEGIN_NETWORK_TABLE_NOBASE( CCSGameRules, DT_CSGameRules )
 		RecvPropInt( RECVINFO( m_numBestOfMaps ) ),
 		RecvPropArray3( RECVINFO_ARRAY( m_arrTournamentActiveCasterAccounts ), RecvPropInt ( RECVINFO( m_arrTournamentActiveCasterAccounts[0] ), 0, CCSGameRules::RecvProxy_TournamentActiveCasterAccounts ) ),
 
+		RecvPropInt( RECVINFO( m_iNumConsecutiveCTLoses ) ),
+		RecvPropInt( RECVINFO( m_iNumConsecutiveTerroristLoses ) ),
+
 		// Survival
 		RecvPropDataTable( RECVINFO_DT( m_SurvivalRules ), 0, &REFERENCE_RECV_TABLE( DT_SurvivalGameRules ) ),
 
@@ -910,6 +913,9 @@ BEGIN_NETWORK_TABLE_NOBASE( CCSGameRules, DT_CSGameRules )
 		// Tournament Casters
 		SendPropInt( SENDINFO( m_numBestOfMaps ), 4, SPROP_UNSIGNED ), // supporting no more than best-of-7 (1+2+4)
 		SendPropArray3( SENDINFO_ARRAY3( m_arrTournamentActiveCasterAccounts ), SendPropInt (SENDINFO_ARRAY( m_arrTournamentActiveCasterAccounts ), 0, SPROP_UNSIGNED ) ),	
+
+		SendPropInt( SENDINFO( m_iNumConsecutiveCTLoses ), 0, SPROP_UNSIGNED | SPROP_VARINT ),
+		SendPropInt( SENDINFO( m_iNumConsecutiveTerroristLoses ), 0, SPROP_UNSIGNED | SPROP_VARINT ),
 
 		// Survival
 		SendPropDataTable( SENDINFO_DT( m_SurvivalRules ), &REFERENCE_SEND_TABLE( DT_SurvivalGameRules ), SendProxy_SurvivalGameRules ),
@@ -19050,6 +19056,10 @@ CCSGameRules::CCSGameRules()
 	cl_borrow_music_from_player_index.SetValue( cl_borrow_music_from_player_index.GetDefault() );
 
     InitializeGameTypeAndMode();
+
+	// Servers and demos without these fields leave the scoreboard indicator hidden.
+	m_iNumConsecutiveCTLoses = -1;
+	m_iNumConsecutiveTerroristLoses = -1;
 
 	// Set the bestof maps
 	m_numBestOfMaps = 0;

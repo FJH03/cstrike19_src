@@ -517,6 +517,15 @@ public:
 	GamePhase GetGamePhase( void ) const		{ return ( GamePhase ) m_gamePhase.Get(); }
 	int GetTotalRoundsPlayed( void ) const		{ return m_totalRoundsPlayed; }
 	int GetOvertimePlaying( void ) const		{ return m_nOvertimePlaying; }
+	int GetTeamLossBonusTier( int nTeam ) const
+	{
+		switch ( nTeam )
+		{
+		case TEAM_CT: return m_iNumConsecutiveCTLoses.Get();
+		case TEAM_TERRORIST: return m_iNumConsecutiveTerroristLoses.Get();
+		default: return -1;
+		}
+	}
 
 	int GetOvertimeInRound( int nRound ) const; // computes which overtime a given round is in
 
@@ -601,6 +610,8 @@ private:
 	CNetworkVar( float, m_timeUntilNextPhaseStarts );
 	CNetworkVar( int, m_gamePhase );
 	CNetworkVar( int, m_totalRoundsPlayed);
+	CNetworkVar( int, m_iNumConsecutiveCTLoses );
+	CNetworkVar( int, m_iNumConsecutiveTerroristLoses );
 	CNetworkVar( int, m_nOvertimePlaying);
 	CNetworkVar( int, m_iHostagesRemaining );
 	CNetworkVar( bool, m_bAnyHostageReached );
@@ -1404,8 +1415,6 @@ public:
 	int m_iAccountTerrorist;
 	int m_iAccountCT;
 
-	int m_iNumConsecutiveCTLoses;		//SupraFiend: the number of rounds the CTs have lost in a row.
-	int m_iNumConsecutiveTerroristLoses;//SupraFiend: the number of rounds the Terrorists have lost in a row.
 
 	int m_iSpawnPointCount_Terrorist;		// Number of Terrorist spawn points
 	int m_iSpawnPointCount_CT;				// Number of CT spawn points

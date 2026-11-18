@@ -222,6 +222,31 @@ void CUiComponent_GameState::GetPlayerDataJSO( const v8::FunctionCallbackInfo<v8
 
 
 
+int CUiComponent_GameState::GetTeamNextRoundLossBonus( const char *szTeamName )
+{
+	const CCSGameRules *pRules = CSGameRules();
+	if ( !GetCSResources() || !pRules || !szTeamName || pRules->IsWarmupPeriod() )
+		return -1;
+
+	// Older connection protocols did not expose the loss bonus tiers.
+	const int kMinLossBonusProtocol = 13683;
+	if ( engine->GetConnectionDataProtocol() < kMinLossBonusProtocol )
+		return -1;
+
+	const GamePhase phase = pRules->GetGamePhase();
+	if ( phase == GAMEPHASE_WARMUP_ROUND || phase == GAMEPHASE_HALFTIME || phase == GAMEPHASE_MATCH_ENDED )
+		return -1;
+
+	for ( int nTeam = 0; nTeam < GetNumberOfTeams(); ++nTeam )
+	{
+		C_Team *pTeam = GetGlobalTeam( nTeam );
+		if ( pTeam && !V_strcmp( pTeam->Get_Name(), szTeamName ) )
+			return pRules->GetTeamLossBonusTier( pTeam->GetTeamNumber() );
+	}
+
+	return -1;
+}
+
 int CUiComponent_GameState::GetTeamTotalPlayerCount( const char * szTeamname )
 {
 	if ( !GetCSResources() )

@@ -139,3 +139,4 @@ UI_COMPONENT_FUNCTIONLIST_ELEMENT( string, GetTeamGungameLeaderXuid, "strTeamNam
 
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetTeamTotalPlayerCount, "strTeamName", "" )
 UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetTeamLivingPlayerCount, "strTeamName", "" )
+UI_COMPONENT_FUNCTIONLIST_ELEMENT( int, GetTeamNextRoundLossBonus, "strTeamName", "Returns the next round loss bonus tier, or -1 when unavailable." )

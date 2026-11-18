@@ -137,6 +137,7 @@ public:
 
 	int GetTeamTotalPlayerCount( const char * szTeamname );
 	int GetTeamLivingPlayerCount( const char * szTeamname );
+	int GetTeamNextRoundLossBonus( const char *szTeamName );
 
 	const char * GetTeamClanName( const char * szTeamname );
 	const char * GetTeamLogoImagePath( const char * szTeamname );
