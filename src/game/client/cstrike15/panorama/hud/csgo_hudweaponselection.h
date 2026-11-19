@@ -123,6 +123,7 @@ protected:
 		CHandle<C_BaseCombatWeapon> m_hWeapon;	// used to detect changes in the in-game version of this structure
 		int m_nItemDefIndex;
 		int m_nItemCount;		// For items like flashbangs where we might have more than 1
+		bool m_bShowsOwner;
 	};
 
 	struct CArmsRaceWeapon
@@ -145,7 +146,8 @@ protected:
 	int AddAnimationDisable();
 	int RemoveAnimationDisable();
 
-	int AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeapon, const CEconItemView* pWeaponItem, uint64 xuidShownOwner );
+	int AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeapon, const CEconItemView* pWeaponItem );
+	void SetWeaponPanelOwner( int iPanel, const char *pszOwnerName );
 	bool SetSelectedPanel( int iPanel, const CEconItemView* pWeaponItem ); // returns true if selected panel changed
 	void SetWeaponPanelItemCount( int iPanel, int iCount );
 	void SetPanelFadeEnabled( int iPanel, bool bFadeEnable );
@@ -289,7 +291,7 @@ private:
 
 	bool ShouldNeverFade();
 
-	uint64 GetOwnerXuid( C_CSPlayer* pHudPlayer, C_WeaponCSBase* pWeapon );
+	const char *GetOwnerName( C_CSPlayer *pHudPlayer, C_WeaponCSBase *pWeapon );
 
 private:
 	bool m_bVisible;

@@ -6357,14 +6357,14 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		bool bHeadshot = false;
 
 		const CEconItemView* pInflictorView = nullptr;
+		CWeaponCSBase *pKillingWeapon = dynamic_cast< CWeaponCSBase * >( info.GetWeapon() );
+		const CWeaponCSBase *pDeathWeapon = dynamic_cast< CWeaponCSBase * >( pInflictor );
 
 		// [CSGO2019] Restored (was "Removed for partner depot"; verified against the official
 		// build 730 server.dll - sub_103DA520 in the IDA database).
 		//
-		// The kill feed names weapons after the *item* ("m4a1_silencer"), not after the entity
-		// class: the M4A1-S reuses the M4A4's entity class ("weapon_m4a1"), so reporting the
-		// classname made a silenced kill draw the M4A4 icon. Grenade projectiles report the
-		// grenade that threw them, and the econ item view is kept for the item ids below.
+		// The kill feed uses item definition names for weapon icons. Grenade projectiles
+		// report the grenade that threw them, and the econ item view provides the item IDs below.
 		if ( pInflictor && pInflictor != pScorer )
 		{
 			killer_weapon_name = pInflictor->GetClassname();
@@ -6378,7 +6378,9 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 				}
 			}
 
-			if ( CEconEntity *pInflictorEntity = dynamic_cast< CEconEntity * >( pInflictor ) )
+			if ( pDeathWeapon )
+				pInflictorView = pDeathWeapon->GetEconItemView();
+			else if ( CEconEntity *pInflictorEntity = dynamic_cast< CEconEntity * >( pInflictor ) )
 				pInflictorView = pInflictorEntity->GetEconItemView();
 		}
 		
@@ -6396,11 +6398,13 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 
 			if ( pInflictor == pScorer )
 			{
-				// If the inflictor is the killer,  then it must be their current weapon doing the damage
-				if ( CBaseCombatWeapon* pInflictorWeapon = pScorer->GetActiveWeapon() )
+				// Hitscan damage can name the player as its inflictor.
+				CBaseCombatWeapon *pInflictorWeapon = pKillingWeapon ? pKillingWeapon : pScorer->GetActiveWeapon();
+				if ( pInflictorWeapon )
 				{
 					killer_weapon_name = pInflictorWeapon->GetClassname();
 					pInflictorView = pInflictorWeapon->GetEconItemView();
+					pDeathWeapon = dynamic_cast< CWeaponCSBase * >( pInflictorWeapon );
 				}
 			}
 		}
@@ -6436,6 +6440,12 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		event->SetString("weapon_itemid", killer_weapon_itemid );
 		event->SetString("weapon_fauxitemid", killer_weapon_fauxitemid );
 		event->SetBool("headshot", bHeadshot );
+		if ( pDeathWeapon )
+		{
+			const uint64 nOriginalOwnerXuid = pDeathWeapon->GetOriginalOwnerXuid();
+			if ( nOriginalOwnerXuid )
+				V_sprintf_safe( kill_weapon_originalowner_xuid, "%llu", nOriginalOwnerXuid );
+		}
 		event->SetString("weapon_originalowner_xuid", kill_weapon_originalowner_xuid );
 
 		// [CSGO2019] Restored (official sub_103DA520): a *detached* silencer reports
@@ -6443,25 +6453,21 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 		// feed draw the unsilenced icon. Official predicates: HasDetachableSilencer()
 		// (m_eSilencerType == WEAPONSILENCER_DETACHABLE) && !IsSilenced() && the name ends in
 		// "silencer".
-		if ( pInflictor && pScorer && pInflictor == pScorer )
+		if ( pDeathWeapon && pScorer && pInflictor == pScorer )
 		{
-			if ( CWeaponCSBase *pKillerWeapon = dynamic_cast< CWeaponCSBase * >( pScorer->GetActiveWeapon() ) )
-			{
-				const size_t nNameLen = V_strlen( killer_weapon_name );
-				const bool bNameIsSilencedWeapon = ( nNameLen >= 8 ) && !V_stricmp( killer_weapon_name + nNameLen - 8, "silencer" );
+			const size_t nNameLen = V_strlen( killer_weapon_name );
+			const bool bNameIsSilencedWeapon = ( nNameLen >= 8 ) && !V_stricmp( killer_weapon_name + nNameLen - 8, "silencer" );
 
-				if ( pKillerWeapon->HasDetachableSilencer() && !pKillerWeapon->IsSilenced() && bNameIsSilencedWeapon )
-				{
-					char szWeaponNameWithSilencerOff[ 64 ];
-					V_sprintf_safe( szWeaponNameWithSilencerOff, "%s_off", killer_weapon_name );
-					event->SetString( "weapon", szWeaponNameWithSilencerOff );
-				}
+			if ( pDeathWeapon->HasDetachableSilencer() && !pDeathWeapon->IsSilenced() && bNameIsSilencedWeapon )
+			{
+				char szWeaponNameWithSilencerOff[ 64 ];
+				V_sprintf_safe( szWeaponNameWithSilencerOff, "%s_off", killer_weapon_name );
+				event->SetString( "weapon", szWeaponNameWithSilencerOff );
 			}
 		}
 
 		event->SetInt( "penetrated", info.GetObjectsPenetrated() );
 
-		CWeaponCSBase *pKillingWeapon = dynamic_cast< CWeaponCSBase * >( info.GetWeapon() );
 		if ( pKillingWeapon && pKillingWeapon->GetWeaponType() == WEAPONTYPE_SNIPER_RIFLE && !pKillingWeapon->IsZoomed() )
 			event->SetBool( "noscope", true );
 
@@ -9235,7 +9241,7 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 					if ( wepEnd != nullptr )
 						*wepEnd = '\0';
 
-					CEconItemDefinition* pItemDef = GetItemSchema()->GetItemDefinitionByName( szWeaponClassName );
+					CEconItemDefinition* pItemDef = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( szWeaponClassName ) );
 					if ( pItemDef )
 						m_nGuardianModeSpecialWeaponNeeded = pItemDef->GetDefinitionIndex();
 				}
@@ -9248,7 +9254,7 @@ void CCSGameRules::NotifySpawn( CBaseEntity* pEnt )
 			{
 				char pszWeaponClassname[MAX_PATH];
 				V_sprintf_safe( pszWeaponClassname, "weapon_%s", szWeaponNeeded );
-				CEconItemDefinition *pItemDef = GetItemSchema()->GetItemDefinitionByName( pszWeaponClassname );
+				CEconItemDefinition *pItemDef = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( pszWeaponClassname ) );
 				if ( pItemDef && pItemDef->GetDefinitionIndex() != 0 )
 				{
 					m_nGuardianModeSpecialWeaponNeeded = pItemDef->GetDefinitionIndex();
@@ -19602,7 +19608,7 @@ void CCSGameRules::InitializeGameTypeAndMode( void )
                 FOR_EACH_VEC( *pWeaponProgressionCT, iWeaponProgression )
                 {
                     const IGameTypes::WeaponProgression &wp = (*pWeaponProgressionCT)[iWeaponProgression];
-					const CEconItemDefinition* pWeapon = GetItemSchema()->GetItemDefinitionByName( CFmtStr( "weapon_%s", wp.m_Name.Get() ) );
+					const CEconItemDefinition* pWeapon = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( CFmtStr( "weapon_%s", wp.m_Name.Get() ) ) );
 					AddGunGameWeapon( pWeapon, wp.m_Kills, TEAM_CT );
                 }
             }
@@ -19613,7 +19619,7 @@ void CCSGameRules::InitializeGameTypeAndMode( void )
                 FOR_EACH_VEC( * pWeaponProgressionT, iWeaponProgression )
                 {
                     const IGameTypes::WeaponProgression &wp = (* pWeaponProgressionT )[iWeaponProgression];
-					const CEconItemDefinition* pWeapon = GetItemSchema()->GetItemDefinitionByName( CFmtStr( "weapon_%s", wp.m_Name.Get() ) );
+					const CEconItemDefinition* pWeapon = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( CFmtStr( "weapon_%s", wp.m_Name.Get() ) ) );
 					AddGunGameWeapon( pWeapon, wp.m_Kills, TEAM_TERRORIST );
                 }
             }

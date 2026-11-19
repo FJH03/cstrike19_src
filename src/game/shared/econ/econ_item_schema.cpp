@@ -4537,6 +4537,16 @@ bool CEconItemDefinition::BInitFromKV( KeyValues *pKVItem, CEconItemSchema &psch
 
 	// Get the item class
 	m_pszItemClassname = m_pKVItem->GetString( "item_class", NULL );
+#ifdef CSTRIKE15
+	// Keep the original definition names and raw schema data for inventory and assets.
+	if ( m_pszItemClassname && !V_strcmp( m_pszItemClassname, "weapon_m4a1" ) )
+	{
+		if ( m_nDefIndex == 16 )
+			m_pszItemClassname = "weapon_m4a4";
+		else if ( m_nDefIndex == 60 )
+			m_pszItemClassname = "weapon_m4a1_silencer";
+	}
+#endif
 
 	m_bAllowPurchaseStandalone = m_pKVItem->GetBool( "allow_purchase_standalone", false );
 

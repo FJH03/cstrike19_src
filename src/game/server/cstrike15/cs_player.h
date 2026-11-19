@@ -647,7 +647,9 @@ public:
 	bool HandleCommand_JoinTeam( int iTeam, bool bQueue = false, int iCoachTeam = 0 ); // if bQueue is true then the team move will not occur until round restart
 
 	BuyResult_e HandleCommand_Buy( loadout_positions_t nPos, bool bAddToRebuy = true );
-	BuyResult_e HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem /*out*/, bool bAddToRebuy = true  );
+	BuyResult_e HandleCommand_Buy( loadout_positions_t nPos, bool bAddToRebuy, item_definition_index_t nBotM4Definition );
+	BuyResult_e HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem /*out*/, bool bAddToRebuy = true );
+	BuyResult_e HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem, bool bAddToRebuy, item_definition_index_t nBotM4Definition );
 
 	CNetworkVar( bool, m_bIsBuyMenuOpen );
 	bool IsBuyMenuOpen( void ) { return m_bIsBuyMenuOpen; } 

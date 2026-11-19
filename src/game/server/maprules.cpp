@@ -1068,7 +1068,7 @@ void CGamePlayerEquip::EquipPlayer( CBaseEntity *pEntity, const char *szWeapon )
 		if ( szWeapon == NULL )
 			weaponName = STRING( m_weaponNames[i] );
 
-		const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinitionByName( weaponName );
+		const CEconItemDefinition *pDef = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( weaponName ) );
 		CSWeaponID weaponID = GetWeaponIDFromItem( pDef );
 		if ( weaponID == WEAPON_NONE )
 			continue;

@@ -170,6 +170,7 @@ CSWeaponType WeaponClassFromString( const char * weaponType );
 const char* WeaponIdAsString( CSWeaponID weaponID );			// deprecated
 CSWeaponID WeaponIdFromString( const char *szWeaponName );		// deprecated
 const char *WeaponIDToAlias( CSWeaponID id );					// deprecated
+const char *GetWeaponDefinitionNameForClassname( const char *pszClassname );
 
 uint8 WeaponIDToByte( CSWeaponID weaponID );
 CSWeaponID WeaponIDFromByte( uint8 weaponIDByte );

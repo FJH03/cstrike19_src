@@ -10,6 +10,9 @@
 #include "cbase.h"
 #include "cs_bot.h"
 #include "cs_shareddefs.h"
+#include "cstrike15_item_system.h"
+#include "SoundEmitterSystem/isoundemittersystembase.h"
+#include "vstdlib/random.h"
 #include "mathlib/mathlib.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -90,6 +93,27 @@ ConVar cv_bot_flipout( "bot_flipout", "0", FCVAR_REPLICATED, "If nonzero, bots u
 ConVar cv_bot_controllable( "bot_controllable", "1", FCVAR_REPLICATED, "Determines whether bots can be controlled by players" );
 #endif
 
+static void RandomBotMusicChanged( IConVar *, const char *, float )
+{
+	if ( !TheCSBots() || !TheCSBots()->IsServerActive() )
+		return;
+
+	for ( int i = 1; i <= gpGlobals->maxClients; ++i )
+	{
+		CCSBot *pBot = dynamic_cast<CCSBot *>( UTIL_PlayerByIndex( i ) );
+		if ( pBot )
+			pBot->SetMusicID( pBot->GetRandomMusicID() );
+	}
+}
+
+static ConVar bot_random_agents( "bot_random_agents", "1", FCVAR_RELEASE, "Give bots a random agent for each team when they join." );
+static ConVar bot_random_agents_default_chance( "bot_random_agents_default_chance", "0.35", FCVAR_RELEASE, "Chance for a new bot to use the map's default player model for each team.", true, 0.0f, true, 1.0f );
+static ConVar bot_random_cosmetics_default_chance( "bot_random_cosmetics_default_chance", "0.1", FCVAR_RELEASE, "Chance for a new bot to keep the default weapon finish, knife or MVP music.", true, 0.0f, true, 1.0f );
+static ConVar bot_random_weapon_skins( "bot_random_weapon_skins", "1", FCVAR_RELEASE, "Give bots a fixed random finish per gun and team when they join." );
+static ConVar bot_random_knives( "bot_random_knives", "1", FCVAR_RELEASE, "Give bots a fixed random knife and finish for each team when they join." );
+static ConVar bot_random_music_kits( "bot_random_music_kits", "1", FCVAR_RELEASE, "Give bots a random MVP music kit when they join.", RandomBotMusicChanged );
+
+extern ISoundEmitterSystemBase *soundemitterbase;
 extern void FinishClientPutInServer( CCSPlayer *pPlayer );
 
 
@@ -493,6 +517,187 @@ void CCSBot::ResetValues( void )
 }
 
 
+namespace
+{
+struct BotPaintCandidate
+{
+	item_definition_index_t nDefinition;
+	int nPaintKit;
+	float flMinWear;
+	float flMaxWear;
+};
+
+const CUtlVector<BotPaintCandidate> &GetBotPaintCandidates( CCStrike15ItemSchema &itemSchema )
+{
+	static CUtlVector<BotPaintCandidate> candidates;
+	static uint32 unSchemaGeneration = ~0u;
+	if ( unSchemaGeneration == itemSchema.GetResetCount() )
+		return candidates;
+
+	unSchemaGeneration = itemSchema.GetResetCount();
+	candidates.RemoveAll();
+	const CEconItemSchema::AlternateIconsMap_t &icons = itemSchema.GetAlternateIconsMap();
+	uint64 ullPreviousPair = 0;
+	FOR_EACH_MAP( icons, i )
+	{
+		const uint64 ullKey = icons.Key( i );
+		// Weapon icon keys encode definition, paint kit and a two-bit wear bucket.
+		const uint64 ullPair = ullKey & ~3ull;
+		if ( ( ullKey >> 32 ) || ullPair == ullPreviousPair )
+			continue;
+		ullPreviousPair = ullPair;
+
+		const item_definition_index_t nDefinition = static_cast<item_definition_index_t>( ullKey >> 16 );
+		const int nPaintKit = ( ullKey >> 2 ) & 0x3fff;
+		if ( !nDefinition || !nPaintKit )
+			continue;
+
+		const CCStrike15ItemDefinition *pDefinition = static_cast<const CCStrike15ItemDefinition *>( itemSchema.GetItemDefinition( nDefinition ) );
+		if ( !pDefinition || !pDefinition->GetRawDefinition()->GetBool( "enabled", true ) )
+			continue;
+		const loadout_positions_t nSlot = pDefinition->GetDefaultLoadoutSlot();
+		const bool bCustomKnife = nSlot == LOADOUT_POSITION_MELEE && !pDefinition->IsBaseItem()
+			&& !V_strcmp( pDefinition->GetItemClass(), "weapon_knife" );
+		if ( !bCustomKnife && ( nSlot < LOADOUT_POSITION_FIRST_WHEEL_WEAPON || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON )
+			&& nSlot != LOADOUT_POSITION_EQUIPMENT2 )
+			continue;
+
+		const CPaintKit *pPaintKit = itemSchema.GetPaintKitDefinition( nPaintKit );
+		if ( !pPaintKit || !IsFinite( pPaintKit->flWearRemapMin ) || !IsFinite( pPaintKit->flWearRemapMax )
+			|| pPaintKit->flWearRemapMin < 0.f || pPaintKit->flWearRemapMax > 1.f
+			|| pPaintKit->flWearRemapMin > pPaintKit->flWearRemapMax )
+			continue;
+
+		const BotPaintCandidate candidate = { nDefinition, nPaintKit, pPaintKit->flWearRemapMin, pPaintKit->flWearRemapMax };
+		candidates.AddToTail( candidate );
+	}
+	return candidates;
+}
+}
+
+void CCSBot::InitializeRandomCosmetics()
+{
+	CCStrike15ItemSchema *pSchema = GetItemSchema();
+	if ( m_bRandomCosmeticsInitialized || !pSchema )
+		return;
+	m_bRandomCosmeticsInitialized = true;
+
+	CUniformRandomStream cosmeticRandom;
+	cosmeticRandom.SetSeed( RandomInt( 1, 0x7ffffffe ) );
+	const CEconItemSchema::SortedItemDefinitionMap_t &definitions = pSchema->GetSortedItemDefinitionMap();
+	const CUtlVector<BotPaintCandidate> &candidates = GetBotPaintCandidates( *pSchema );
+	const float flDefaultChance = bot_random_cosmetics_default_chance.GetFloat();
+
+	for ( int nTeam = TEAM_TERRORIST; nTeam <= TEAM_CT; ++nTeam )
+	{
+		const int nTeamIndex = nTeam - TEAM_TERRORIST;
+		CUtlVector<item_definition_index_t> agents;
+		FOR_EACH_MAP( definitions, i )
+		{
+			const CCStrike15ItemDefinition *pDefinition = static_cast<const CCStrike15ItemDefinition *>( definitions[i] );
+			if ( pDefinition->GetDefaultLoadoutSlot() != LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER
+				|| !pDefinition->CanBeUsedByTeam( nTeam ) || pDefinition->IsDefaultSlotItem()
+				|| pDefinition->GetRawDefinition()->GetBool( "legacy_character", false )
+				|| !pDefinition->GetRawDefinition()->GetBool( "enabled", true ) )
+				continue;
+			const char *pszModel = pDefinition->GetBasePlayerDisplayModel();
+			if ( pszModel && *pszModel )
+				agents.AddToTail( pDefinition->GetDefinitionIndex() );
+		}
+		// An unset agent keeps the map's default player model.
+		if ( agents.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= bot_random_agents_default_chance.GetFloat() )
+			m_RandomAgentDefinitions[nTeamIndex] = agents[cosmeticRandom.RandomInt( 0, agents.Count() - 1 )];
+
+		CUtlVector<RandomWeaponPaint> knives;
+		for ( int i = 0; i < candidates.Count(); )
+		{
+			int end = i + 1;
+			while ( end < candidates.Count() && candidates[end].nDefinition == candidates[i].nDefinition )
+				++end;
+			const BotPaintCandidate &candidate = candidates[cosmeticRandom.RandomInt( i, end - 1 )];
+			const RandomWeaponPaint paint = { candidate.nDefinition, candidate.nPaintKit,
+				cosmeticRandom.RandomFloat( candidate.flMinWear, candidate.flMaxWear ), static_cast<float>( cosmeticRandom.RandomInt( 0, 1000 ) ) };
+			const CCStrike15ItemDefinition *pDefinition = static_cast<const CCStrike15ItemDefinition *>( pSchema->GetItemDefinition( paint.nDefinition ) );
+			if ( pDefinition->GetDefaultLoadoutSlot() == LOADOUT_POSITION_MELEE )
+			{
+				if ( pDefinition->CanBeUsedByTeam( nTeam ) )
+					knives.AddToTail( paint );
+			}
+			else if ( cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
+			{
+				m_RandomWeaponPaints[nTeamIndex].AddToTail( paint );
+			}
+			i = end;
+		}
+		if ( knives.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
+			m_RandomKnifePaints[nTeamIndex] = knives[cosmeticRandom.RandomInt( 0, knives.Count() - 1 )];
+	}
+
+	CUtlVector<uint16> musicKits;
+	const CEconItemSchema::MusicDefinitionsList_t &music = pSchema->GetMusicDefinitionMap();
+	FOR_EACH_MAP( music, i )
+	{
+		const CEconMusicDefinition *pMusic = music[i];
+		const uint32 unID = pMusic->GetID();
+		const char *pszName = pMusic->GetName();
+		if ( unID > 1 && unID <= 0xffff && pszName && *pszName
+			&& soundemitterbase && soundemitterbase->IsValidIndex( soundemitterbase->GetSoundIndex( CFmtStr( "Music.MVPAnthem.%s", pszName ) ) ) )
+			musicKits.AddToTail( static_cast<uint16>( unID ) );
+	}
+	if ( musicKits.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
+		m_unRandomMusicID = musicKits[cosmeticRandom.RandomInt( 0, musicKits.Count() - 1 )];
+}
+
+const CCStrike15ItemDefinition *CCSBot::GetRandomAgentDefinition() const
+{
+	const int nTeam = GetTeamNumber();
+	if ( !bot_random_agents.GetBool() || nTeam < TEAM_TERRORIST || nTeam > TEAM_CT )
+		return NULL;
+	const item_definition_index_t nDefinition = m_RandomAgentDefinitions[nTeam - TEAM_TERRORIST];
+	return nDefinition ? static_cast<const CCStrike15ItemDefinition *>( GetItemSchema()->GetItemDefinition( nDefinition ) ) : NULL;
+}
+
+uint16 CCSBot::GetRandomMusicID() const
+{
+	return bot_random_music_kits.GetBool() ? m_unRandomMusicID : CSMUSIC_NOPACK;
+}
+
+bool CCSBot::GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, CEconItemView &item ) const
+{
+	const int nTeam = GetTeamNumber();
+	if ( !pDefinition || nTeam < TEAM_TERRORIST || nTeam > TEAM_CT )
+		return false;
+
+	const int nTeamIndex = nTeam - TEAM_TERRORIST;
+	const char *pszName = pDefinition->GetDefinitionName();
+	const RandomWeaponPaint *pPaint = NULL;
+	if ( !V_strcmp( pszName, "weapon_knife" ) || !V_strcmp( pszName, "weapon_knife_t" ) )
+	{
+		if ( bot_random_knives.GetBool() )
+			pPaint = &m_RandomKnifePaints[nTeamIndex];
+	}
+	else if ( bot_random_weapon_skins.GetBool() )
+	{
+		const CUtlVector<RandomWeaponPaint> &paints = m_RandomWeaponPaints[nTeamIndex];
+		FOR_EACH_VEC( paints, i )
+		{
+			if ( paints[i].nDefinition == pDefinition->GetDefinitionIndex() )
+			{
+				pPaint = &paints[i];
+				break;
+			}
+		}
+	}
+	if ( !pPaint || !pPaint->nDefinition )
+		return false;
+
+	item.Init( pPaint->nDefinition, AE_UNIQUE, AE_USE_SCRIPT_VALUE, 0 );
+	item.SetOrAddAttributeValueByName( "set item texture prefab", static_cast<float>( pPaint->nPaintKit ) );
+	item.SetOrAddAttributeValueByName( "set item texture wear", pPaint->flWear );
+	item.SetOrAddAttributeValueByName( "set item texture seed", pPaint->flSeed );
+	return item.IsValid();
+}
+
 //--------------------------------------------------------------------------------------------------------------
 /**
  * Called when bot is placed in map, and when bots are reset after a round ends.
@@ -502,6 +707,12 @@ void CCSBot::Spawn( void )
 {
 	if ( CSGameRules() && CSGameRules()->IsPlayingCoopMission() && GetTeamNumber() == TEAM_TERRORIST )
 		SetLastCoopSpawnPoint( NULL );
+
+	if ( GetTeamNumber() == TEAM_TERRORIST || GetTeamNumber() == TEAM_CT )
+	{
+		InitializeRandomCosmetics();
+		SetMusicID( GetRandomMusicID() );
+	}
 
 	// do the normal player spawn process
 	BaseClass::Spawn();

@@ -15,6 +15,7 @@
 #include "c_cs_playerresource.h"
 #include "cs_gamerules.h"
 #include "weapon_cache.h"
+#include "bannedwords.h"
 
 #include "uicomponents/uicomponent_friendslist.h"	// [CSGO2019] needed for the weapon owner name lookup
 
@@ -240,7 +241,9 @@ bool CCSGO_HudWeaponSelectionDebug::DebugAddWeapon( const char* weaponName, int 
 		xuidOwner = ClientSteamContext().GetLocalPlayerSteamID().ConvertToUint64();
 	}
 
-	int iPanelIndex = AddWeaponPanel( nullptr, &itemView, xuidOwner );
+	int iPanelIndex = AddWeaponPanel( nullptr, &itemView );
+	if ( iPanelIndex >= 0 && xuidOwner )
+		SetWeaponPanelOwner( iPanelIndex, CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( xuidOwner ) );
 	if ( count >= 0 && iPanelIndex >= 0 )
 	{
 		SetWeaponPanelItemCount( iPanelIndex, count );
@@ -722,7 +725,7 @@ void CCSGO_WeaponSelectionView::ShowParachuteIcon( bool bShow )
 }
 
 // Add a new weapon panel.  Returns the index of the panel in m_Weapons.
-int CCSGO_WeaponSelectionView::AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeapon, const CEconItemView* pItem, uint64 xuidShownOwner )
+int CCSGO_WeaponSelectionView::AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeapon, const CEconItemView* pItem )
 {
 	if ( !pItem || !pItem->IsValid() )
 		return -1;
@@ -869,24 +872,7 @@ int CCSGO_WeaponSelectionView::AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeap
 		panelInfo.m_pItem->SetDialogVariable( "WeaponIcon--name", weaponNameUtf8 );
 	}
 
-	// Set owner's name
-	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_104D8D70):
-	// the leaked tree had the "xuidShownOwner" branch commented out (only the reset path
-	// remained), so a picked-up weapon never showed "someone's gun". The official code
-	// lazily creates the CUiComponent_FriendsList singleton and resolves the name behind
-	// the owner XUID.
-	if ( xuidShownOwner )
-	{
-		const char *pszOwnerName = CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( xuidShownOwner );
-
-		panelInfo.m_pItem->SetHasClass( Symbols().weapon_selection_item__show_owner, true );
-		panelInfo.m_pItem->SetDialogVariable( "WeaponIcon--owner", pszOwnerName ? pszOwnerName : "" );
-	}
-	else
-	{
-		panelInfo.m_pItem->SetHasClass( Symbols().weapon_selection_item__show_owner, false );
-		panelInfo.m_pItem->SetDialogVariable( "WeaponIcon--owner", "" );
-	}
+	SetWeaponPanelOwner( nWeaponIdx, NULL );
 
 	// Find the correct position in the row for the new item
 	panorama::CPanel2D* pBefore = nullptr;
@@ -913,6 +899,14 @@ int CCSGO_WeaponSelectionView::AddWeaponPanel( CHandle<C_BaseCombatWeapon> hWeap
 	panelInfo.m_pItem->SetHasClass( Symbols().weapon_selection_item__active, true );
 
 	return nWeaponIdx;
+}
+
+void CCSGO_WeaponSelectionView::SetWeaponPanelOwner( int iPanel, const char *pszOwnerName )
+{
+	CWeaponPanelInfo &panel = m_Weapons[iPanel];
+	panel.m_bShowsOwner = pszOwnerName && *pszOwnerName;
+	panel.m_pItem->SetHasClass( Symbols().weapon_selection_item__show_owner, panel.m_bShowsOwner );
+	panel.m_pItem->SetDialogVariable( "WeaponIcon--owner", panel.m_bShowsOwner ? pszOwnerName : "" );
 }
 
 // Delete a weapon panel from the DOM.  Returns an updated panel index for use in FOR_EACH_VEC 
@@ -1409,12 +1403,20 @@ void CCSGO_HudWeaponSelection::UpdateWeapons( C_CSPlayer* pPlayer, bool bPlayerC
 
 		if ( iWeaponPanel == -1 )
 		{
-			iWeaponPanel = AddWeaponPanel( pWeapon, pWeapon->GetEconItemView(), GetOwnerXuid( pPlayer, pWeapon ) );
+			iWeaponPanel = AddWeaponPanel( pWeapon, pWeapon->GetEconItemView() );
 			anyChanges = true;
 			if ( pWeapon->IsA( WEAPON_C4 ) )
 				bInitBombFade = true; // force initialization of fade state on create
 		}
-		Assert( iWeaponPanel >= 0 );
+		if ( iWeaponPanel < 0 )
+			continue;
+
+		if ( bPlayerChanged || !m_Weapons[iWeaponPanel].m_bShowsOwner )
+		{
+			const char *pszOwnerName = GetOwnerName( pPlayer, pWeapon );
+			if ( bPlayerChanged || pszOwnerName )
+				SetWeaponPanelOwner( iWeaponPanel, pszOwnerName );
+		}
 
 		gear_slot_t nSlot = pWeapon->GetGearSlot();
 		if ( nSlot == GEAR_SLOT_GRENADES || pWeapon->GetWeaponType() == WEAPONTYPE_STACKABLEITEM )
@@ -1579,30 +1581,35 @@ bool CCSGO_HudWeaponSelection::ShouldNeverFade()
 //-----------------------------------------------------------------------------
 // Purpose: Gameplay business logic for when to show owner of a weapon
 //-----------------------------------------------------------------------------
-uint64 CCSGO_HudWeaponSelection::GetOwnerXuid( C_CSPlayer* pHudPlayer, C_WeaponCSBase* pWeapon )
+const char *CCSGO_HudWeaponSelection::GetOwnerName( C_CSPlayer *pHudPlayer, C_WeaponCSBase *pWeapon )
 {
-	// [CSGO2019] Restored from the official build-730 client_panorama.dll (sub_104DAB00).
-	// Returns the original owner's XUID of the weapon (used to show "someone's gun" in the
-	// weapon panel) unless it is unowned, owned by the local player or a C4.
-	if ( !pWeapon || !pHudPlayer )
-		return 0;
+	if ( !pWeapon || !pHudPlayer || pWeapon->GetWeaponType() == WEAPONTYPE_C4 )
+		return NULL;
 
-	if ( pWeapon->GetWeaponType() == WEAPONTYPE_C4 )
-		return 0;
+	const CDemoPlaybackParameters_t *pDemo = engine->GetDemoPlaybackParameters();
+	if ( pDemo && pDemo->m_bAnonymousPlayerIdentity )
+		return NULL;
 
-	CEconEntity *pEconEntity = dynamic_cast< CEconEntity* >( pWeapon );
-	if ( !pEconEntity )
-		return 0;
+	const int nOwnerUserID = pWeapon->GetOriginalOwnerUserID();
+	const int nHudUserID = pHudPlayer->GetUserID();
+	if ( nHudUserID <= 0 || nOwnerUserID == nHudUserID )
+		return NULL;
 
-	uint64 unOwnerXuid = pEconEntity->GetOriginalOwnerXuid();
-	if ( !unOwnerXuid )
-		return 0;
+	const uint64 xuid = pWeapon->GetOriginalOwnerXuid();
+	CSteamID steamID;
+	if ( xuid && pHudPlayer->GetSteamID( &steamID ) && xuid == steamID.ConvertToUint64()
+		&& ( !nOwnerUserID || engine->GetPlayerForUserID( nOwnerUserID ) <= 0 ) )
+		return NULL;
 
-	extern uint64 UTIL_GetPlayerXUID( C_CSPlayer* );
-	if ( unOwnerXuid == UTIL_GetPlayerXUID( pHudPlayer ) )
-		return 0;
+	const char *pszName = pWeapon->GetOriginalOwnerName();
+	if ( *pszName )
+		return g_BannedWords.CensorExternalString( xuid ? xuid : uint64( nOwnerUserID ), pszName );
 
-	return unOwnerXuid;
+	if ( !xuid )
+		return NULL;
+
+	pszName = CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( xuid );
+	return pszName && *pszName ? pszName : NULL;
 }
 
 

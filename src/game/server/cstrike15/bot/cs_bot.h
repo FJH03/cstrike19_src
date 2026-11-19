@@ -488,6 +488,10 @@ public:
 	virtual bool Initialize( const BotProfile *profile, int team );		///< (EXTEND) prepare bot for action
 	virtual void CoopInitialize( void ); // initialize for Coop missions
 
+	const CCStrike15ItemDefinition *GetRandomAgentDefinition() const;
+	uint16 GetRandomMusicID() const;
+	bool GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, CEconItemView &item ) const;
+
 	virtual void Spawn( void );									///< (EXTEND) spawn the bot into the game
 	virtual void Touch( CBaseEntity *other );					///< (EXTEND) when touched by another entity
 
@@ -1153,6 +1157,22 @@ private:
 
 	int m_desiredTeam;												///< the team we want to be on
 	bool m_hasJoined;												///< true if bot has actually joined the game
+
+	void InitializeRandomCosmetics();
+
+	struct RandomWeaponPaint
+	{
+		item_definition_index_t nDefinition;
+		int nPaintKit;
+		float flWear;
+		float flSeed;
+	};
+
+	bool m_bRandomCosmeticsInitialized = false;
+	item_definition_index_t m_RandomAgentDefinitions[TEAM_CT - TEAM_TERRORIST + 1] = {};
+	CUtlVector<RandomWeaponPaint> m_RandomWeaponPaints[TEAM_CT - TEAM_TERRORIST + 1];
+	RandomWeaponPaint m_RandomKnifePaints[TEAM_CT - TEAM_TERRORIST + 1] = {};
+	uint16 m_unRandomMusicID = 0;
 
 	bool m_isWaitingForHostage;
 	CountdownTimer m_inhibitWaitingForHostageTimer;					///< if active, inhibits us waiting for lagging hostages

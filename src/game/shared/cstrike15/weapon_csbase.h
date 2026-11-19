@@ -425,6 +425,14 @@ public:
 
 	CCSPlayer * GetOriginalOwner();
 
+	uint64 GetOriginalOwnerXuid() const;
+	int GetOriginalOwnerUserID() const { return m_nOriginalOwnerUserID; }
+	const char *GetOriginalOwnerName() const { return m_szOriginalOwnerName.Get(); }
+#ifdef GAME_DLL
+	void RememberOriginalOwner( CCSPlayer &player );
+	void CopyOriginalOwnerFrom( const CWeaponCSBase &weapon );
+#endif
+
 	CNetworkVar( int, m_iOriginalTeamNumber );
 
 	int GetOriginalTeamNumber()	{ return m_iOriginalTeamNumber; }
@@ -479,6 +487,10 @@ private:
 #endif // GAME_DLL
 
 	CNetworkHandle( CBasePlayer, m_hPrevOwner );
+	CNetworkVar( uint32, m_OriginalOwnerXuidLow );
+	CNetworkVar( uint32, m_OriginalOwnerXuidHigh );
+	CNetworkVar( int, m_nOriginalOwnerUserID );
+	CNetworkString( m_szOriginalOwnerName, MAX_PLAYER_NAME_LENGTH );
 
 	int m_iDefaultExtraAmmo;
 

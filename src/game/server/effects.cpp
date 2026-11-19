@@ -2268,7 +2268,7 @@ void CEnvGunfire::ShootThink()
 
 #if defined( CSTRIKE15 )
 
-	CEconItemDefinition *pItemDef = GetItemSchema()->GetItemDefinitionByName( STRING(m_iszWeaponName) );
+	CEconItemDefinition *pItemDef = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( STRING( m_iszWeaponName ) ) );
 	if ( pItemDef && pItemDef->GetDefinitionIndex() != 0 )
 	{
 		const CEconItemView* pWeaponView = CSInventoryManager()->GetReferenceEconItem( pItemDef->GetDefinitionIndex(), 0 );

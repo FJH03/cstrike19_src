@@ -158,7 +158,7 @@ WeaponNameInfo s_weaponNameInfo[] =
 	{ WEAPON_G3SG1,				"weapon_g3sg1" },
 	{ WEAPON_GALILAR,			"weapon_galilar" },
 	{ WEAPON_M249,				"weapon_m249" },
-	{ WEAPON_M4A1,				"weapon_m4a1" },
+	{ WEAPON_M4A1,				"weapon_m4a4" },
 	{ WEAPON_M4A1,				"weapon_m4a1_silencer" },
 	{ WEAPON_MAC10,				"weapon_mac10" },
 	{ WEAPON_P90,				"weapon_p90" },
@@ -438,6 +438,12 @@ const char * WeaponIdAsString( CSWeaponID weaponID )
 
 
 //--------------------------------------------------------------------------------------------------------
+const char *GetWeaponDefinitionNameForClassname( const char *pszClassname )
+{
+	// The official schema still uses weapon_m4a1 for the M4A4 definition.
+	return pszClassname && !V_stricmp( pszClassname, "weapon_m4a4" ) ? "weapon_m4a1" : pszClassname;
+}
+
 CSWeaponID WeaponIdFromString( const char *szWeaponName )
 {
 	for ( int i = 0; i < ARRAYSIZE( s_weaponNameInfo ); ++i )
@@ -455,6 +461,9 @@ CSWeaponID WeaponIdFromString( const char *szWeaponName )
 //
 const char *WeaponIDToAlias( CSWeaponID id )
 {
+	if ( id == WEAPON_M4A1 )
+		return "m4a4";
+
 	const CEconItemDefinition* pWeaponDef = WeaponIDToDefinition( id );
 
 	if ( pWeaponDef != nullptr )

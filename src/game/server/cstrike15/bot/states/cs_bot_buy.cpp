@@ -19,7 +19,7 @@
 ConVar bot_loadout( "bot_loadout", "", FCVAR_CHEAT, "bots are given these items at round start" );
 ConVar bot_randombuy( "bot_randombuy", "0", FCVAR_CHEAT, "should bots ignore their prefered weapons and just buy weapons at random?" );
 ConVar bot_gungameselect_weapons_t( "bot_gungameselect_weapons_t", "deagle awp p90 ak47 sg556", 0, "the list of weapons that T bots start with in gun game select" );
-ConVar bot_gungameselect_weapons_ct( "bot_gungameselect_weapons_ct", "deagle awp p90 aug m4a1", 0, "the list of weapons that CT bots start with in gun game select" );
+ConVar bot_gungameselect_weapons_ct( "bot_gungameselect_weapons_ct", "deagle awp p90 aug m4a4", 0, "the list of weapons that CT bots start with in gun game select" );
 ConVar sv_bot_buy_grenade_chance( "sv_bot_buy_grenade_chance", "33", FCVAR_RELEASE | FCVAR_GAMEDLL, "Chance bots will buy a grenade with leftover money (after prim, sec and armor). Input as percent (0-100.0)", true, 0.0f, true, 100.0f );
 
 ConVar sv_bot_buy_smoke_weight		( "sv_bot_buy_smoke_weight", "1", FCVAR_RELEASE | FCVAR_GAMEDLL, "Given a bot will buy a grenade, controls the odds of the grenade type. Proportional to all other sv_bot_buy_*_weight convars.", true, 0.0f, false, 0.0f );
@@ -66,11 +66,13 @@ const char* Helper_PickBotGrenade()
 void CCSBot::GiveWeapon( const char *weaponAlias )
 {
 	const char *translatedAlias = GetTranslatedWeaponAlias( weaponAlias );
+	if ( !V_stricmp( translatedAlias, "m4a1" ) )
+		return;
 
 	char wpnName[128];
 	Q_snprintf( wpnName, sizeof( wpnName ), "weapon_%s", translatedAlias );
 
-	const CEconItemDefinition* pItemDef = GetItemSchema()->GetItemDefinitionByName( wpnName );
+	const CEconItemDefinition* pItemDef = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( wpnName ) );
 	if ( !pItemDef )
 		return;
 
@@ -78,7 +80,8 @@ void CCSBot::GiveWeapon( const char *weaponAlias )
 	if ( !pWeaponInfo )
 		return;
 
-	if ( !Weapon_OwnsThisType( pItemDef->GetItemClass() ) ) // $$$REI TODO Weapon_OwnsThisType() uses classnames which is wrong
+	const bool bM4 = GetWeaponIDFromItem( pItemDef ) == WEAPON_M4A1;
+	if ( bM4 ? !GetCSWeapon( pItemDef ) : !Weapon_OwnsThisType( pItemDef->GetItemClass() ) )
 	{
 		// Figure out what slot this weapon will go into.
 		const CEconItemView* pGenericWeaponView = CSInventoryManager()->GetReferenceEconItem( pItemDef->GetDefinitionIndex(), 0 );
@@ -255,7 +258,7 @@ static BuyInfo primaryWeaponBuyInfoCT[ PRIMARY_WEAPON_BUY_COUNT ] =
 	{ WEAPONTYPE_SUBMACHINEGUN,	false, "p90" },			
 	{ WEAPONTYPE_RIFLE,			true,  "famas" },		
 	{ WEAPONTYPE_SNIPER_RIFLE,	false, "ssg08" },		
-	{ WEAPONTYPE_RIFLE,			true,  "m4a1" },		
+	{ WEAPONTYPE_RIFLE,			true,  "m4a4" },
 	{ WEAPONTYPE_RIFLE,			true,  "aug" },			
 	{ WEAPONTYPE_SNIPER_RIFLE,	true,  "scar20" },
 	{ WEAPONTYPE_SNIPER_RIFLE,	true,  "awp" },
@@ -437,6 +440,25 @@ void BuyState::OnUpdate( CCSBot *me )
 			}
 
 			const CEconItemDefinition* pItemDef = me->GetProfile()->GetWeaponPreference( m_prefIndex );
+			if ( !pItemDef )
+			{
+				++m_prefIndex;
+				m_prefRetries = 0;
+				return;
+			}
+
+			const CSWeaponID csWeaponId = GetWeaponIDFromItem( pItemDef );
+			const bool bPrefersM4 = csWeaponId == WEAPON_M4A1;
+			const bool bIsCT = me->GetTeamNumber() == TEAM_CT;
+			// Buying by alias selects the shared slot, so a CT must skip the AK-47 preference.
+			if ( ( bIsCT && csWeaponId == WEAPON_AK47 ) ||
+				 ( bPrefersM4 && ( !bIsCT || !TheCSBots()->AllowRifles() ) ) )
+			{
+				++m_prefIndex;
+				m_prefRetries = 0;
+				return;
+			}
+
 			CSWeaponType weaponType = me->GetProfile()->GetWeaponPreferenceType( m_prefIndex );
 
 			// don't buy it again if we still have one from last round
@@ -458,11 +480,7 @@ void BuyState::OnUpdate( CCSBot *me )
 				}
 			}
 
-			// Generate the buy alias for the selected weapon type
-			// $$$REI Currently these still use the old weapon id system (e.g. to buy a m4a1s, you buy an m4a4 with the m4a1s in your m4a4 loadout slot)
-			const char* buyAlias = NULL;
-			CSWeaponID csWeaponId = GetWeaponIDFromItem( pItemDef );
-			buyAlias = WeaponIDToAlias( csWeaponId );
+			const char *buyAlias = WeaponIDToAlias( csWeaponId );
 
 			switch( weaponType )
 			{
@@ -497,7 +515,13 @@ void BuyState::OnUpdate( CCSBot *me )
 				break;
 			}
 
-			if (buyAlias)
+			if ( bPrefersM4 )
+			{
+				me->HandleCommand_Buy( LOADOUT_POSITION_RIFLE1, true, pItemDef->GetDefinitionIndex() );
+				me->PrintIfWatched( "Tried to buy preferred weapon %s.\n", pItemDef->GetDefinitionName() );
+				isPreferredAllDisallowed = false;
+			}
+			else if ( buyAlias )
 			{
 				Q_snprintf( cmdBuffer, 256, "buy %s\n", buyAlias );
 
@@ -591,13 +615,25 @@ void BuyState::OnUpdate( CCSBot *me )
 						which = RandomInt( 0, stockPrimaryCount-1 );
 					}
 
-					Q_snprintf( cmdBuffer, 256, "buy %s\n", stockPrimary[ which ]->buyAlias );
-
-					CCommand args;
-					args.Tokenize( cmdBuffer );
-					me->ClientCommand( args );
-
-					me->PrintIfWatched( "Tried to buy %s.\n", stockPrimary[ which ]->buyAlias );
+					const char *buyAlias = stockPrimary[ which ]->buyAlias;
+					if ( FStrEq( buyAlias, "m4a4" ) )
+					{
+						const char *pszDefinition = RandomInt( 0, 1 ) ? "weapon_m4a1_silencer" : "weapon_m4a1";
+						const CEconItemDefinition *pDefinition = GetItemSchema()->GetItemDefinitionByName( pszDefinition );
+						if ( pDefinition )
+						{
+							me->HandleCommand_Buy( LOADOUT_POSITION_RIFLE1, true, pDefinition->GetDefinitionIndex() );
+							me->PrintIfWatched( "Tried to buy %s.\n", pszDefinition );
+						}
+					}
+					else
+					{
+						Q_snprintf( cmdBuffer, 256, "buy %s\n", buyAlias );
+						CCommand args;
+						args.Tokenize( cmdBuffer );
+						me->ClientCommand( args );
+						me->PrintIfWatched( "Tried to buy %s.\n", buyAlias );
+					}
 				}
 			}
 		}

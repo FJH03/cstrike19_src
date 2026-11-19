@@ -15,7 +15,7 @@
 #include "c_cs_player.h"
 #include "c_cs_playerresource.h"
 #include "viewrender.h"
-//#include "uicomponents/uicomponent_friendslist.h"
+#include "uicomponents/uicomponent_friendslist.h"
 #include "view.h"
 //#include "econ/econ_holidays.h"
 
@@ -362,7 +362,7 @@ void CCSGO_HudFreezePanel::OnPlayerDeathGameEvent( IGameEvent *pEvent )
 		const char * szWeapon = pEvent->GetString( "weapon" );
 		wchar_t wszWeaponNameHTML[MAX_ITEM_CUSTOM_NAME_LENGTH * 8 + 64];
 		const char *pszLocString = nullptr;
-		wchar_t const * wszOtherPlayerName = nullptr;
+		wchar_t wszOtherPlayerName[MAX_PLAYER_NAME_LENGTH] = {};
 
 		if ( szWeapon && szWeapon[0] != 0 )
 		{
@@ -374,8 +374,9 @@ void CCSGO_HudFreezePanel::OnPlayerDeathGameEvent( IGameEvent *pEvent )
 			const char* szEventWeaponFauxItemID = pEvent->GetString( "weapon_fauxitemid" );
 			uint64 fauxitemid = Q_atoui64( szEventWeaponFauxItemID );
 
-			const char* szEventWeaponOriginalOwnerXuid = pEvent->GetString( "weapon_originalowner_xuid" );
-			uint64 ullWeaponOriginalOwnerXuid = Q_atoui64( szEventWeaponOriginalOwnerXuid );
+			const CDemoPlaybackParameters_t *pDemo = engine->GetDemoPlaybackParameters();
+			const bool bAnonymous = pDemo && pDemo->m_bAnonymousPlayerIdentity;
+			const uint64 ullWeaponOriginalOwnerXuid = bAnonymous ? 0 : Q_atoui64( pEvent->GetString( "weapon_originalowner_xuid" ) );
 
 			if ( pKiller )
 			{
@@ -482,28 +483,34 @@ void CCSGO_HudFreezePanel::OnPlayerDeathGameEvent( IGameEvent *pEvent )
 					bShowItem = false;
 				}
 
-				CSteamID pKillerID;
-				pKiller->GetSteamID( &pKillerID );
-				CSteamID pVictimID = steamapicontext->SteamUser()->GetSteamID();
-
 				if ( !pszLocString )
 				{
-					if ( pVictimID.ConvertToUint64() == ullWeaponOriginalOwnerXuid )
+					pszLocString = "#Panorama_FreezePanel_Killer1_Weapon";
+					if ( ullWeaponOriginalOwnerXuid )
 					{
-						pszLocString = "#Panorama_FreezePanel_Killer1_YourWeapon"; // Victim's weapon
+						CSteamID victimID, killerID;
+						if ( pVictimPlayer && pVictimPlayer->GetSteamID( &victimID )
+							&& victimID.ConvertToUint64() == ullWeaponOriginalOwnerXuid )
+						{
+							pszLocString = "#Panorama_FreezePanel_Killer1_YourWeapon";
+						}
+						else if ( pKiller->GetSteamID( &killerID ) && killerID.ConvertToUint64() == ullWeaponOriginalOwnerXuid )
+						{
+							pszLocString = "#Panorama_FreezePanel_Killer1_KillerWeapon";
+						}
+						else
+						{
+							const char *pszOwnerName = CUiComponent_FriendsList::GetInstance()->GetPlayerNameInternal( ullWeaponOriginalOwnerXuid );
+							if ( pszOwnerName && *pszOwnerName )
+							{
+								V_UTF8ToUnicode( pszOwnerName, wszOtherPlayerName, sizeof( wszOtherPlayerName ) );
+								pszLocString = "#Panorama_FreezePanel_Killer1_OthersWeapon";
+							}
+						}
 					}
-					else if ( pKillerID.ConvertToUint64() == ullWeaponOriginalOwnerXuid ||
-						( ( ullWeaponOriginalOwnerXuid == 0 ) && pKiller->IsBot() ) )
+					else if ( !bAnonymous && pKiller->IsBot() )
 					{
-						pszLocString = "#Panorama_FreezePanel_Killer1_KillerWeapon"; // Killer's weapon
-					}
-					else if ( ullWeaponOriginalOwnerXuid != 0 )
-					{
-						pszLocString = "#Panorama_FreezePanel_Killer1_OthersWeapon"; // Someone else's weapon
-					}
-					else
-					{
-						pszLocString = "#Panorama_FreezePanel_Killer1_Weapon";
+						pszLocString = "#Panorama_FreezePanel_Killer1_KillerWeapon";
 					}
 				}
 			}

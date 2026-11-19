@@ -974,6 +974,10 @@ CON_COMMAND_F( give, "Give item to player.\n\tArguments: <item_name>", FCVAR_GAM
 		char item_to_give[ 256 ];
 		Q_strncpy( item_to_give, args[1], sizeof( item_to_give ) );
 		Q_strlower( item_to_give );
+#ifdef CSTRIKE15
+		if ( FStrEq( item_to_give, "weapon_m4a1" ) )
+			return;
+#endif
 
 		// Dirty hack to avoid suit playing it's pickup sound
 		if ( !Q_stricmp( item_to_give, "item_suit" ) )

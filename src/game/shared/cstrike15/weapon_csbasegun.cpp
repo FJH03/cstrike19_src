@@ -57,7 +57,59 @@ LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponGalil, WeaponCSBaseGun, DT_WeaponGali
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponGalilAR, WeaponCSBaseGun, DT_WeaponGalilAR, weapon_galilar );
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponGlock, WeaponCSBaseGun, DT_WeaponGlock, weapon_glock );
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponHKP2000, WeaponCSBaseGun, DT_WeaponHKP2000, weapon_hkp2000 );
-LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponM4A1, WeaponCSBaseGun, DT_WeaponM4A1, weapon_m4a1 );
+// Both rifles still share the original network class. The econ definition
+// distinguishes the M4A4 entity from the M4A1-S.
+#ifdef CLIENT_DLL
+#define CWeaponM4A1 C_WeaponM4A1
+#endif
+
+class CWeaponM4A1 : public CWeaponCSBaseGun
+{
+public:
+	DECLARE_CLASS( CWeaponM4A1, CWeaponCSBaseGun );
+	DECLARE_NETWORKCLASS();
+
+#ifdef CLIENT_DLL
+	const char *GetClassname() override
+	{
+		const CEconItemDefinition *pDefinition = GetItemDefinition();
+		if ( pDefinition && pDefinition->GetDefinitionIndex() )
+			return pDefinition->GetItemClass();
+
+		return BaseClass::GetClassname();
+	}
+#else
+	void Spawn() override
+	{
+		CEconItemView *pItem = GetEconItemView();
+		if ( !pItem->IsValid() )
+		{
+			const char *pszDefinitionName = GetWeaponDefinitionNameForClassname( GetClassname() );
+			const CEconItemDefinition *pDefinition = GetItemSchema()->GetItemDefinitionByName( pszDefinitionName );
+			if ( pDefinition )
+				pItem->Init( pDefinition->GetDefinitionIndex(), AE_USE_SCRIPT_VALUE, AE_USE_SCRIPT_VALUE, 0 );
+		}
+
+		BaseClass::Spawn();
+	}
+#endif
+};
+
+IMPLEMENT_NETWORKCLASS_ALIASED( WeaponM4A1, DT_WeaponM4A1 )
+BEGIN_NETWORK_TABLE( CWeaponM4A1, DT_WeaponM4A1 )
+END_NETWORK_TABLE()
+LINK_ENTITY_TO_CLASS_ALIASED( weapon_m4a4, WeaponM4A1 );
+#ifdef CLIENT_DLL
+class C_WeaponM4A1Silencer : public C_WeaponM4A1
+{
+public:
+	const char *GetClassname() override { return "weapon_m4a1_silencer"; }
+};
+LINK_ENTITY_TO_CLASS_CLIENTONLY( weapon_m4a1_silencer, C_WeaponM4A1Silencer );
+#else
+LINK_ENTITY_TO_CLASS( weapon_m4a1_silencer, CWeaponM4A1 );
+#endif
+
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponMAC10, WeaponCSBaseGun, DT_WeaponMAC10, weapon_mac10 );
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponMag7, WeaponCSBaseGun, DT_WeaponMag7, weapon_mag7 );
 LINK_ENTITY_TO_CLASS_SIMPLE_DERIVED( WeaponMP5Navy, WeaponCSBaseGun, DT_WeaponMP5Navy, weapon_mp5navy );

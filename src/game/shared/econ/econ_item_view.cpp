@@ -74,10 +74,8 @@
 // Dynamic attributes in the the Econ_Item SOCache need to be networked for demo recording!
 #define ECON_NETWORK_DYNAMIC_ATTRIBUTES_FOR_DEMOS
 
-// [CSGO2019] NOTE: the item's own attribute list (paint kit / seed / wear) stays off the wire in
-// this build: enabling ECON_NETWORK_ATTRIBUTES overflows the weapon send tables
-// ("Too many proxies for datatable DT_WeaponAK47."). Route-A carries just the paint kit through
-// CBaseCombatWeapon::m_nLocalPaintKit instead - see basecombatweapon_shared.h.
+// Enabling ECON_NETWORK_ATTRIBUTES overflows the weapon send tables in CS:GO.
+// The networked dynamic-attribute list also carries paint for script-created items.
 
 
 #if defined(CLIENT_DLL) || defined(GAME_DLL)
@@ -945,9 +943,9 @@ void CEconItemView::IterateAttributes( class IEconItemAttributeIterator *pIterat
 		GetSOCData()->IterateAttributes( &iteratorWrapper );
 	}
 #ifdef ECON_NETWORK_DYNAMIC_ATTRIBUTES_FOR_DEMOS
-	else if ( GetItemID() > 0 )
+	else if ( m_NetworkedDynamicAttributesForDemos.GetNumAttributes() > 0 )
 	{
-		// Since there's no persistent data available, try the networked values!
+		// The server can also send attributes for items without a persistent ID.
 		for ( int i = 0; i < m_NetworkedDynamicAttributesForDemos.GetNumAttributes(); i++ )
 		{
 			const CEconItemAttribute *pAttrInst = m_NetworkedDynamicAttributesForDemos.GetAttribute(i);
@@ -963,7 +961,7 @@ void CEconItemView::IterateAttributes( class IEconItemAttributeIterator *pIterat
 			attribute_data_union_t value;
 			value.asFloat = pAttrInst->GetValue();
 
-			if ( !pAttrType->OnIterateAttributeValue( pIterator, pAttrDef, value ) )
+			if ( !pAttrType->OnIterateAttributeValue( &iteratorWrapper, pAttrDef, value ) )
 				return;
 		}
 
@@ -3299,17 +3297,33 @@ void CEconItemView::CleanInventoryImageCacheDir( void )
 void CEconItemView::InitNetworkedDynamicAttributesForDemos( void )
 {
 #if defined( ECON_NETWORK_DYNAMIC_ATTRIBUTES_FOR_DEMOS )
-	if ( !GetSOCData() )
+	const CEconItem *pSOCItem = GetSOCData();
+	if ( !pSOCItem && !GetNumAttributes() )
 		return;
 
 	m_NetworkedDynamicAttributesForDemos.DestroyAllAttributes();
 
+	if ( !pSOCItem )
+	{
+		for ( int i = 0; i < GetNumAttributes(); ++i )
+		{
+			CEconItemAttribute *pAttribute = GetAttribute( i );
+			const CEconItemAttributeDefinition *pDefinition = pAttribute->GetStaticData();
+			const ISchemaAttributeType *pType = pDefinition ? pDefinition->GetAttributeType() : NULL;
+			if ( pType && pType->BSupportsGameplayModificationAndNetworking() )
+				m_NetworkedDynamicAttributesForDemos.AddAttribute( pAttribute );
+		}
+		if ( m_NetworkedDynamicAttributesForDemos.GetNumAttributes() )
+			NetworkStateChanged();
+		return;
+	}
+
 	bool bAdded = false;
 
-	const uint32 nNumAttributes = GetSOCData()->m_pCustomDataOptimizedObject ? GetSOCData()->m_pCustomDataOptimizedObject->m_numAttributes : 0;
+	const uint32 nNumAttributes = pSOCItem->m_pCustomDataOptimizedObject ? pSOCItem->m_pCustomDataOptimizedObject->m_numAttributes : 0;
 	for ( uint32 nAttr = 0; nAttr < nNumAttributes; nAttr++ )
 	{
-		const CEconItem::attribute_t &attr = * GetSOCData()->m_pCustomDataOptimizedObject->GetAttribute( nAttr );
+		const CEconItem::attribute_t &attr = * pSOCItem->m_pCustomDataOptimizedObject->GetAttribute( nAttr );
 		const CEconItemAttributeDefinition *pDef = GetItemSchema()->GetAttributeDefinition( attr.m_unDefinitionIndex );
 		if ( !pDef )
 			continue;

@@ -53,13 +53,13 @@ static void ParseWeaponPreference( bool &isFirstWeaponPref, int &weaponPreferenc
 	{
 		weaponPreferenceCount = 0;
 	}
-	else
+	else if ( V_stricmp( token, "m4a1" ) )
 	{
 		if ( weaponPreferenceCount < BotProfile::MAX_WEAPON_PREFS )
 		{
 			char szWeaponName[128];
 			V_sprintf_safe( szWeaponName, "weapon_%s", token );
-			const CEconItemDefinition* itemDef = GEconItemSchema().GetItemDefinitionByName( szWeaponName );
+			const CEconItemDefinition* itemDef = GEconItemSchema().GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( szWeaponName ) );
 			if ( itemDef && itemDef->GetDefinitionIndex() != 0 )
 				weaponPreference[weaponPreferenceCount++] = itemDef->GetDefinitionIndex();
 		}

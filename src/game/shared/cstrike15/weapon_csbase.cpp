@@ -303,6 +303,10 @@ SendPropBool( SENDINFO( m_bReloadVisuallyComplete ) ),
 SendPropBool( SENDINFO( m_bSilencerOn ) ),
 SendPropTime( SENDINFO( m_flDoneSwitchingSilencer ) ),
 SendPropInt( SENDINFO( m_iOriginalTeamNumber ) ),
+SendPropInt( SENDINFO( m_OriginalOwnerXuidLow ), 32, SPROP_UNSIGNED ),
+SendPropInt( SENDINFO( m_OriginalOwnerXuidHigh ), 32, SPROP_UNSIGNED ),
+SendPropInt( SENDINFO( m_nOriginalOwnerUserID ) ),
+SendPropString( SENDINFO( m_szOriginalOwnerName ) ),
 #if defined( WEAPON_FIRE_BULLETS_ACCURACY_FISHTAIL_FEATURE )
 SendPropFloat( SENDINFO( m_fAccuracyFishtail ) ),
 #endif
@@ -322,6 +326,10 @@ RecvPropBool( RECVINFO( m_bReloadVisuallyComplete ) ),
 RecvPropBool( RECVINFO( m_bSilencerOn ) ),
 RecvPropTime( RECVINFO( m_flDoneSwitchingSilencer ) ),
 RecvPropInt( RECVINFO( m_iOriginalTeamNumber ) ),
+RecvPropInt( RECVINFO( m_OriginalOwnerXuidLow ) ),
+RecvPropInt( RECVINFO( m_OriginalOwnerXuidHigh ) ),
+RecvPropInt( RECVINFO( m_nOriginalOwnerUserID ) ),
+RecvPropString( RECVINFO( m_szOriginalOwnerName ) ),
 #if defined( WEAPON_FIRE_BULLETS_ACCURACY_FISHTAIL_FEATURE )
 RecvPropFloat( RECVINFO( m_fAccuracyFishtail ) ),
 #endif
@@ -500,6 +508,10 @@ CWeaponCSBase::CWeaponCSBase()
 	m_flDoneSwitchingSilencer = 0.0f;
 
 	m_iOriginalTeamNumber = 0;
+	m_OriginalOwnerXuidLow = 0;
+	m_OriginalOwnerXuidHigh = 0;
+	m_nOriginalOwnerUserID = 0;
+	m_szOriginalOwnerName.GetForModify()[0] = '\0';
 
 	ResetGunHeat();
 	
@@ -3806,23 +3818,6 @@ void CWeaponCSBase::OnPickedUp( CBaseCombatCharacter *pNewOwner )
 		// to find NPCs finding weapons dropped by the NPCs as well.
 		SetName( NULL_STRING );
 
-		CEconEntity *pEconEntity = dynamic_cast< CEconEntity* >( this );
-		if ( pEconEntity && m_hPrevOwner == NULL )
-		{
-			CCSPlayer *pPlayer = ToCSPlayer( pNewOwner );
-			// set the original owner XUID
-			if ( pPlayer && pEconEntity->GetOriginalOwnerXuid() == 0ull && !pPlayer->IsBot() )
-			{
-				CSteamID steamID;
-				pPlayer->GetSteamID( &steamID );
-
-				uint64 verylong = steamID.ConvertToUint64();
-				pEconEntity->SetOriginalOwnerXuid( (uint32)verylong, (uint32)(verylong >> 32) );
-			}
-
-			m_iOriginalTeamNumber = pPlayer ? pPlayer->GetTeamNumber() : 0;
-		}
-
 		if ( CSGameRules() )
 			CSGameRules()->RemoveDroppedWeaponFromList( this );
 
@@ -4027,6 +4022,12 @@ void CWeaponCSBase::UpdateCustomMaterial( void )
 
 	pItem->UpdateGeneratedMaterial();
 	pItem->DuplicateCustomMaterialsToOther( this );
+	if ( GetCustomMaterialCount() > 0 )
+	{
+		// The base data update can notify the carried model before the finish is generated.
+		if ( CBaseWeaponWorldModel *pWorldModel = GetWeaponWorldModel() )
+			pWorldModel->ApplyCustomMaterialsAndStickers();
+	}
 	CheckCustomMaterial();
 }
 
@@ -4108,6 +4109,40 @@ float CWeaponCSBase::GetZoomTime( int nZoomLevel ) const
 	default: Assert( 0 ); return 0;
 	}
 }
+
+uint64 CWeaponCSBase::GetOriginalOwnerXuid() const
+{
+	return ( uint64( m_OriginalOwnerXuidHigh.Get() ) << 32 ) | m_OriginalOwnerXuidLow.Get();
+}
+
+#ifdef GAME_DLL
+void CWeaponCSBase::RememberOriginalOwner( CCSPlayer &player )
+{
+	if ( m_nOriginalOwnerUserID || HadPreviousOwner() )
+		return;
+
+	const int nUserID = player.GetUserID();
+	if ( nUserID <= 0 )
+		return;
+
+	const uint64 xuid = player.IsBot() ? 0 : player.GetSteamIDAsUInt64();
+	m_OriginalOwnerXuidLow = uint32( xuid );
+	m_OriginalOwnerXuidHigh = uint32( xuid >> 32 );
+	m_nOriginalOwnerUserID = nUserID;
+	// Keep the display name even if the original player disconnects or the bot goes dormant.
+	V_strncpy( m_szOriginalOwnerName.GetForModify(), player.GetPlayerName(), MAX_PLAYER_NAME_LENGTH );
+	m_iOriginalTeamNumber = player.GetTeamNumber();
+}
+
+void CWeaponCSBase::CopyOriginalOwnerFrom( const CWeaponCSBase &weapon )
+{
+	m_OriginalOwnerXuidLow = weapon.m_OriginalOwnerXuidLow.Get();
+	m_OriginalOwnerXuidHigh = weapon.m_OriginalOwnerXuidHigh.Get();
+	m_nOriginalOwnerUserID = weapon.m_nOriginalOwnerUserID.Get();
+	V_strncpy( m_szOriginalOwnerName.GetForModify(), weapon.GetOriginalOwnerName(), MAX_PLAYER_NAME_LENGTH );
+	m_iOriginalTeamNumber = weapon.m_iOriginalTeamNumber.Get();
+}
+#endif
 
 CCSPlayer * CWeaponCSBase::GetOriginalOwner()
 {

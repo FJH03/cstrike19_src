@@ -1580,10 +1580,17 @@ bool CCSPlayer::SetModelFromEquippedCharacter( void )
 		|| ( CSGameRules() && CSGameRules()->IsPlayingSurvival() ) )
 		return false;
 
-	const CEconItemView *pItem = Inventory()->GetItemInLoadout( nTeam, LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER );
-	if ( !pItem || !pItem->IsValid() )
-		return false;
-	const CCStrike15ItemDefinition *pDefinition = pItem->GetStaticData();
+	const CCSBot *pBot = IsBot() ? dynamic_cast<const CCSBot *>( this ) : NULL;
+	const CCStrike15ItemDefinition *pDefinition = NULL;
+	if ( pBot )
+	{
+		pDefinition = pBot->GetRandomAgentDefinition();
+	}
+	else if ( const CEconItemView *pItem = Inventory()->GetItemInLoadout( nTeam, LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER ) )
+	{
+		if ( pItem->IsValid() )
+			pDefinition = pItem->GetStaticData();
+	}
 	// Official vfunc +78 is IsDefaultSlotItem, not IsBaseItem.
 	if ( !pDefinition || pDefinition->GetDefaultLoadoutSlot() != LOADOUT_POSITION_CLOTHING_CUSTOMPLAYER
 		|| pDefinition->IsDefaultSlotItem() )
@@ -1609,6 +1616,8 @@ bool CCSPlayer::SetModelFromEquippedCharacter( void )
 		g_pMDLCache->EnableVCollideLoad();
 	}
 	SetModel( pszModel );
+	if ( pBot )
+		m_nCharacterDefIndex = pDefinition->GetDefinitionIndex();
 	return true;
 }
 void CCSPlayer::SetCSSpawnLocation( Vector position, QAngle angle )
@@ -1743,8 +1752,18 @@ void CCSPlayer::Spawn()
 
 	m_nMyCollisionGroup = GetCollisionGroup();
 
-	if ( bStartsWithHeavyAssaultSuitThisRound || HasHeavyAssaultSuit() || !SetModelFromEquippedCharacter() )
+	const CCSPlayer *pControlledBot = IsControllingBot() ? GetControlledBot() : NULL;
+	if ( pControlledBot && pControlledBot->GetModelName() != NULL_STRING )
+	{
+		SetModel( STRING( pControlledBot->GetModelName() ) );
+		m_nCharacterDefIndex = pControlledBot->GetCharacterDefIndex();
+		m_nPreviousModelIndex = pControlledBot->m_nPreviousModelIndex;
+		m_nSkin = pControlledBot->m_nSkin.Get();
+	}
+	else if ( bStartsWithHeavyAssaultSuitThisRound || HasHeavyAssaultSuit() || !SetModelFromEquippedCharacter() )
+	{
 		SetModelFromClass();
+	}
 
 	if ( GetTeamNumber() == TEAM_TERRORIST && CSGameRules()->IsPlayingCoopGuardian() && IsBot() )
 	{
@@ -2262,7 +2281,7 @@ void CCSPlayer::ClearFlashbangScreenFade( void )
 
 static bool UTIL_GiveItemIfSlotMatches( CCSPlayer* pPlayer, const char* weaponName, gear_slot_t slot )
 {
-	const CEconItemDefinition* pItem = GetItemSchema()->GetItemDefinitionByName( weaponName );
+	const CEconItemDefinition* pItem = GetItemSchema()->GetItemDefinitionByName( GetWeaponDefinitionNameForClassname( weaponName ) );
 	if ( pItem && pItem->GetDefinitionIndex() < SCHEMA_BASE_ITEM_MAX )
 	{
 		const CEconItemView* pItemView = CSInventoryManager()->GetReferenceEconItem( pItem->GetDefinitionIndex(), 0 );
@@ -5580,22 +5599,18 @@ void CCSPlayer::PostThink()
 	{
 		m_bNeedToUpdateMusicFromInventory = false;
 		
-		bool bHasMusic = false;
-		if ( CEconItemView const *pItemViewMusic = Inventory()->GetItemInLoadout( 0, LOADOUT_POSITION_MUSICKIT ) )
+		uint32 unMusicID = CSMUSIC_NOPACK;
+		if ( const CCSBot *pBot = IsBot() ? dynamic_cast<const CCSBot *>( this ) : NULL )
+		{
+			unMusicID = pBot->GetRandomMusicID();
+		}
+		else if ( const CEconItemView *pItemViewMusic = Inventory()->GetItemInLoadout( 0, LOADOUT_POSITION_MUSICKIT ) )
 		{
 			static const CEconItemAttributeDefinition *pAttr_MusicID = GetItemSchema()->GetAttributeDefinitionByName( "music id" );
-			uint32 unMusicID;
-
-			if ( pItemViewMusic && pItemViewMusic->IsValid() && pItemViewMusic->FindAttribute( pAttr_MusicID, &unMusicID ) )
-			{
-				SetMusicID( unMusicID );
-				bHasMusic = true;
-			}
+			if ( pItemViewMusic->IsValid() )
+				pItemViewMusic->FindAttribute( pAttr_MusicID, &unMusicID );
 		}
-		if ( !bHasMusic )
-		{
-			SetMusicID( CSMUSIC_NOPACK );
-		}
+		SetMusicID( unMusicID );
 	}
 
 	if ( m_bNeedToUpdatePlayerSprayFromInventory )
@@ -9047,8 +9062,8 @@ bool CCSPlayer::CSWeaponDrop( CBaseCombatWeapon *pWeapon, Vector targetPos, bool
 					//debugoverlay->AddBoxOverlay( EyePosition(), Vector(-5,-5,-5), Vector(5,5,5), QAngle(0,0,0), 200,0,0,128, 4.0f );
 					//debugoverlay->AddLineOverlay( EyePosition(), origin, 255,0,0, true, 4.0f );
 
-					// move the weapon drop position to a valid point between the player's eyes (assumed valid) and their right hand (assumed invalid)
-					origin -= (( origin - EyePosition() ) * trDropTrace.fraction);
+					// Legacy backs off along the trace to give the dropped weapon clearance.
+					origin = VectorLerp( trDropTrace.startpos, trDropTrace.endpos, 0.9f * trDropTrace.fraction );
 
 					//debugoverlay->AddBoxOverlay( origin, Vector(-5,-5,-5), Vector(5,5,5), QAngle(0,0,0), 0,0,200,128, 4.0f );
 				}
@@ -9107,8 +9122,8 @@ bool CCSPlayer::CSWeaponDrop( CBaseCombatWeapon *pWeapon, Vector targetPos, bool
 				//debugoverlay->AddBoxOverlay( EyePosition(), Vector(-5,-5,-5), Vector(5,5,5), QAngle(0,0,0), 200,0,0,128, 4.0f );
 				//debugoverlay->AddLineOverlay( EyePosition(), vecWeaponThrowFromPos, 255,0,0, true, 4.0f );
 
-				// move the weapon drop position to a valid point between the player's eyes (assumed valid) and their right hand (assumed invalid)
-				vecWeaponThrowFromPos -= (( vecWeaponThrowFromPos - EyePosition() ) * trDropTrace.fraction);
+				// Legacy backs off along the trace to give the dropped weapon clearance.
+				vecWeaponThrowFromPos = VectorLerp( trDropTrace.startpos, trDropTrace.endpos, 0.9f * trDropTrace.fraction );
 			}
 			
 			//debugoverlay->AddBoxOverlay( vecWeaponThrowFromPos, Vector(-1,-1,-1), Vector(1,1,1), QAngle(0,0,0), 0,0,200,128, 4.0f );
@@ -9181,11 +9196,12 @@ void CCSPlayer::TransferInventory( CCSPlayer* pTargetPlayer )
 		if ( !pszClassname || !pszClassname[0] )
 			continue;
 
-		const CEconItemView *pItemView = NULL;
-		if ( CWeaponCSBase *pCSWeapon = dynamic_cast< CWeaponCSBase* >( pWeapon ) )
-			pItemView = pCSWeapon->GetEconItemView();
-
-		pTargetPlayer->GiveNamedItem( pszClassname, pWeapon->GetSubType(), pItemView );
+		const CWeaponCSBase *pCSWeapon = dynamic_cast< const CWeaponCSBase* >( pWeapon );
+		const CEconItemView *pItemView = pCSWeapon ? pCSWeapon->GetEconItemView() : NULL;
+		CBaseEntity *pReplacement = pTargetPlayer->GiveNamedItem( pszClassname, pWeapon->GetSubType(), pItemView );
+		CWeaponCSBase *pNewWeapon = dynamic_cast< CWeaponCSBase* >( pReplacement );
+		if ( pCSWeapon && pNewWeapon )
+			pNewWeapon->CopyOriginalOwnerFrom( *pCSWeapon );
 	}
 
 	// The defuse kit is a flag (m_bHasDefuser), not a weapon entity, so the loop above never
@@ -9662,12 +9678,17 @@ BuyResult_e CCSPlayer::AttemptToBuyNightVision( void )
 
 // Handles the special "buy" alias commands we're creating to accommodate the buy
 // scripts players use (now that we've rearranged the buy menus and broken the scripts )
-BuyResult_e CCSPlayer::HandleCommand_Buy( loadout_positions_t nPos, bool bAddToRebuy/* = true */  )
+BuyResult_e CCSPlayer::HandleCommand_Buy( loadout_positions_t nPos, bool bAddToRebuy )
+{
+	return HandleCommand_Buy( nPos, bAddToRebuy, 0 );
+}
+
+BuyResult_e CCSPlayer::HandleCommand_Buy( loadout_positions_t nPos, bool bAddToRebuy, item_definition_index_t nBotM4Definition )
 {
 	bAddToRebuy = ( bAddToRebuy && !m_bIsInRebuy ); // Only addtorebuy if bAddToRebuy is default and we're not in rebuy.
 
 	const CEconItemView* pPurchasedItem = nullptr;
-	BuyResult_e result = HandleCommand_Buy_Internal( nPos, &pPurchasedItem, bAddToRebuy );
+	BuyResult_e result = HandleCommand_Buy_Internal( nPos, &pPurchasedItem, bAddToRebuy, nBotM4Definition );
 	if (result == BUY_BOUGHT )
 	{
 		m_bMadePurchseThisRound = true;
@@ -9693,7 +9714,12 @@ BuyResult_e CCSPlayer::HandleCommand_Buy( loadout_positions_t nPos, bool bAddToR
 	return result;
 }
 
-BuyResult_e CCSPlayer::HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem, bool bAddToRebuy/* = true */ ) 
+BuyResult_e CCSPlayer::HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem, bool bAddToRebuy )
+{
+	return HandleCommand_Buy_Internal( nPos, ppPurchasedItem, bAddToRebuy, 0 );
+}
+
+BuyResult_e CCSPlayer::HandleCommand_Buy_Internal( loadout_positions_t nPos, const CEconItemView** ppPurchasedItem, bool bAddToRebuy, item_definition_index_t nBotM4Definition )
 {
 	if ( !CanPlayerBuy( true ) )
 		return BUY_PLAYER_CANT_BUY;
@@ -9703,6 +9729,19 @@ BuyResult_e CCSPlayer::HandleCommand_Buy_Internal( loadout_positions_t nPos, con
 
 	// Look up the item
 	const CEconItemView* pItem = Inventory()->GetItemInLoadoutFilteredByProhibition( GetTeamNumber(), nPos );
+	if ( nBotM4Definition )
+	{
+		if ( !IsBot() || GetTeamNumber() != TEAM_CT || nPos != LOADOUT_POSITION_RIFLE1 )
+			return BUY_NOT_ALLOWED;
+
+		// Bot profiles choose a definition even though both M4s share one buy slot.
+		if ( !pItem || !pItem->IsValid() || pItem->GetItemIndex() != nBotM4Definition )
+			pItem = CSInventoryManager()->GetReferenceEconItem( nBotM4Definition, 0 );
+
+		if ( GetWeaponIDFromItem( pItem ) != WEAPON_M4A1 )
+			return BUY_INVALID_ITEM;
+	}
+
 	if ( !pItem || !pItem->IsValid() )
 		return BUY_INVALID_ITEM;
 
@@ -9889,8 +9928,13 @@ BuyResult_e CCSPlayer::HandleCommand_Buy_Internal( loadout_positions_t nPos, con
 		}
 	}
 
-	// Create it!
-	GiveNamedItem( szWeaponName, 0, pItem );
+	// Apply the finish after validating the actual purchase and its price.
+	CEconItemView botItem;
+	const CCSBot *pBot = IsBot() ? dynamic_cast<const CCSBot *>( this ) : NULL;
+	const CEconItemView *pGrantedItem = pItem;
+	if ( pBot && pBot->GetRandomWeaponItem( pItem->GetStaticData(), botItem ) )
+		pGrantedItem = &botItem;
+	GiveNamedItem( szWeaponName, 0, pGrantedItem );
 
 	return BUY_BOUGHT;
 }
@@ -13065,6 +13109,8 @@ void CCSPlayer::Weapon_Equip( CBaseCombatWeapon *pWeapon )
 	}
 
 	BaseClass::Weapon_Equip( pWeapon );
+	if ( pCSWeapon && pCSWeapon->GetOwner() == this )
+		pCSWeapon->RememberOriginalOwner( *this );
 	
 	// old players don't know how to unhide their world models a little bit into their deploys,
 	// because old players don't have deploy animations at all.
@@ -13097,7 +13143,8 @@ bool CCSPlayer::Weapon_CanUse( CBaseCombatWeapon *pBaseWeapon )
 					return false;
 		}
 
-		AcquireResult::Type aResult = CanAcquire( pWeapon->GetEconItemView(), AcquireMethod::PickUp );
+		const CEconItemView *pItem = pWeapon->GetEconItemView();
+		AcquireResult::Type aResult = CanAcquire( pItem, AcquireMethod::PickUp );
 
 		if ( sv_extract_ammo_from_dropped_weapons.GetBool() && aResult == AcquireResult::AlreadyOwned )
 		{
@@ -13108,18 +13155,13 @@ bool CCSPlayer::Weapon_CanUse( CBaseCombatWeapon *pBaseWeapon )
 			return false;
 		}
 
-		bool bAllowCustomKnifeSpawns = false;
-
-		// allow survival players to pick up knives
-		if ( CSGameRules() && CSGameRules()->IsPlayingSurvival() )
+		if ( !CSGameRules()->IsPlayingSurvival() && pWeapon->IsMeleeWeapon()
+			&& !pItem->GetItemDefinition()->IsDefaultSlotItem() && !pItem->GetItemID()
+			&& !FClassnameIs( pWeapon, "weapon_knifegg" ) )
 		{
-			bAllowCustomKnifeSpawns = true;
-		}
-
-		if ( !bAllowCustomKnifeSpawns && pWeapon->IsMeleeWeapon() && pWeapon->GetEconItemView() && 
-			 !( pWeapon->GetEconItemView()->GetItemDefinition()->IsDefaultSlotItem() || pWeapon->GetEconItemView()->GetItemID() != 0 || FClassnameIs( pWeapon, "weapon_knifegg" ) ) )
-		{
-			return false;
+			// Server-issued knives and actual player drops may have no inventory ID.
+			return pWeapon->GetWeaponType() == WEAPONTYPE_KNIFE
+				&& ( IsBeingGivenItem() || ( mp_drop_knife_enable.GetBool() && pWeapon->m_flDroppedAtTime > 0.0f ) );
 		}
 	}
 
@@ -13253,43 +13295,31 @@ bool CCSPlayer::BumpWeapon( CBaseCombatWeapon *pBaseWeapon )
 //		}
 //	}
 	
+	const bool bSurvival = CSGameRules()->IsPlayingSurvival();
+	const bool bPickupMelee = pWeapon->GetWeaponType() == WEAPONTYPE_KNIFE
+		|| ( bSurvival && ( pWeapon->IsA( WEAPON_KNIFE ) || pWeapon->IsA( WEAPON_MELEE ) ) );
 	bool bPickupSurvivalItem = false;
-	if ( CSGameRules()->IsPlayingSurvival() )
+	if ( bPickupMelee )
 	{
-		// In Survival, you're allowed to pick up a knife if you don't already have one
-		if ( pWeapon->IsA( WEAPON_KNIFE ) || pWeapon->IsA( WEAPON_MELEE ) )
+		// The knife and Zeus share a gear row but occupy different positions.
+		const gear_slot_t nSlot = pWeapon->GetGearSlot();
+		const gear_slotposition_t nSlotPosition = pWeapon->GetGearSlotPosition();
+		for ( int i = 0; i < MAX_WEAPONS; ++i )
 		{
-			gear_slot_t nSlot = pWeapon->GetGearSlot();
-			gear_slotposition_t nSlotPosition = pWeapon->GetGearSlotPosition();
-
-			for ( int i = 0; i < MAX_WEAPONS; i++ )
-			{
-				CBaseCombatWeapon *pWep = m_hMyWeapons[i].Get();
-				if ( pWep && pWep->GetGearSlot() == nSlot && pWep->GetGearSlotPosition() == nSlotPosition )
-				{
-					return false;
-				}
-			}
-
-			bPickupSurvivalItem = true;
-		}
-		else if ( pWeapon->IsA( WEAPON_BREACHCHARGE ) )
-		{
-			if ( !Weapon_OwnsThisType( "weapon_breachcharge" ) )
-				bPickupSurvivalItem = true;
-		}
-		else if ( pWeapon->IsA( WEAPON_TABLET ) )
-		{
-			if ( !Weapon_OwnsThisType( "weapon_tablet" ) )
-				bPickupSurvivalItem = true;
-		}
-		else if ( pWeapon->IsA( WEAPON_MELEE ) && !Weapon_SlotOccupied( pWeapon ) )
-		{
-			bPickupSurvivalItem = true;
+			CBaseCombatWeapon *pWep = m_hMyWeapons[i].Get();
+			if ( pWep && pWep->GetGearSlot() == nSlot && pWep->GetGearSlotPosition() == nSlotPosition )
+				return false;
 		}
 	}
+	else if ( bSurvival )
+	{
+		if ( pWeapon->IsA( WEAPON_BREACHCHARGE ) )
+			bPickupSurvivalItem = !Weapon_OwnsThisType( "weapon_breachcharge" );
+		else if ( pWeapon->IsA( WEAPON_TABLET ) )
+			bPickupSurvivalItem = !Weapon_OwnsThisType( "weapon_tablet" );
+	}
 
-	if( bPickupC4 || bStackableItem || bPickupGrenade || bPickupTaser || bPickupSurvivalItem || /*bPickupCarriableItem || */ !Weapon_SlotOccupied( pWeapon ) )
+	if ( bPickupC4 || bStackableItem || bPickupGrenade || bPickupTaser || bPickupMelee || bPickupSurvivalItem || !Weapon_SlotOccupied( pWeapon ) )
 	{
 		// we have to do this here because picking up weapons placed in the world don't have their clips set
 		// TODO: give the weapon a clip on spawn and not when picked up!
@@ -15040,6 +15070,8 @@ CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/
 	if ( !pchName || !pchName[0] )
 		return  NULL;
 
+	pchName = GetWeaponDefinitionNameForClassname( pchName );
+
 	extern ConVar mp_weapons_allow_heavyassaultsuit;
 	if ( !V_stricmp( "item_heavyassaultsuit", pchName ) && !mp_weapons_allow_heavyassaultsuit.GetBool() )
 		return NULL;
@@ -15065,6 +15097,15 @@ CBaseEntity	*CCSPlayer::GiveNamedItem( const char *pchName, int iSubType /*= 0*/
 				pScriptItem = matchingWeapons[ RandomInt( 0, matchingWeapons.Count() - 1 ) ];
 			}
 		}
+	}
+
+	CEconItemView botItem;
+	if ( ( !pScriptItem || !pScriptItem->IsValid() ) && !vecSpawnOriginOverride && IsBot() )
+	{
+		const CCSBot *pBot = dynamic_cast<const CCSBot *>( this );
+		const CCStrike15ItemDefinition *pDefinition = static_cast<const CCStrike15ItemDefinition *>( GetItemSchema()->GetItemDefinitionByName( pchName ) );
+		if ( pBot && pBot->GetRandomWeaponItem( pDefinition, botItem ) )
+			pScriptItem = &botItem;
 	}
 
 	if ( pScriptItem && pScriptItem->IsValid() )
