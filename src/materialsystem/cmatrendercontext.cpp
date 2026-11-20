@@ -1503,7 +1503,7 @@ ShaderAPITextureHandle_t CMatRenderContext::GetLightmapTexture( int nLightmapPag
 
 	case MATERIAL_SYSTEM_LIGHTMAP_PAGE_USER_DEFINED:
 		AssertOnce( m_pUserDefinedLightmap );
-		return m_pUserDefinedLightmap->GetTextureHandle( 0 );
+		return m_pUserDefinedLightmap->GetAllocatedTextureHandle( 0 );
 
 	case MATERIAL_SYSTEM_LIGHTMAP_PAGE_WHITE:
 		return GetFullbrightLightmapTextureHandle();
@@ -1877,7 +1877,7 @@ void CMatRenderContext::BindLocalCubemap( ITexture *pTexture )
 		if( pTexture )
 		{
 			ITextureInternal *pTextureInternal = static_cast<ITextureInternal*>( pTexture );
-			g_pShaderAPI->SetStandardTextureHandle( TEXTURE_LOCAL_ENV_CUBEMAP, pTextureInternal->GetTextureHandle( 0 ) ); 
+			g_pShaderAPI->SetStandardTextureHandle( TEXTURE_LOCAL_ENV_CUBEMAP, pTextureInternal->GetAllocatedTextureHandle( 0 ) );
 		}
 		else
 		{
@@ -1945,7 +1945,7 @@ void CMatRenderContext::EnableNonInteractiveMode( MaterialNonInteractiveMode_t m
 
 		// background
 		ITextureInternal *pTexInternal = static_cast<ITextureInternal*>( (ITexture*)m_pNonInteractiveTempFullscreenBuffer[mode] );
-		info.m_hTempFullscreenTexture = pTexInternal ? pTexInternal->GetTextureHandle(0) : INVALID_SHADERAPI_TEXTURE_HANDLE;
+		info.m_hTempFullscreenTexture = pTexInternal ? pTexInternal->GetAllocatedTextureHandle( 0 ) : INVALID_SHADERAPI_TEXTURE_HANDLE;
 
 		// logo
 		info.m_flLogoNormalizedX = m_flLogoNormalizedX;
@@ -2831,6 +2831,8 @@ ShaderAPITextureHandle_t CMatRenderContext::GetStandardTexture( StandardTextureI
 		return GetMaterialSystem()->GetCharacterMasks1TextureHandle();
 	case TEXTURE_CHAR_MASKS2:
 		return GetMaterialSystem()->GetCharacterMasks2TextureHandle();
+	case TEXTURE_ASYNC_STANDIN:
+		return GetMaterialSystem()->GetAsyncStandinTextureHandle();
 
 	case TEXTURE_NORMALMAP_FLAT:
 		return GetFlatNormalTextureHandle();
@@ -2950,6 +2952,10 @@ void CMatRenderContext::BindStandardTexture( Sampler_t sampler, TextureBindFlags
 		return;
 	case TEXTURE_CHAR_MASKS2:
 		g_pShaderAPI->BindTexture( sampler, nBindFlags, GetMaterialSystem()->GetCharacterMasks2TextureHandle() );
+		return;
+
+	case TEXTURE_ASYNC_STANDIN:
+		g_pShaderAPI->BindTexture( sampler, nBindFlags, GetMaterialSystem()->GetAsyncStandinTextureHandle() );
 		return;
 
 	case TEXTURE_NORMALMAP_FLAT:
@@ -3081,6 +3087,7 @@ void CMatRenderContext::GetStandardTextureDimensions( int *pWidth, int *pHeight,
 	{
 	case TEXTURE_CHAR_MASKS1:
 	case TEXTURE_CHAR_MASKS2:
+	case TEXTURE_ASYNC_STANDIN:
 		*pWidth = *pHeight = 1;
 		return;
 	case TEXTURE_LIGHTMAP:

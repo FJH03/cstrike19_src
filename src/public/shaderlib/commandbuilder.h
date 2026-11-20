@@ -55,11 +55,13 @@ public:
 
 	FORCEINLINE void EnsureCapacity( size_t sz )
 	{
-#if TRACK_STORAGE
-		if ( m_nNumBytesRemaining < sz + 32 )
-			Error( "getting scary\n" );
-#endif
-		Assert( m_nNumBytesRemaining >= sz );
+		const size_t nUsed = static_cast<size_t>( m_pDataOut - m_Data );
+		if ( nUsed > sizeof( m_Data ) || sz > sizeof( m_Data ) - nUsed )
+		{
+			Error( "Shader command buffer overflow (%u bytes used, %u requested, %u capacity)\n",
+				static_cast<unsigned int>( nUsed ), static_cast<unsigned int>( sz ),
+				static_cast<unsigned int>( sizeof( m_Data ) ) );
+		}
 	}
 
 	template<class T> FORCEINLINE void Put( T const &nValue )

@@ -129,6 +129,7 @@ enum StandardTextureId_t
 	// Appended by Legacy. Keep all existing standard texture IDs unchanged.
 	TEXTURE_CHAR_MASKS1 = 30,
 	TEXTURE_CHAR_MASKS2 = 31,
+	TEXTURE_ASYNC_STANDIN = 32,
 	
 	TEXTURE_MAX_STD_TEXTURES
 };

@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: 
 //
@@ -66,8 +66,14 @@ public:
 
 	virtual ITexture *GetEmbeddedTexture( int nIndex ) = 0;
 
-	// Get the shaderapi texture handle associated w/ a particular frame
-	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel =0 ) = 0;
+	// Get the texture handle for sampling, which can be a stand-in while unallocated.
+	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel = 0, bool bAllowStandin = true ) = 0;
+
+	// Resource writes and render targets require the actual allocation.
+	ShaderAPITextureHandle_t GetAllocatedTextureHandle( int nFrame )
+	{
+		return GetTextureHandle( nFrame, 0, false );
+	}
 
 	virtual ~ITextureInternal()
 	{
@@ -76,7 +82,8 @@ public:
 	virtual ImageFormat GetImageFormat() const = 0;
 
 	// Creates a new texture
-	static ITextureInternal *CreateFileTexture( const char *pFileName, const char *pTextureGroupName );
+	static ITextureInternal *CreateFileTexture( const char *pFileName, const char *pTextureGroupName,
+		StandardTextureId_t asyncStandin = TEXTURE_ASYNC_STANDIN );
 	static void DownloadStreamingPreview( ITextureInternal *pTexture, int nCreationFlags );
 	static bool StartStreamedTextureLoad( ITextureInternal *pTexture, int nGeneration );
 	static void CancelStreamedTextureRequest( ITextureInternal *pTexture );

@@ -415,6 +415,7 @@ public:
 	ShaderAPITextureHandle_t				GetGreyAlphaZeroTextureHandle() const					{ return m_GreyAlphaZeroTextureHandle; }
 	ShaderAPITextureHandle_t				GetCharacterMasks1TextureHandle() const				{ return m_CharacterMasks1TextureHandle; }
 	ShaderAPITextureHandle_t				GetCharacterMasks2TextureHandle() const				{ return m_CharacterMasks2TextureHandle; }
+	ShaderAPITextureHandle_t				GetAsyncStandinTextureHandle() const				{ return m_AsyncStandinTextureHandle; }
 	ShaderAPITextureHandle_t				GetWhiteTextureHandle() const							{ return m_WhiteTextureHandle; }
 	ShaderAPITextureHandle_t				GetLinearToGammaTableTextureHandle() const				{ return m_LinearToGammaTableTextureHandle; }
 	ShaderAPITextureHandle_t				GetLinearToGammaIdentityTableTextureHandle() const		{ return m_LinearToGammaIdentityTableTextureHandle; }
@@ -819,6 +820,7 @@ private:
 	ShaderAPITextureHandle_t				m_GreyAlphaZeroTextureHandle;
 	ShaderAPITextureHandle_t				m_CharacterMasks1TextureHandle;
 	ShaderAPITextureHandle_t				m_CharacterMasks2TextureHandle;
+	ShaderAPITextureHandle_t				m_AsyncStandinTextureHandle;
 	ShaderAPITextureHandle_t				m_WhiteTextureHandle;
 	ShaderAPITextureHandle_t				m_LinearToGammaTableTextureHandle; //linear to gamma srgb conversion lookup for the current hardware
 	ShaderAPITextureHandle_t				m_LinearToGammaIdentityTableTextureHandle; //An identity lookup for when srgb writes are off

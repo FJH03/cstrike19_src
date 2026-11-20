@@ -248,7 +248,7 @@ enum TextureStreamingState
 class CTexture : public ITextureInternal
 {
 public:
-	CTexture();
+	explicit CTexture( StandardTextureId_t asyncStandin = TEXTURE_ASYNC_STANDIN );
 	virtual ~CTexture();
 
 	virtual const char *GetName( void ) const;
@@ -324,7 +324,7 @@ public:
 	virtual ITexture *GetEmbeddedTexture( int nIndex );
 
 	// Get the shaderapi texture handle associated w/ a particular frame
-	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nChannel = 0 );
+	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nChannel = 0, bool bAllowStandin = true );
 
 	// Sets the texture as the render target
 	virtual void Bind( Sampler_t sampler, TextureBindFlags_t nBindFlags );
@@ -480,6 +480,7 @@ protected:
 	FSAsyncControl_t m_hAsyncControl;
 	CInterlockedInt m_nStreamingState;
 	bool m_bLoadingStreamingPreview;
+	const StandardTextureId_t m_AsyncStandinTextureId;
 
 	// What texture group this texture is in (winds up setting counters based on the group name,
 	// then the budget panel views the counters).
@@ -639,13 +640,13 @@ public:
 		}		
 	}
 
-	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel =0 )
+	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel = 0, bool bAllowStandin = true )
 	{
 		Assert( materials->GetRenderContext()->GetCallQueue() == NULL );
 		Assert( m_nActiveTarget < m_Targets.Count() );
 
 		if( m_nActiveTarget < 0 )
-			return BaseClass::GetTextureHandle( nFrame, nTextureChannel );
+			return BaseClass::GetTextureHandle( nFrame, nTextureChannel, bAllowStandin );
 
 		if( m_nActiveTarget < m_Targets.Count() )
 		{
@@ -955,7 +956,7 @@ public:
 
 		if ( pDepthTexture)
 		{
-			depthTextureHandle = static_cast<ITextureInternal *>(pDepthTexture)->GetTextureHandle(0);
+			depthTextureHandle = static_cast<ITextureInternal *>(pDepthTexture)->GetAllocatedTextureHandle( 0 );
 		}
 
 		g_pShaderAPI->SetRenderTargetEx( nRenderTargetID, textureHandle, depthTextureHandle );
@@ -1090,7 +1091,7 @@ public:
 	virtual ITexture *GetEmbeddedTexture( int nIndex ) { return ( nIndex == 0 ) ? this : NULL; }
 
 	// Get the shaderapi texture handle associated w/ a particular frame
-	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel = 0 ) { return m_hTexture; }
+	virtual ShaderAPITextureHandle_t GetTextureHandle( int nFrame, int nTextureChannel = 0, bool bAllowStandin = true ) { return m_hTexture; }
 
 	// Bind the texture
 	virtual void Bind( Sampler_t sampler, TextureBindFlags_t nBindFlags );
@@ -1288,9 +1289,10 @@ static int s_nOptimalReadBufferSize = 0;
 //-----------------------------------------------------------------------------
 // Class factory methods
 //-----------------------------------------------------------------------------
-ITextureInternal *ITextureInternal::CreateFileTexture( const char *pFileName, const char *pTextureGroupName )
+ITextureInternal *ITextureInternal::CreateFileTexture( const char *pFileName, const char *pTextureGroupName,
+	StandardTextureId_t asyncStandin )
 {
-	CTexture *pTex = new CTexture;
+	CTexture *pTex = new CTexture( asyncStandin );
 	pTex->InitFileTexture( pFileName, pTextureGroupName );
 	return pTex;
 }
@@ -1401,7 +1403,8 @@ void ITextureInternal::Destroy( ITextureInternal *pTex )
 //-----------------------------------------------------------------------------
 // Constructor, destructor
 //-----------------------------------------------------------------------------
-CTexture::CTexture() : m_ImageFormat( IMAGE_FORMAT_UNKNOWN )
+CTexture::CTexture( StandardTextureId_t asyncStandin )
+	: m_AsyncStandinTextureId( asyncStandin ), m_ImageFormat( IMAGE_FORMAT_UNKNOWN )
 {
 	m_nActualMipCount = 0;
 	m_nMappingWidth = 0;
@@ -2990,6 +2993,13 @@ void CTexture::Bind( Sampler_t sampler1, TextureBindFlags_t nBindFlags, int nFra
 {
 	if ( g_pShaderDevice->IsUsingGraphics() )
 	{
+		QueueStreamedTextureLoad();
+		if ( !HasBeenAllocated() )
+		{
+			g_pShaderAPI->BindStandardTexture( sampler1, nBindFlags, m_AsyncStandinTextureId );
+			return;
+		}
+
 		if ( nFrame < 0 || nFrame >= m_nFrameCount )
 		{
 			// FIXME: Use the well-known 'error' id instead of frame 0
@@ -2997,23 +3007,7 @@ void CTexture::Bind( Sampler_t sampler1, TextureBindFlags_t nBindFlags, int nFra
 			//			Assert(0);
 		}
 
-		QueueStreamedTextureLoad();
-
-		// Make sure we've actually allocated the texture handle
-		if ( HasBeenAllocated() )
-		{
-			g_pShaderAPI->BindTexture( sampler1, nBindFlags, m_pTextureHandles[nFrame] );
-		}
-		else
-		{
-			if ( m_nStreamingState != TEXTURE_STREAMING_NONE )
-			{
-				g_pShaderAPI->BindStandardTexture( sampler1, nBindFlags, TEXTURE_BLACK );
-				return;
-			}
-			Warning( "Trying to bind texture %s, but texture handles are not valid. Binding a white texture!", GetName() );
-			g_pShaderAPI->BindStandardTexture( sampler1, nBindFlags, TEXTURE_WHITE );
-		}
+		g_pShaderAPI->BindTexture( sampler1, nBindFlags, m_pTextureHandles[nFrame] );
 	}
 }
 
@@ -3084,7 +3078,7 @@ bool CTexture::SetRenderTarget( int nRenderTargetID, ITexture *pDepthTexture )
 
 	if ( pDepthTexture)
 	{
-		depthTextureHandle = static_cast<ITextureInternal *>(pDepthTexture)->GetTextureHandle(0);
+		depthTextureHandle = static_cast<ITextureInternal *>(pDepthTexture)->GetAllocatedTextureHandle( 0 );
 	}
 
 	g_pShaderAPI->SetRenderTargetEx( nRenderTargetID, textureHandle, depthTextureHandle );
@@ -4854,11 +4848,11 @@ void CTexture::ReconstructTexture( void *pSourceData, int nSourceDataSize )
 }
 
 // Get the shaderapi texture handle associated w/ a particular frame
-ShaderAPITextureHandle_t CTexture::GetTextureHandle( int nFrame, int nTextureChannel )
+ShaderAPITextureHandle_t CTexture::GetTextureHandle( int nFrame, int nTextureChannel, bool bAllowStandin )
 {
 	QueueStreamedTextureLoad();
-	if ( !HasBeenAllocated() && m_nStreamingState != TEXTURE_STREAMING_NONE )
-		return g_pShaderAPI->GetStandardTextureHandle( TEXTURE_BLACK );
+	if ( !HasBeenAllocated() )
+		return bAllowStandin ? g_pShaderAPI->GetStandardTextureHandle( m_AsyncStandinTextureId ) : INVALID_SHADERAPI_TEXTURE_HANDLE;
 
 	if ( nFrame < 0 )
 	{

@@ -10542,6 +10542,10 @@ void CShaderAPIDx8::BindTexture( Sampler_t sampler, TextureBindFlags_t nBindFlag
 		}
 	}
 
+	// Legacy DX9 substitutes the async stand-in when a shader binds an unallocated texture.
+	if ( IsPC() && !IsOpenGL() && !TextureIsAllocated( textureHandle ) )
+		textureHandle = GetStandardTextureHandle( TEXTURE_ASYNC_STANDIN );
+
 	SetTextureState( sampler, nBindFlags, textureHandle );
 }
 
@@ -15601,11 +15605,15 @@ void CShaderAPIDx8::ReadPixels( int x, int y, int width, int height, unsigned ch
 		if ( pRenderTargetTexture != NULL )
 		{
 			format = pRenderTargetTexture->GetImageFormat();
-			ShaderAPITextureHandle_t hRenderTargetTexture = ShaderUtil()->GetShaderAPITextureBindHandle( pRenderTargetTexture, 0, 0 );
+			ShaderAPITextureHandle_t hRenderTargetTexture = static_cast<ITextureInternal *>( pRenderTargetTexture )->GetAllocatedTextureHandle( 0 );
+			if ( hRenderTargetTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+				return;
 
 			//render targets can't be locked, luckily we can copy the surface to system memory and lock that.
-			IDirect3DSurface *pSystemSurface;
-			IDirect3DSurface* pRTSurface = GetTextureSurface( hRenderTargetTexture );
+			IDirect3DSurface *pSystemSurface = NULL;
+			IDirect3DSurface *pRTSurface = GetTextureSurface( hRenderTargetTexture );
+			if ( !pRTSurface )
+				return;
 
 			D3DSURFACE_DESC surfaceDesc;
 			pRTSurface->GetDesc( &surfaceDesc );
@@ -15668,10 +15676,10 @@ void CShaderAPIDx8::ReadPixelsAsync( int x, int y, int width, int height, unsign
 		if ( pRenderTargetTexture != NULL )
 		{
 			s_format = pRenderTargetTexture->GetImageFormat();
-			ShaderAPITextureHandle_t hRenderTargetTexture = ShaderUtil()->GetShaderAPITextureBindHandle( pRenderTargetTexture, 0, 0 );
+			ShaderAPITextureHandle_t hRenderTargetTexture = static_cast<ITextureInternal *>( pRenderTargetTexture )->GetAllocatedTextureHandle( 0 );
 
 			//render targets can't be locked, luckily we can copy the surface to system memory and lock that.
-			if ( IDirect3DSurface* pRTSurface = GetTextureSurface( hRenderTargetTexture ) )
+			if ( IDirect3DSurface *pRTSurface = hRenderTargetTexture == INVALID_SHADERAPI_TEXTURE_HANDLE ? NULL : GetTextureSurface( hRenderTargetTexture ) )
 			{
 				D3DSURFACE_DESC surfaceDesc;
 				pRTSurface->GetDesc( &surfaceDesc );
@@ -15728,6 +15736,7 @@ void CShaderAPIDx8::ReadPixelsAsyncGetResult( int x, int y, int width, int heigh
 		
 		// Release the temporary surface
 		s_pSystemSurface->Release();
+		s_pSystemSurface = NULL;
 	}
 
 	// if the caller gave us a thread event, then signal the event

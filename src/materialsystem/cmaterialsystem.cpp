@@ -654,6 +654,7 @@ CMaterialSystem::CMaterialSystem()
 	m_GreyAlphaZeroTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_CharacterMasks1TextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_CharacterMasks2TextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
+	m_AsyncStandinTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_WhiteTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_LinearToGammaTableTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 	m_LinearToGammaIdentityTableTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
@@ -2925,8 +2926,12 @@ bool CMaterialSystem::UpdateLocalGamerpicTexture(
 	Assert( userIndex >= 0 && userIndex < 4 );
 
 	// lock
+	ShaderAPITextureHandle_t hTexture = static_cast<ITextureInternal *>( pTexture )->GetAllocatedTextureHandle( 0 );
+	if ( hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+		return false;
+
 	CPixelWriter writer;
-	g_pShaderAPI->ModifyTexture( ((ITextureInternal*)pTexture)->GetTextureHandle( 0 ) );
+	g_pShaderAPI->ModifyTexture( hTexture );
 	g_pShaderAPI->TexLock( 0, 0, 0, 0, g_GamerpicSize, g_GamerpicSize, writer );
 
 	// Write the gamerpic to the texture.
@@ -2983,8 +2988,12 @@ bool CMaterialSystem::UpdateRemoteGamerpicTexture(
 	}
 
 	// lock
+	ShaderAPITextureHandle_t hTexture = static_cast<ITextureInternal *>( pTexture )->GetAllocatedTextureHandle( 0 );
+	if ( hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+		return false;
+
 	CPixelWriter writer;
-	g_pShaderAPI->ModifyTexture( ((ITextureInternal*)pTexture)->GetTextureHandle( 0 ) );
+	g_pShaderAPI->ModifyTexture( hTexture );
 	g_pShaderAPI->TexLock( 0, 0, 0, 0, g_GamerpicSize, g_GamerpicSize, writer );
 
 	// Write the gamerpic to the texture.
@@ -3010,7 +3019,11 @@ bool CMaterialSystem::UpdatePanoramaAlphaTexture( ITexture *pTexture, int xOffse
 	Assert( pTexture != NULL );
 	Assert( pTexture->GetImageFormat() == IMAGE_FORMAT_A8 );
 
-	g_pShaderAPI->ModifyTexture( ( (ITextureInternal*)pTexture )->GetTextureHandle( 0 ) );
+	ShaderAPITextureHandle_t hTexture = static_cast<ITextureInternal *>( pTexture )->GetAllocatedTextureHandle( 0 );
+	if ( hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+		return false;
+
+	g_pShaderAPI->ModifyTexture( hTexture );
 	g_pShaderAPI->TexSubImage2D( 0, 0, xOffset, yOffset, 0, width, height, IMAGE_FORMAT_A8, width, false, pImageData );
 
 	return true;
@@ -3018,7 +3031,7 @@ bool CMaterialSystem::UpdatePanoramaAlphaTexture( ITexture *pTexture, int xOffse
 
 void* CMaterialSystem::GetPanormaTexturePtr( ITexture *pTexture )
 {
-	return g_pShaderAPI->GetD3DTexturePtr( ((ITextureInternal*)pTexture)->GetTextureHandle( 0 ) );
+	return g_pShaderAPI->GetD3DTexturePtr( static_cast<ITextureInternal *>( pTexture )->GetAllocatedTextureHandle( 0 ) );
 }
 
 void CMaterialSystem::ResetPanoramaRenderState()
@@ -3850,6 +3863,15 @@ void CMaterialSystem::AllocateStandardTextures()
 	g_pShaderAPI->TexImage2D( 0, 0, IMAGE_FORMAT_BGRX8888, 0, 1, 1, IMAGE_FORMAT_BGRX8888, false, outTexel );
 	g_pShaderAPI->SetStandardTextureHandle( TEXTURE_BLACK, m_BlackTextureHandle );
 
+	m_AsyncStandinTextureHandle = g_pShaderAPI->CreateTexture( 1, 1, 1, IMAGE_FORMAT_RGBA8888, 1, 1, tcFlags, "[AsyncStandin_TEXID]", TEXTURE_GROUP_OTHER );
+	g_pShaderAPI->ModifyTexture( m_AsyncStandinTextureHandle );
+	g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
+	g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
+	pixelWriter.SetPixelMemory( IMAGE_FORMAT_RGBA8888, outTexel, 0 );
+	pixelWriter.WritePixelNoAdvance( texel[0], texel[1], texel[2], texel[3] );
+	g_pShaderAPI->TexImage2D( 0, 0, IMAGE_FORMAT_BGRX8888, 0, 1, 1, IMAGE_FORMAT_RGBA8888, false, outTexel );
+	g_pShaderAPI->SetStandardTextureHandle( TEXTURE_ASYNC_STANDIN, m_AsyncStandinTextureHandle );
+
 	// allocate a fully white single texel texture
 	m_WhiteTextureHandle = g_pShaderAPI->CreateTexture( 1, 1, 1, IMAGE_FORMAT_BGRX8888, 1, 1, tcFlags, "[WHITE_TEXID]", TEXTURE_GROUP_OTHER );
 	g_pShaderAPI->ModifyTexture( m_WhiteTextureHandle );
@@ -4092,6 +4114,9 @@ void CMaterialSystem::ReleaseStandardTextures()
 		g_pShaderAPI->DeleteTexture( m_GreyAlphaZeroTextureHandle );
 		g_pShaderAPI->DeleteTexture( m_CharacterMasks1TextureHandle );
 		g_pShaderAPI->DeleteTexture( m_CharacterMasks2TextureHandle );
+		g_pShaderAPI->SetStandardTextureHandle( TEXTURE_ASYNC_STANDIN, INVALID_SHADERAPI_TEXTURE_HANDLE );
+		g_pShaderAPI->DeleteTexture( m_AsyncStandinTextureHandle );
+		m_AsyncStandinTextureHandle = INVALID_SHADERAPI_TEXTURE_HANDLE;
 
 #if defined( FEATURE_SUBD_SUPPORT )
 		g_pSubDMgr->FreeTextures();
@@ -5379,7 +5404,7 @@ void CMaterialSystem::UpdatePaintmap( int paintmap, BYTE* pPaintData, int numRec
 //-----------------------------------------------------------------------------------------------------
 void CMaterialSystem::NVStereoUpdate()
 {
-	g_pShaderAPI->UpdateStereoTexture( TextureManager()->StereoParamTexture()->GetTextureHandle( 0 ), &m_bIsStereoActiveThisFrame );
+	g_pShaderAPI->UpdateStereoTexture( TextureManager()->StereoParamTexture()->GetAllocatedTextureHandle( 0 ), &m_bIsStereoActiveThisFrame );
 }
 
 bool CMaterialSystem::IsStereoSupported()
@@ -5475,8 +5500,12 @@ void CMaterialSystem::ReadBackBuffer( Rect_t *pSrcRect, Rect_t *pDstRect, unsign
 	GetRenderContextInternal()->CopyRenderTargetToTextureEx( pTempRT, 0, pSrcRect, &rect );
 
 	// access the RT bits
+	ShaderAPITextureHandle_t hTexture = static_cast<ITextureInternal *>( pTempRT )->GetAllocatedTextureHandle( 0 );
+	if ( hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+		return;
+
 	CPixelWriter writer;
-	g_pShaderAPI->ModifyTexture( ((ITextureInternal*)pTempRT)->GetTextureHandle( 0 ) );
+	g_pShaderAPI->ModifyTexture( hTexture );
 	if ( !g_pShaderAPI->TexLock( 0, 0, 0, 0, pTempRT->GetActualWidth(), pTempRT->GetActualHeight(), writer ) )
 		return;
 

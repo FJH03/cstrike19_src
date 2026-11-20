@@ -999,7 +999,7 @@ void CTextureManager::RestoreRenderTargets()
 
 	if ( m_pFullScreenTexture )
 	{
-		g_pShaderAPI->SetFullScreenTextureHandle( m_pFullScreenTexture->GetTextureHandle( 0 ) );
+		g_pShaderAPI->SetFullScreenTextureHandle( m_pFullScreenTexture->GetAllocatedTextureHandle( 0 ) );
 	}
 
 	CacheExternalStandardRenderTargets();
