@@ -518,7 +518,8 @@ public:
 	void GiveDefaultWearables();
 	void GiveWearableFromSlot( loadout_positions_t position );
 	void RemoveAllItems( bool removeSuit );	//overridden to remove the defuser
-	void ValidateWearables( void );
+	void ValidateWearables( const CEconItemView *pEquipped );
+	const CEconItemView *GetGloveLoadoutItem( CEconItemView &botGloves );
 
 	// Reset account, get rid of shield, etc..
 	void Reset( bool resetScore );

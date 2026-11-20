@@ -62,10 +62,16 @@ static void AddEndOfMatchLoadout( CCSUsrMsg_EndOfMatchAllPlayersData::PlayerData
 			preview->set_defindex( agentDef );
 		}
 	}
+	CEconItemView botGloves;
+	const CEconItemView *gloves = NULL;
+	if ( player.IsBot() || player.IsControllingBot() )
+		gloves = player.GetGloveLoadoutItem( botGloves );
+	else if ( inventory )
+		gloves = inventory->GetItemInLoadout( team, LOADOUT_POSITION_CLOTHING_HANDS );
+	AddEndOfMatchItem( data, gloves );
+
 	if ( !inventory )
 		return;
-
-	AddEndOfMatchItem( data, inventory->GetItemInLoadout( team, LOADOUT_POSITION_CLOTHING_HANDS ) );
 	const CBaseCombatWeapon *weapon = player.IsAlive() ? player.Weapon_GetSlot( GEAR_SLOT_RIFLE ) : NULL;
 	if ( !AddEndOfMatchItem( data, weapon ? weapon->GetEconItemView() : NULL ) )
 	{

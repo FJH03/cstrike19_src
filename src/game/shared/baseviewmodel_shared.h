@@ -30,7 +30,6 @@ class CVGuiScreen;
 class C_ViewmodelAttachmentModel;
 class C_CSPlayer;
 class C_EconEntity;
-bool ShouldShowWearables( C_CSPlayer *pPlayer, C_EconEntity *pWearable );
 #define CBaseViewModel C_BaseViewModel
 #undef CBaseCombatWeapon
 #define CBaseCombatWeapon C_BaseCombatWeapon
@@ -146,7 +145,6 @@ public:
 
 	C_ViewmodelAttachmentModel *AddViewmodelArmModel( const char *pszModel, int nSkintoneIndex = -1 );
 	void AddViewmodelWearable( C_CSPlayer *pPlayer, C_EconEntity *pWearable );
-	void RemoveViewmodelWearable( C_EconEntity *pWearable );
 	C_ViewmodelAttachmentModel* FindArmModelForLoadoutPosition( loadout_positions_t nPosition ) const;
 	void					AddViewmodelLabel( CEconItemView *pItem );
 	void					AddViewmodelStatTrak( CEconItemView *pItem, int nStatTrakType, CSWeaponID pWeapon, AccountID_t holderAcctId );
@@ -286,6 +284,7 @@ private:
 #endif
 
 	CUtlVector< CHandle< C_ViewmodelAttachmentModel > > m_vecViewmodelArmModels; // gloves, sleeves, etc
+	CHandle< C_EconEntity > m_hViewmodelWearable;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelStatTrakAddon;
 	CHandle< C_ViewmodelAttachmentModel > m_viewmodelUidAddon;
 	int						m_iAddOnPlayerClass;

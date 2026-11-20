@@ -93,24 +93,7 @@ ConVar cv_bot_flipout( "bot_flipout", "0", FCVAR_REPLICATED, "If nonzero, bots u
 ConVar cv_bot_controllable( "bot_controllable", "1", FCVAR_REPLICATED, "Determines whether bots can be controlled by players" );
 #endif
 
-static void RandomBotMusicChanged( IConVar *, const char *, float )
-{
-	if ( !TheCSBots() || !TheCSBots()->IsServerActive() )
-		return;
-
-	for ( int i = 1; i <= gpGlobals->maxClients; ++i )
-	{
-		CCSBot *pBot = dynamic_cast<CCSBot *>( UTIL_PlayerByIndex( i ) );
-		if ( pBot )
-			pBot->SetMusicID( pBot->GetRandomMusicID() );
-	}
-}
-
-static ConVar bot_random_agents( "bot_random_agents", "1", FCVAR_RELEASE, "Give bots a random agent for each team when they join." );
-static ConVar bot_random_cosmetics_default_chance( "bot_random_cosmetics_default_chance", "0.1", FCVAR_RELEASE, "Chance for a new bot to keep the map's default player model, weapon finish, knife or MVP music.", true, 0.0f, true, 1.0f );
-static ConVar bot_random_weapon_skins( "bot_random_weapon_skins", "1", FCVAR_RELEASE, "Give bots a fixed random finish per gun and team when they join." );
-static ConVar bot_random_knives( "bot_random_knives", "1", FCVAR_RELEASE, "Give bots a fixed random knife and finish for each team when they join." );
-static ConVar bot_random_music_kits( "bot_random_music_kits", "1", FCVAR_RELEASE, "Give bots a random MVP music kit when they join.", RandomBotMusicChanged );
+static ConVar bot_random_cosmetics_default_chance( "bot_random_cosmetics_default_chance", "0.1", FCVAR_RELEASE, "Chance for each cosmetic choice to keep its default when a new bot joins. 0 always randomizes available cosmetics; 1 uses all defaults.", true, 0.0f, true, 1.0f );
 
 extern ISoundEmitterSystemBase *soundemitterbase;
 extern void FinishClientPutInServer( CCSPlayer *pPlayer );
@@ -557,7 +540,9 @@ const CUtlVector<BotPaintCandidate> &GetBotPaintCandidates( CCStrike15ItemSchema
 		const loadout_positions_t nSlot = pDefinition->GetDefaultLoadoutSlot();
 		const bool bCustomKnife = nSlot == LOADOUT_POSITION_MELEE && !pDefinition->IsBaseItem()
 			&& !V_strcmp( pDefinition->GetItemClass(), "weapon_knife" );
-		if ( !bCustomKnife && ( nSlot < LOADOUT_POSITION_FIRST_WHEEL_WEAPON || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON )
+		const bool bCustomGlove = nSlot == LOADOUT_POSITION_CLOTHING_HANDS && !pDefinition->IsBaseItem()
+			&& !V_stricmp( pDefinition->GetItemClass(), "wearable_item" );
+		if ( !bCustomKnife && !bCustomGlove && ( nSlot < LOADOUT_POSITION_FIRST_WHEEL_WEAPON || nSlot > LOADOUT_POSITION_LAST_WHEEL_WEAPON )
 			&& nSlot != LOADOUT_POSITION_EQUIPMENT2 )
 			continue;
 
@@ -581,11 +566,14 @@ void CCSBot::InitializeRandomCosmetics()
 		return;
 	m_bRandomCosmeticsInitialized = true;
 
+	const float flDefaultChance = bot_random_cosmetics_default_chance.GetFloat();
+	if ( flDefaultChance >= 1.0f )
+		return;
+
 	CUniformRandomStream cosmeticRandom;
 	cosmeticRandom.SetSeed( RandomInt( 1, 0x7ffffffe ) );
 	const CEconItemSchema::SortedItemDefinitionMap_t &definitions = pSchema->GetSortedItemDefinitionMap();
 	const CUtlVector<BotPaintCandidate> &candidates = GetBotPaintCandidates( *pSchema );
-	const float flDefaultChance = bot_random_cosmetics_default_chance.GetFloat();
 
 	for ( int nTeam = TEAM_TERRORIST; nTeam <= TEAM_CT; ++nTeam )
 	{
@@ -607,20 +595,25 @@ void CCSBot::InitializeRandomCosmetics()
 		if ( agents.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
 			m_RandomAgentDefinitions[nTeamIndex] = agents[cosmeticRandom.RandomInt( 0, agents.Count() - 1 )];
 
-		CUtlVector<RandomWeaponPaint> knives;
+		CUtlVector<RandomItemPaint> knives, gloves;
 		for ( int i = 0; i < candidates.Count(); )
 		{
 			int end = i + 1;
 			while ( end < candidates.Count() && candidates[end].nDefinition == candidates[i].nDefinition )
 				++end;
 			const BotPaintCandidate &candidate = candidates[cosmeticRandom.RandomInt( i, end - 1 )];
-			const RandomWeaponPaint paint = { candidate.nDefinition, candidate.nPaintKit,
+			const RandomItemPaint paint = { candidate.nDefinition, candidate.nPaintKit,
 				cosmeticRandom.RandomFloat( candidate.flMinWear, candidate.flMaxWear ), static_cast<float>( cosmeticRandom.RandomInt( 0, 1000 ) ) };
 			const CCStrike15ItemDefinition *pDefinition = static_cast<const CCStrike15ItemDefinition *>( pSchema->GetItemDefinition( paint.nDefinition ) );
 			if ( pDefinition->GetDefaultLoadoutSlot() == LOADOUT_POSITION_MELEE )
 			{
 				if ( pDefinition->CanBeUsedByTeam( nTeam ) )
 					knives.AddToTail( paint );
+			}
+			else if ( pDefinition->GetDefaultLoadoutSlot() == LOADOUT_POSITION_CLOTHING_HANDS )
+			{
+				if ( pDefinition->CanBeUsedByTeam( nTeam ) )
+					gloves.AddToTail( paint );
 			}
 			else if ( cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
 			{
@@ -630,6 +623,8 @@ void CCSBot::InitializeRandomCosmetics()
 		}
 		if ( knives.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
 			m_RandomKnifePaints[nTeamIndex] = knives[cosmeticRandom.RandomInt( 0, knives.Count() - 1 )];
+		if ( gloves.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
+			m_RandomGlovePaints[nTeamIndex] = gloves[cosmeticRandom.RandomInt( 0, gloves.Count() - 1 )];
 	}
 
 	CUtlVector<uint16> musicKits;
@@ -650,7 +645,7 @@ void CCSBot::InitializeRandomCosmetics()
 const CCStrike15ItemDefinition *CCSBot::GetRandomAgentDefinition() const
 {
 	const int nTeam = GetTeamNumber();
-	if ( !bot_random_agents.GetBool() || nTeam < TEAM_TERRORIST || nTeam > TEAM_CT )
+	if ( nTeam < TEAM_TERRORIST || nTeam > TEAM_CT )
 		return NULL;
 	const item_definition_index_t nDefinition = m_RandomAgentDefinitions[nTeam - TEAM_TERRORIST];
 	return nDefinition ? static_cast<const CCStrike15ItemDefinition *>( GetItemSchema()->GetItemDefinition( nDefinition ) ) : NULL;
@@ -658,7 +653,25 @@ const CCStrike15ItemDefinition *CCSBot::GetRandomAgentDefinition() const
 
 uint16 CCSBot::GetRandomMusicID() const
 {
-	return bot_random_music_kits.GetBool() ? m_unRandomMusicID : CSMUSIC_NOPACK;
+	return m_unRandomMusicID;
+}
+
+bool CCSBot::RandomItemPaint::InitItemView( CEconItemView &item, int nQuality ) const
+{
+	if ( !nDefinition )
+		return false;
+
+	item.Init( nDefinition, nQuality, AE_USE_SCRIPT_VALUE, 0 );
+	item.SetOrAddAttributeValueByName( "set item texture prefab", static_cast<float>( nPaintKit ) );
+	item.SetOrAddAttributeValueByName( "set item texture wear", flWear );
+	item.SetOrAddAttributeValueByName( "set item texture seed", flSeed );
+	return item.IsValid();
+}
+
+bool CCSBot::GetRandomGloveItem( int nTeam, CEconItemView &item ) const
+{
+	return nTeam >= TEAM_TERRORIST && nTeam <= TEAM_CT
+		&& m_RandomGlovePaints[nTeam - TEAM_TERRORIST].InitItemView( item, AE_USE_SCRIPT_VALUE );
 }
 
 bool CCSBot::GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, CEconItemView &item ) const
@@ -669,15 +682,14 @@ bool CCSBot::GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, C
 
 	const int nTeamIndex = nTeam - TEAM_TERRORIST;
 	const char *pszName = pDefinition->GetDefinitionName();
-	const RandomWeaponPaint *pPaint = NULL;
+	const RandomItemPaint *pPaint = NULL;
 	if ( !V_strcmp( pszName, "weapon_knife" ) || !V_strcmp( pszName, "weapon_knife_t" ) )
 	{
-		if ( bot_random_knives.GetBool() )
-			pPaint = &m_RandomKnifePaints[nTeamIndex];
+		pPaint = &m_RandomKnifePaints[nTeamIndex];
 	}
-	else if ( bot_random_weapon_skins.GetBool() )
+	else
 	{
-		const CUtlVector<RandomWeaponPaint> &paints = m_RandomWeaponPaints[nTeamIndex];
+		const CUtlVector<RandomItemPaint> &paints = m_RandomWeaponPaints[nTeamIndex];
 		FOR_EACH_VEC( paints, i )
 		{
 			if ( paints[i].nDefinition == pDefinition->GetDefinitionIndex() )
@@ -687,14 +699,7 @@ bool CCSBot::GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, C
 			}
 		}
 	}
-	if ( !pPaint || !pPaint->nDefinition )
-		return false;
-
-	item.Init( pPaint->nDefinition, AE_UNIQUE, AE_USE_SCRIPT_VALUE, 0 );
-	item.SetOrAddAttributeValueByName( "set item texture prefab", static_cast<float>( pPaint->nPaintKit ) );
-	item.SetOrAddAttributeValueByName( "set item texture wear", pPaint->flWear );
-	item.SetOrAddAttributeValueByName( "set item texture seed", pPaint->flSeed );
-	return item.IsValid();
+	return pPaint && pPaint->InitItemView( item, AE_UNIQUE );
 }
 
 //--------------------------------------------------------------------------------------------------------------
@@ -715,6 +720,8 @@ void CCSBot::Spawn( void )
 
 	// do the normal player spawn process
 	BaseClass::Spawn();
+	if ( IsAlive() )
+		GiveDefaultWearables();
 
 	ResetValues();
 

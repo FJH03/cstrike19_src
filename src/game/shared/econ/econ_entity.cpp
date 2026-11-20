@@ -74,25 +74,19 @@ END_DATADESC()
 void CEconWearable::OnDataChanged( DataUpdateType_t updateType )
 {
 	BaseClass::OnDataChanged( updateType );
-	// Official client 730, 0x106487A0: creation publishes the item's existing
-	// composites, then replaces the associated viewmodel attachment.
 	if ( updateType == DATA_UPDATE_CREATED )
 	{
 		SetNextClientThink( CLIENT_THINK_ALWAYS );
 		CEconItemView *pItem = GetAttributeContainer()->GetItem();
 		if ( pItem && pItem->IsValid() )
 		{
-			pItem->DuplicateCustomMaterialsToOther(this);
-			C_CSPlayer *pOwner = ToCSPlayer( GetOwnerEntity() );
-			if ( ShouldShowWearables(pOwner,this) )
+			// Bot gloves carry their paint attributes directly on an item with no inventory ID.
+			if ( !pItem->GetItemID() && pItem->GetCustomPaintKitIndex() > 0 && pItem->GetCustomPaintKit() )
 			{
-				C_BaseViewModel *pViewmodel = pOwner->GetViewModel(0);
-				if ( pViewmodel && pViewmodel->GetOwner() == pOwner )
-				{
-					pViewmodel->RemoveViewmodelWearable(this);
-					pViewmodel->AddViewmodelWearable(pOwner,this);
-				}
+				pItem->UpdateGeneratedMaterial();
+				InventoryManager()->InsertMaterialGenerationJob( pItem );
 			}
+			pItem->DuplicateCustomMaterialsToOther( this );
 		}
 	}
 	UpdateVisibility();

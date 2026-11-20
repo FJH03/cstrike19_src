@@ -5516,7 +5516,7 @@ void C_CSPlayer::UpdateWearableBodygroups()
 {
 	CEconWearable *pWearable = dynamic_cast<CEconWearable *>( GetWearable() );
 	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
-	const bool bEquipped = pItem && pItem->IsValid() && !IsControllingBot() && !IsPlayerGhost();
+	const bool bEquipped = pItem && pItem->IsValid() && !IsPlayerGhost();
 	int nGloves = FindBodygroupByName( "gloves" );
 	if ( nGloves != -1 && GetBodygroup(nGloves) != int(bEquipped) )
 		SetBodygroup( nGloves, bEquipped ? 1 : 0 );

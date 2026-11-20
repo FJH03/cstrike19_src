@@ -490,6 +490,7 @@ public:
 
 	const CCStrike15ItemDefinition *GetRandomAgentDefinition() const;
 	uint16 GetRandomMusicID() const;
+	bool GetRandomGloveItem( int nTeam, CEconItemView &item ) const;
 	bool GetRandomWeaponItem( const CCStrike15ItemDefinition *pDefinition, CEconItemView &item ) const;
 
 	virtual void Spawn( void );									///< (EXTEND) spawn the bot into the game
@@ -1160,8 +1161,10 @@ private:
 
 	void InitializeRandomCosmetics();
 
-	struct RandomWeaponPaint
+	struct RandomItemPaint
 	{
+		bool InitItemView( CEconItemView &item, int nQuality ) const;
+
 		item_definition_index_t nDefinition;
 		int nPaintKit;
 		float flWear;
@@ -1170,8 +1173,9 @@ private:
 
 	bool m_bRandomCosmeticsInitialized = false;
 	item_definition_index_t m_RandomAgentDefinitions[TEAM_CT - TEAM_TERRORIST + 1] = {};
-	CUtlVector<RandomWeaponPaint> m_RandomWeaponPaints[TEAM_CT - TEAM_TERRORIST + 1];
-	RandomWeaponPaint m_RandomKnifePaints[TEAM_CT - TEAM_TERRORIST + 1] = {};
+	CUtlVector<RandomItemPaint> m_RandomWeaponPaints[TEAM_CT - TEAM_TERRORIST + 1];
+	RandomItemPaint m_RandomKnifePaints[TEAM_CT - TEAM_TERRORIST + 1] = {};
+	RandomItemPaint m_RandomGlovePaints[TEAM_CT - TEAM_TERRORIST + 1] = {};
 	uint16 m_unRandomMusicID = 0;
 
 	bool m_isWaitingForHostage;

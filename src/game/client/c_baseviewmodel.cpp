@@ -24,7 +24,6 @@
 #include "iinput.h"
 #include "cs_shareddefs.h"
 #include "c_cs_player.h"
-#include "c_playerresource.h"
 
 #include "weapon_csbase.h"
 #include "econ_wearable.h"
@@ -1014,16 +1013,15 @@ void C_BaseViewModel::GetBoneControllers(float controllers[MAXSTUDIOBONECTRLS])
 	}
 }
 
-bool ShouldShowWearables( C_CSPlayer *pPlayer, C_EconEntity *pWearable )
+static bool ShouldShowWearables( C_CSPlayer *pPlayer, C_EconEntity *pWearable )
 {
-	// Official client 730, 0x101EE230: ghost, fake-player and bot-control
-	// checks precede the wearable model's presence in the model table.
-	if ( !pPlayer || pPlayer->IsPlayerGhost() || !pWearable ) return false;
-	if ( g_PR && g_PR->IsFakePlayer(pPlayer->entindex()) ) return false;
-	if ( pPlayer->IsControllingBot() ) return false;
+	if ( pPlayer->IsPlayerGhost() || !pWearable )
+		return false;
 	const CEconItemView *pItem = pWearable->GetEconItemView();
-	const char *szModel = pItem ? pItem->GetPlayerDisplayModel(pPlayer->GetTeamNumber()) : NULL;
-	return szModel && modelinfo->GetModelIndex(szModel) != -1;
+	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() )
+		return false;
+	const char *szModel = pItem->GetPlayerDisplayModel( pPlayer->GetTeamNumber() );
+	return szModel && *szModel && modelinfo->GetModelIndex( szModel ) != -1;
 }
 
 void C_BaseViewModel::UpdateAllViewmodelAddons( void )
@@ -1080,14 +1078,20 @@ void C_BaseViewModel::UpdateAllViewmodelAddons( void )
 		}
 	}
 	
-	// add gloves and sleeves
+	C_EconEntity *pWearable = dynamic_cast<C_EconEntity *>( pPlayer->GetWearable() );
+	if ( !ShouldShowWearables( pPlayer, pWearable ) )
+		pWearable = NULL;
+
+	// Gloves and sleeves need to be rebuilt together when the wearable changes.
+	if ( m_hViewmodelWearable.ChangedFrom( pWearable ) )
+		RemoveViewmodelArmModels();
+
 	if ( pPlayer->m_pViewmodelArmConfig != NULL && m_vecViewmodelArmModels.Count() == 0 )
 	{
-		C_EconEntity *pWearable = dynamic_cast<C_EconEntity *>(pPlayer->GetWearable());
-		if ( ShouldShowWearables(pPlayer,pWearable) )
+		if ( pWearable )
 		{
-			// Official client 730, 0x101EE470: populate an empty arms list.
 			AddViewmodelWearable( pPlayer, pWearable );
+			m_hViewmodelWearable = pWearable;
 			const char *szSleeve = pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModelEconOverride;
 			AddViewmodelArmModel( szSleeve && *szSleeve ? szSleeve : pPlayer->m_pViewmodelArmConfig->szAssociatedSleeveModel );
 		}
@@ -1153,27 +1157,6 @@ void C_BaseViewModel::AddViewmodelWearable( C_CSPlayer *pPlayer, C_EconEntity *p
 	{
 		pArm->SetAssociatedEconEntity( pWearable );
 		pPlayer->UpdateWearableCompositeMaterials(pItem->GetStaticData()->GetLoadoutSlot(pPlayer->GetTeamNumber()));
-	}
-}
-
-void C_BaseViewModel::RemoveViewmodelWearable( C_EconEntity *pWearable )
-{
-	// Official client 730, 0x101EE370: replace only this wearable's loadout slot.
-	const CEconItemView *pItem = pWearable ? pWearable->GetEconItemView() : NULL;
-	if ( !pItem || !pItem->IsValid() || !pItem->GetStaticData() ) return;
-	const loadout_positions_t nPosition = pItem->GetStaticData()->GetDefaultLoadoutSlot();
-	FOR_EACH_VEC_BACK( m_vecViewmodelArmModels, i )
-	{
-		C_ViewmodelAttachmentModel *pArm = m_vecViewmodelArmModels[i].Get();
-		C_EconEntity *pAssociated = pArm ? pArm->GetAssociatedEconEntity() : NULL;
-		const CEconItemView *pAssociatedItem = pAssociated ? pAssociated->GetEconItemView() : NULL;
-		if ( pAssociatedItem && pAssociatedItem->IsValid() && pAssociatedItem->GetStaticData()
-			&& pAssociatedItem->GetStaticData()->GetDefaultLoadoutSlot() == nPosition )
-		{
-			pArm->Remove();
-			m_vecViewmodelArmModels.Remove(i);
-			return;
-		}
 	}
 }
 
@@ -1485,6 +1468,7 @@ void C_BaseViewModel::RemoveViewmodelArmModels( void )
 		}
 	}
 	m_vecViewmodelArmModels.RemoveAll();
+	m_hViewmodelWearable = NULL;
 }
 
 void C_BaseViewModel::RemoveViewmodelLabel( void )

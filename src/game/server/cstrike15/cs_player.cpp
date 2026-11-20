@@ -2595,56 +2595,69 @@ void CCSPlayer::GiveDefaultItems()
 	}
 }
 
-bool IsWearableEnabled( loadout_positions_t iSlot )
+const CEconItemView *CCSPlayer::GetGloveLoadoutItem( CEconItemView &botGloves )
 {
-	return iSlot == LOADOUT_POSITION_CLOTHING_HANDS;
+	const int nTeam = GetTeamNumber();
+#if CS_CONTROLLABLE_BOTS_ENABLED
+	if ( IsControllingBot() )
+	{
+		const CCSBot *pBot = ToCSBot( GetControlledBot() );
+		return pBot && pBot->GetRandomGloveItem( nTeam, botGloves ) ? &botGloves : NULL;
+	}
+#endif
+	if ( IsBot() )
+	{
+		const CCSBot *pBot = ToCSBot( this );
+		return pBot && pBot->GetRandomGloveItem( nTeam, botGloves ) ? &botGloves : NULL;
+	}
+
+	const CEconItemView *pItem = Inventory()->GetItemInLoadout( nTeam, LOADOUT_POSITION_CLOTHING_HANDS );
+	if ( !pItem || !pItem->IsValid() || !pItem->GetItemID() || !pItem->GetStaticData()
+		|| V_stricmp( pItem->GetStaticData()->GetItemClass(), "wearable_item" ) )
+		return NULL;
+
+	return pItem;
 }
 
 void CCSPlayer::GiveDefaultWearables( void )
 {
-	// Must a living human player on a team
-	if ( ( GetTeamNumber() != TEAM_CT && GetTeamNumber() != TEAM_TERRORIST ) )
+	if ( GetTeamNumber() != TEAM_CT && GetTeamNumber() != TEAM_TERRORIST )
 		return;
-
-	// Loop through our current wearables and ensure we're supposed to have them.
-	ValidateWearables();
-
-	if ( IsBot() || IsControllingBot() )
-		return;
-	
-	// Now go through all our loadout slots and find any wearables that we should be wearing.
 
 	for ( int i = LOADOUT_POSITION_FIRST_COSMETIC; i <= LOADOUT_POSITION_LAST_COSMETIC; i++ )
 	{
 		m_EquippedLoadoutItemIDs[i] = LOADOUT_SLOT_USE_BASE_ITEM;
 	}
-
-	for ( int i = LOADOUT_POSITION_FIRST_COSMETIC; i <= LOADOUT_POSITION_LAST_COSMETIC; i++ )
-	{
-		if ( !IsWearableEnabled( ( loadout_positions_t ) i ) )
-			continue;
-
-		GiveWearableFromSlot( ( loadout_positions_t ) i );
-	}
+	GiveWearableFromSlot( LOADOUT_POSITION_CLOTHING_HANDS );
 }
 
 void CCSPlayer::GiveWearableFromSlot( loadout_positions_t position )
 {
-	if ( position != LOADOUT_POSITION_CLOTHING_HANDS || IsBot() || IsControllingBot() ) return;
-	const CEconItemView *pItem = Inventory()->GetItemInLoadout( GetTeamNumber(), position );
-	if ( !pItem || !pItem->IsValid() || !pItem->GetItemID() || !pItem->GetStaticData()
-		|| V_stricmp( pItem->GetStaticData()->GetItemClass(), "wearable_item" ) ) return;
+	if ( position != LOADOUT_POSITION_CLOTHING_HANDS )
+		return;
+
+	CEconItemView botGloves;
+	const CEconItemView *pItem = GetGloveLoadoutItem( botGloves );
+	ValidateWearables( pItem );
+	if ( !pItem )
+		return;
+
 	if ( GetWearable() )
 	{
 		m_EquippedLoadoutItemIDs[position] = pItem->GetItemID();
 		return;
 	}
+
 	CEconEntity *pWearable = dynamic_cast<CEconEntity *>( CreateEntityByName( "wearable_item" ) );
-	if ( !pWearable ) return;
+	if ( !pWearable )
+		return;
+
 	pWearable->ChangeTeam( GetTeamNumber() );
 	pWearable->GetAttributeContainer()->SetItem( pItem );
 	CSteamID steamID;
-	if ( GetSteamID( &steamID ) ) pWearable->SetOriginalOwnerXuid( steamID.GetAccountID(), uint32( steamID.ConvertToUint64() >> 32 ) );
+	if ( pItem->GetItemID() && GetSteamID( &steamID ) )
+		pWearable->SetOriginalOwnerXuid( steamID.GetAccountID(), uint32( steamID.ConvertToUint64() >> 32 ) );
+
 	const bool bAllowPrecache = CBaseEntity::IsPrecacheAllowed();
 	CBaseEntity::SetAllowPrecache( true );
 	DispatchSpawn( pWearable );
@@ -8391,13 +8404,14 @@ void CCSPlayer::RemoveAllItems( bool removeSuit )
 	BaseClass::RemoveAllItems( removeSuit );
 }
 
-void CCSPlayer::ValidateWearables( void )
+void CCSPlayer::ValidateWearables( const CEconItemView *pEquipped )
 {
 	CEconEntity *pWearable = dynamic_cast<CEconEntity *>( GetWearable() );
-	if ( !pWearable ) return;
-	const CEconItemView *pEquipped = Inventory()->GetItemInLoadout( GetTeamNumber(), LOADOUT_POSITION_CLOTHING_HANDS );
+	if ( !pWearable )
+		return;
+
 	const CEconItemView *pCurrent = pWearable->GetEconItemView();
-	if ( IsBot() || IsControllingBot() || !pEquipped || !pEquipped->IsValid() || !pCurrent
+	if ( !pEquipped || !pEquipped->IsValid() || !pCurrent
 		|| pWearable->GetTeamNumber() != GetTeamNumber() || pCurrent->GetItemID() != pEquipped->GetItemID()
 		|| pCurrent->GetItemIndex() != pEquipped->GetItemIndex()
 		|| pCurrent->GetCustomPaintKitIndex() != pEquipped->GetCustomPaintKitIndex()
@@ -18683,6 +18697,7 @@ bool CCSPlayer::TakeControlOfBot( CCSBot *pBot, bool bSkipTeamCheck )
 
 	SetCSSpawnLocation( vecBotPosition, vecBotAngles );
 	Spawn();
+	GiveDefaultWearables();
 	m_bHasControlledBotThisRound = true;
 	pBot->m_bHasBeenControlledByPlayerThisRound = true;
 
@@ -18922,6 +18937,8 @@ void CCSPlayer::ReleaseControlOfBot()
 	if ( dev_reportmoneychanges.GetBool() )
 		Msg( "**** %s			(total: %d)	Restoring m_PreControlData from %s\n", GetPlayerName(), m_PreControlData.m_iAccount, pBot->GetPlayerName() );
 
+	if ( IsAlive() )
+		RemoveAllWearables();
 	SetControlledBot( NULL );
 	//UpdateAppearanceIndex();
 	m_bIsControllingBot = false;
