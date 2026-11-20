@@ -1772,7 +1772,7 @@ void PhysicsSystem::JobFindCCDContacts(const PhysicsUpdateContext *ioContext, Ph
 							{
 								// Validate the contact result
 								const Body &body1 = mBodyManager.GetBody(mCCDBody.mBodyID1);
-								ValidateResult validate_result = mContactConstraintManager.ValidateContactPoint(body1, body2, body1.GetCenterOfMassPosition(), inResult); // Note that the center of mass of body 1 is the start of the sweep and is used as base offset below
+								ValidateResult validate_result = mContactConstraintManager.ValidateCCDContactPoint(body1, body2, body1.GetCenterOfMassPosition(), inResult); // Use the start of the sweep as base offset
 								switch (validate_result)
 								{
 								case ValidateResult::AcceptContact:

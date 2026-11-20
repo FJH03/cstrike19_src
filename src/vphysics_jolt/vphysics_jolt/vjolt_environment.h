@@ -161,6 +161,7 @@ public:
 	void ObjectTransferHandOver( JoltPhysicsObject* pObject );
 
 	JoltPhysicsContactListener* GetContactListener() { return &m_ContactListener; }
+	uint64 GetSimulationUpdateIndex() const { return m_nSimulationUpdateIndex; }
 
 	IPhysicsConstraintEvent* GetConstraintEvents() { return m_pConstraintListener; }
 
@@ -189,6 +190,7 @@ private:
 	bool m_bUseLinearCast = true;
 	bool m_bUseEnhancedEdgeDetection = true;
 	float m_flStepTime = 1.0f / 60.0f;
+	uint64 m_nSimulationUpdateIndex = 0;
 	float m_flAirDensity = 2.0f;
 
 	static JoltBroadPhaseLayerInterface s_BroadPhaseLayerInterface;

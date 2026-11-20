@@ -1,6 +1,8 @@
 
 #pragma once
 
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+
 #include "vjolt_controller_fluid.h"
 
 struct JoltPhysicsContactPair
@@ -40,9 +42,17 @@ public:
 	{
 	}
 
-	JPH::ValidateResult OnContactValidate( const JPH::Body &inBody1, const JPH::Body &inBody2, JPH::Vec3Arg inBaseOffset, const JPH::CollideShapeResult &inCollisionResult ) override
+	JPH::ValidateResult OnCCDContactValidate( const JPH::Body &inBody1, const JPH::Body &inBody2, JPH::RVec3Arg, const JPH::CollideShapeResult & ) override
 	{
-		return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+		auto *pObject1 = reinterpret_cast< JoltPhysicsObject * >( inBody1.GetUserData() );
+		auto *pObject2 = reinterpret_cast< JoltPhysicsObject * >( inBody2.GetUserData() );
+		// Use the same order as the contact callbacks.
+		if ( inBody2.GetID() < inBody1.GetID() )
+			std::swap( pObject1, pObject2 );
+
+		return ShouldCollide( pObject1, pObject2 )
+			? JPH::ValidateResult::AcceptAllContactsForThisBodyPair
+			: JPH::ValidateResult::RejectAllContactsForThisBodyPair;
 	}
 
 	void OnContactAdded( const JPH::Body &inBody1, const JPH::Body &inBody2, const JPH::ContactManifold &inManifold, JPH::ContactSettings &ioSettings ) override
@@ -50,10 +60,13 @@ public:
 		JoltPhysicsObject* pObject1 = reinterpret_cast<JoltPhysicsObject*>( inBody1.GetUserData() );
 		JoltPhysicsObject* pObject2 = reinterpret_cast<JoltPhysicsObject*>( inBody2.GetUserData() );
 
-		bool bShouldCollide = ShouldCollide( pObject1, pObject2 );
+		const bool bShouldCollide = ioSettings.mIsCCDContact || ShouldCollide( pObject1, pObject2 );
 		// If the game says we shouldn't collide, we will treat this as a sensor
 		// to satisfy the StartTouch/EndTouch events.
 		ioSettings.mIsSensor = !bShouldCollide || ioSettings.mIsSensor;
+
+		if ( !ioSettings.mIsSensor && !ioSettings.mIsCCDContact )
+			CollectPenetration( inBody1, inBody2, inManifold, true );
 
 		if ( !m_pGameListener )
 			return;
@@ -126,10 +139,13 @@ public:
 		JoltPhysicsObject* pObject1 = reinterpret_cast<JoltPhysicsObject*>( inBody1.GetUserData() );
 		JoltPhysicsObject* pObject2 = reinterpret_cast<JoltPhysicsObject*>( inBody2.GetUserData() );
 
-		bool bShouldCollide = ShouldCollide( pObject1, pObject2 );
+		const bool bShouldCollide = ioSettings.mIsCCDContact || ShouldCollide( pObject1, pObject2 );
 		// If the game says we shouldn't collide, we will treat this as a sensor
 		// to satisfy the StartTouch/EndTouch events.
 		ioSettings.mIsSensor = !bShouldCollide || ioSettings.mIsSensor;
+
+		if ( !ioSettings.mIsSensor && !ioSettings.mIsCCDContact )
+			CollectPenetration( inBody1, inBody2, inManifold, false );
 
 		if ( !m_pGameListener )
 			return;
@@ -310,6 +326,61 @@ public:
 		m_pGameSolver = pSolver;
 	}
 
+	void RecoverPenetrations( float timeStep )
+	{
+		// Game callbacks can change body state. Dispatch them on the caller's
+		// thread after Jolt's simulation jobs have released the body locks.
+		std::sort( m_Penetrations.begin(), m_Penetrations.end(), []( const Penetration &a, const Penetration &b )
+		{
+			return a.pair == b.pair ? a.depth > b.depth : a.pair < b.pair;
+		} );
+		m_PreviousPenetrations.clear();
+
+		const float rescueSpeed = 4.0f * m_PhysicsSystem.GetGravity().Length() * timeStep;
+		for ( const Penetration &penetration : m_Penetrations )
+		{
+			if ( !m_PreviousPenetrations.empty() && m_PreviousPenetrations.back() == penetration.pair )
+				continue;
+			m_PreviousPenetrations.push_back( penetration.pair );
+
+			const auto &bodyLocks = m_PhysicsSystem.GetBodyLockInterfaceNoLock();
+			const JPH::Body *pBody1 = bodyLocks.TryGetBody( penetration.pair.mBodyA );
+			const JPH::Body *pBody2 = bodyLocks.TryGetBody( penetration.pair.mBodyB );
+			if ( !pBody1 || !pBody2 || !pBody1->IsInBroadPhase() || !pBody2->IsInBroadPhase() )
+				continue;
+
+			const uint64 userData1 = pBody1->GetUserData();
+			const uint64 userData2 = pBody2->GetUserData();
+			auto *pObject1 = reinterpret_cast< JoltPhysicsObject * >( userData1 );
+			auto *pObject2 = reinterpret_cast< JoltPhysicsObject * >( userData2 );
+			if ( !pObject1 || !pObject2 || pObject1 == pObject2 ||
+				( ( pObject1->GetCallbackFlags() | pObject2->GetCallbackFlags() ) & CALLBACK_MARKED_FOR_DELETE ) )
+				continue;
+
+			if ( penetration.sphereSecond )
+				std::swap( pObject1, pObject2 );
+
+			const JPH::RMat44 transform1 = pBody1->GetCenterOfMassTransform();
+			const JPH::RMat44 transform2 = pBody2->GetCenterOfMassTransform();
+			void *pData1 = pObject1->GetGameData();
+			void *pData2 = pObject2->GetGameData();
+			if ( m_pGameSolver && pData1 && pData2 &&
+				!m_pGameSolver->ShouldSolvePenetration( pObject1, pObject2, pData1, pData2, timeStep ) )
+				continue;
+
+			// The callback can remove bodies or relocate them to solve the overlap.
+			pBody1 = bodyLocks.TryGetBody( penetration.pair.mBodyA );
+			pBody2 = bodyLocks.TryGetBody( penetration.pair.mBodyB );
+			if ( rescueSpeed > 0.0f && pBody1 && pBody2 && pBody1->IsInBroadPhase() && pBody2->IsInBroadPhase() &&
+				pBody1->GetUserData() == userData1 && pBody2->GetUserData() == userData2 &&
+				!( ( pObject1->GetCallbackFlags() | pObject2->GetCallbackFlags() ) & CALLBACK_MARKED_FOR_DELETE ) &&
+				pObject1->IsCollisionEnabled() && pObject2->IsCollisionEnabled() &&
+				pBody1->GetCenterOfMassTransform() == transform1 && pBody2->GetCenterOfMassTransform() == transform2 )
+				ApplyPenetrationRecovery( *pBody1, *pBody2, penetration.normal, rescueSpeed );
+		}
+		m_Penetrations.clear();
+	}
+
 	void FlushCallbacks()
 	{
 		if ( !m_pGameListener )
@@ -385,6 +456,83 @@ public:
 	}
 
 private:
+	struct Penetration
+	{
+		JPH::BodyPair pair;
+		JPH::Vec3 normal;
+		float depth;
+		bool sphereSecond;
+	};
+
+	void CollectPenetration( const JPH::Body &body1, const JPH::Body &body2, const JPH::ContactManifold &manifold, bool newContact )
+	{
+		if ( !( manifold.mPenetrationDepth > JPH::cDefaultCollisionTolerance ) ||
+			( !body1.IsDynamic() && !body2.IsDynamic() ) )
+			return;
+
+		const JPH::BodyPair pair( body1.GetID(), body2.GetID() );
+		// Cached contacts within the solver's slop are normal. Keep reporting
+		// pairs that entered recovery and have yet to separate.
+		if ( manifold.mPenetrationDepth <= m_PhysicsSystem.GetPhysicsSettings().mPenetrationSlop )
+		{
+			const bool restingPair = !newContact || m_PhysicsSystem.WereBodiesInContact( pair.mBodyA, pair.mBodyB );
+			if ( restingPair && !std::binary_search( m_PreviousPenetrations.begin(), m_PreviousPenetrations.end(), pair ) )
+				return;
+		}
+
+		JPH::SubShapeID remainder;
+		const JPH::Shape *pShape1 = body1.GetShape()->GetLeafShape( manifold.mSubShapeID1, remainder );
+		const JPH::Shape *pShape2 = body2.GetShape()->GetLeafShape( manifold.mSubShapeID2, remainder );
+		if ( !pShape1 || !pShape2 )
+			return;
+		const bool sphere1 = pShape1->GetSubType() == JPH::EShapeSubType::Sphere;
+		const bool sphere2 = pShape2->GetSubType() == JPH::EShapeSubType::Sphere;
+		if ( sphere1 && sphere2 )
+			return;
+		if ( sphere1 || sphere2 )
+		{
+			const JPH::Body &sphere = sphere1 ? body1 : body2;
+			const JPH::Body &solid = sphere1 ? body2 : body1;
+			const JPH::Quat toLocal = solid.GetRotation().Conjugated();
+			const JPH::Vec3 center = toLocal * JPH::Vec3( sphere.GetPosition() - solid.GetCenterOfMassPosition() );
+			const JPH::Vec3 outward = toLocal * ( sphere1 ? -manifold.mWorldSpaceNormal : manifold.mWorldSpaceNormal );
+			JPH::AnyHitCollisionCollector< JPH::CollidePointCollector > inside;
+			// Jolt includes the surface in its point test. Nudge toward the
+			// exterior in local space for VPhysics's inside-center test.
+			solid.GetShape()->CollidePoint( center + outward * ( 4.0f * FLT_EPSILON ), JPH::SubShapeIDCreator(), inside );
+			if ( !inside.HadHit() )
+				return;
+		}
+
+		std::lock_guard lock( m_PenetrationLock );
+		m_Penetrations.push_back( { pair, manifold.mWorldSpaceNormal, manifold.mPenetrationDepth, sphere2 } );
+	}
+
+	void ApplyPenetrationRecovery( const JPH::Body &body1, const JPH::Body &body2, JPH::Vec3Arg normal, float speed )
+	{
+		auto &bodyInterface = m_PhysicsSystem.GetBodyInterfaceNoLock();
+		if ( body1.IsDynamic() && body2.IsDynamic() )
+		{
+			const float invMass1 = body1.GetMotionProperties()->GetInverseMass();
+			const float invMass2 = body2.GetMotionProperties()->GetInverseMass();
+			const float higherInvMass = Max( invMass1, invMass2 );
+			if ( higherInvMass <= 0.0f )
+				return;
+
+			const JPH::Vec3 offset = JPH::Vec3( body2.GetCenterOfMassPosition() - body1.GetCenterOfMassPosition() );
+			const JPH::Vec3 direction = offset.LengthSq() > JPH::Square( 0.01f ) ? offset.Normalized() : JPH::Vec3::sAxisX();
+			bodyInterface.AddLinearVelocity( body1.GetID(), -direction * ( speed * ( invMass1 / higherInvMass ) ) );
+			bodyInterface.AddLinearVelocity( body2.GetID(), direction * ( speed * ( invMass2 / higherInvMass ) ) );
+		}
+		else if ( ( body2.GetLinearVelocity() - body1.GetLinearVelocity() ).Dot( normal ) < 0.1f * speed )
+		{
+			if ( body1.IsDynamic() )
+				bodyInterface.AddLinearVelocity( body1.GetID(), -normal * speed );
+			else if ( body2.IsDynamic() )
+				bodyInterface.AddLinearVelocity( body2.GetID(), normal * speed );
+		}
+	}
+
 
 	static uint32 GetThreadId()
 	{
@@ -395,12 +543,15 @@ private:
 		return s_ThreadId;
 	}
 
-	const JPH::PhysicsSystem &m_PhysicsSystem;
+	JPH::PhysicsSystem &m_PhysicsSystem;
 
 	IPhysicsCollisionEvent	*m_pGameListener = nullptr;
 	IPhysicsCollisionSolver *m_pGameSolver = nullptr;
 
 	std::mutex m_ShouldCollideLock;
+	std::mutex m_PenetrationLock;
+	std::vector< Penetration > m_Penetrations;
+	std::vector< JPH::BodyPair > m_PreviousPenetrations;
 
 	class JoltPhysicsCollisionInfo
 	{

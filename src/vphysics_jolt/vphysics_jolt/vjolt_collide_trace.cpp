@@ -172,11 +172,15 @@ public:
 class ContentsFilter_Shape final : public JPH::ShapeFilter
 {
 public:
-	ContentsFilter_Shape( const JPH::Shape *pShape, uint32 contentsMask, IConvexInfo *pConvexInfo )
-		: m_pShape( pShape ), m_ContentsMask( contentsMask ), m_pConvexInfo( pConvexInfo ) {}
+	ContentsFilter_Shape( const JPH::Shape *pShape, uint32 contentsMask, IConvexInfo *pConvexInfo, bool leafShapesOnly = false )
+		: m_pShape( pShape ), m_ContentsMask( contentsMask ), m_pConvexInfo( pConvexInfo ), m_LeafShapesOnly( leafShapesOnly ) {}
 
 	bool ShouldCollide( const JPH::Shape *inShape2, const JPH::SubShapeID& inSubShapeID2 ) const override
 	{
+		// Dispatch visits containers before their children, which can have different contents.
+		if ( m_LeafShapesOnly && ( inShape2->GetType() == JPH::EShapeType::Compound || inShape2->GetType() == JPH::EShapeType::Decorated ) )
+			return true;
+
 		const uint32 gameData = static_cast<uint32>( inShape2->GetSubShapeUserData( inSubShapeID2 ) );
 		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
 
@@ -193,6 +197,7 @@ public:
 	const JPH::Shape *	m_pShape = nullptr;
 	uint32				m_ContentsMask = 0;
 	IConvexInfo *		m_pConvexInfo = nullptr;
+	bool				m_LeafShapesOnly = false;
 };
 
 //
@@ -302,17 +307,15 @@ public:
 		const uint32 gameData = static_cast<uint32>( m_pShape->GetSubShapeUserData( inResult.mSubShapeID2 ) );
 		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
 
-		VJoltAssert( contents & m_ContentsMask );
+		if ( !( contents & m_ContentsMask ) )
+			return;
 
 		if ( inResult.GetEarlyOutFraction() < GetEarlyOutFraction() )
 		{
 			UpdateEarlyOutFraction( inResult.GetEarlyOutFraction() );
 
 			m_ResultContents = contents;
-			m_SubShapeID = inResult.mSubShapeID2;
-			m_ContactPoint = inResult.mContactPointOn2;
 			m_PenetrationAxis = inResult.mPenetrationAxis;
-			m_PenetrationDepth = inResult.mPenetrationDepth;
 
 			m_DidHit = true;
 		}
@@ -327,10 +330,7 @@ private:
 public:
 	// Output, only valid if m_didHit is true
 	uint32				m_ResultContents = 0;			// Contents of the subshape that we hit
-	JPH::SubShapeID		m_SubShapeID;					// SubShapeID that we hit
-	JPH::Vec3			m_ContactPoint;					// Point of impact relative to the COM of the object we hit
 	JPH::Vec3			m_PenetrationAxis;
-	float				m_PenetrationDepth = 0.0f;
 
 	bool				m_DidHit = false;				// Set to true if we hit anything
 };
@@ -613,41 +613,36 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
 {
 	const JPH::Shape *pShape = pCollide->ToShape();
 
-	JPH::Vec3 origin = SourceToJolt::Distance( ray.m_Start );			// Origin of the box or ray we're casting
-	JPH::Vec3 direction = SourceToJolt::Distance( ray.m_Delta );		// Direction and distance of the cast
-	JPH::Vec3 halfExtent = SourceToJolt::Distance( ray.m_Extents );
+	const JPH::Vec3 origin = SourceToJolt::Distance( ray.m_Start );
+	const JPH::Vec3 halfExtent = SourceToJolt::Distance( ray.m_Extents );
+	const JPH::Mat44 boxTransform = JPH::Mat44::sTranslation( origin );
 
-	JPH::Vec3 position = SourceToJolt::Distance( collideOrigin );		// Position of the object we're casting against
-	JPH::Quat rotation = SourceToJolt::Angle( collideAngles );			// Rotation of the object we're casting against
-	JPH::Mat44 queryTransform = JPH::Mat44::sRotationTranslation( rotation, position + rotation * pShape->GetCenterOfMass() );
+	const JPH::Vec3 position = SourceToJolt::Distance( collideOrigin );
+	const JPH::Quat rotation = SourceToJolt::Angle( collideAngles );
+	const JPH::Mat44 queryTransform = JPH::Mat44::sRotationTranslation( rotation, position + rotation * pShape->GetCenterOfMass() );
 
-	JPH::BoxShape boxShape( halfExtent, kMaxConvexRadius );
-
-	JPH::CollideShapeSettings settings;
-	//settings.mMaxSeparationDistance = DIST_EPSILON;
-	//settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
-
+	JPH::BoxShape boxShape( halfExtent, Min( kMaxConvexRadius, halfExtent.ReduceMin() ) );
+	ContentsFilter_Shape filter( pShape, contentsMask, pConvexInfo, /* leafShapesOnly = */ true );
 	ContentsCollector_CollideShape collector( pShape, contentsMask, pConvexInfo );
 	JPH::CollisionDispatch::sCollideShapeVsShape(
 		&boxShape, pShape,
 		JPH::Vec3::sReplicate( 1.0f ), JPH::Vec3::sReplicate( 1.0f ),
-		JPH::Mat44::sIdentity(), queryTransform,
+		boxTransform, queryTransform,
 		JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
-		settings, collector );
+		JPH::CollideShapeSettings(), collector, filter );
 
 	pTrace->fraction = collector.m_DidHit ? 0.0f : 1.0f;
 	pTrace->startpos = ray.m_Start + ray.m_StartOffset;
 	pTrace->endpos = pTrace->startpos;
 	pTrace->allsolid = collector.m_DidHit;
 	pTrace->startsolid = collector.m_DidHit;
+	pTrace->contents = collector.m_ResultContents;
 
 	if ( collector.m_DidHit )
 	{
-		JPH::Vec3 normal = -( ( queryTransform.GetRotation() * collector.m_PenetrationAxis ).Normalized() );
+		const JPH::Vec3 normal = -collector.m_PenetrationAxis.NormalizedOr( JPH::Vec3::sZero() );
 		pTrace->plane.normal = Vector( normal.GetX(), normal.GetY(), normal.GetZ() );
 		pTrace->plane.dist = DotProduct( pTrace->endpos, pTrace->plane.normal );
-
-		pTrace->contents = collector.m_ResultContents;
 	}
 
 #if defined JPH_DEBUG_RENDERER
@@ -666,7 +661,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
 			color.g = 255;
 		}
 
-		boxShape.Draw( &debugRenderer, queryTransform, JPH::Vec3::sReplicate( 1.0f ), color, false, false );
+		boxShape.Draw( &debugRenderer, boxTransform, JPH::Vec3::sReplicate( 1.0f ), color, false, false );
 	}
 
 #endif
@@ -765,9 +760,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
 	// Default out our trace
 	ClearTrace( pTrace );
 
-	// We can't trust Ray_t's settings because after conversion from Source > Jolt the coordinates might become tiny
-	bool isPoint = SourceToJolt::Distance( ray.m_Extents ).ReduceMin() < kMaxConvexRadius;
-	bool isCollide = !ray.m_IsSwept;
+	const bool isCollide = !ray.m_IsSwept;
+	// Swept boxes need enough room for the cast's convex radius.
+	const bool isPoint = isCollide ? ray.m_IsRay : SourceToJolt::Distance( ray.m_Extents ).ReduceMin() < kMaxConvexRadius;
 
 	if ( isPoint )
 	{
@@ -784,8 +779,7 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
 	{
 		if ( isCollide )
 		{
-			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
-			CastBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
+			CollideBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
 		}
 		else
 		{

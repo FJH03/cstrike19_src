@@ -70,6 +70,67 @@ void JoltPhysicsConstraintGroup::SetErrorParams( const constraint_groupparams_t 
 
 void JoltPhysicsConstraintGroup::SolvePenetration( IPhysicsObject *pObj0, IPhysicsObject *pObj1 )
 {
+	if ( !pObj0 || !pObj1 || pObj0 == pObj1 )
+		return;
+
+	auto *pObject0 = static_cast< JoltPhysicsObject * >( pObj0 );
+	auto *pObject1 = static_cast< JoltPhysicsObject * >( pObj1 );
+	auto *pEnvironment = pObject0->GetEnvironment();
+	if ( pObject1->GetEnvironment() != pEnvironment ||
+		( ( pObj0->GetCallbackFlags() | pObj1->GetCallbackFlags() ) & CALLBACK_MARKED_FOR_DELETE ) )
+		return;
+
+	const uint64 update = pEnvironment->GetSimulationUpdateIndex();
+	if ( m_nPenetrationUpdate != update )
+	{
+		m_nPenetrationUpdate = update;
+		m_nPenetrationsThisUpdate = 0;
+	}
+	if ( m_nPenetrationsThisUpdate >= 4 )
+		return;
+
+	std::vector< IPhysicsObject * > members;
+	for ( const JoltPhysicsConstraint *pConstraint : m_pConstraints )
+	{
+		for ( IPhysicsObject *pMember : { pConstraint->GetReferenceObject(), pConstraint->GetAttachedObject() } )
+		{
+			if ( pMember && std::find( members.begin(), members.end(), pMember ) == members.end() )
+				members.push_back( pMember );
+		}
+	}
+	if ( std::find( members.begin(), members.end(), pObj0 ) == members.end() ||
+		std::find( members.begin(), members.end(), pObj1 ) == members.end() )
+		return;
+
+	float groupMass = 0.0f;
+	for ( IPhysicsObject *pMember : members )
+	{
+		if ( static_cast< JoltPhysicsObject * >( pMember )->GetBody()->IsDynamic() )
+			groupMass += pMember->GetMass();
+	}
+
+	// The game calls this from the recovery callback, after the ordinary
+	// joint solve. Separate the pair without teleporting either bone.
+	++m_nPenetrationsThisUpdate;
+	const JPH::Body &body0 = *pObject0->GetBody();
+	const JPH::Body &body1 = *pObject1->GetBody();
+	const JPH::RVec3 center = body0.GetCenterOfMassPosition();
+	const JPH::Vec3 offset = JPH::Vec3( body1.GetCenterOfMassPosition() - center );
+	const JPH::Vec3 direction = offset.LengthSq() > JPH::Square( 0.01f ) ? offset.Normalized() : JPH::Vec3::sAxisX();
+	const float timeStep = pEnvironment->GetSimulationTimestep();
+	auto *pSystem = pEnvironment->GetPhysicsSystem();
+	const JPH::Vec3 impulse = direction * ( 2.0f * pSystem->GetGravity().Length() * timeStep * groupMass );
+	auto &bodyInterface = pSystem->GetBodyInterfaceNoLock();
+	if ( body0.IsDynamic() )
+	{
+		bodyInterface.AddImpulse( body0.GetID(), -impulse, center );
+		bodyInterface.AddLinearAndAngularVelocity( body0.GetID(), JPH::Vec3::sZero(), body0.GetRotation() * ( -timeStep * JPH::Vec3::sAxisX() ) );
+	}
+	if ( body1.IsDynamic() )
+	{
+		bodyInterface.AddImpulse( body1.GetID(), impulse, center );
+		bodyInterface.AddLinearAndAngularVelocity( body1.GetID(), JPH::Vec3::sZero(), body1.GetRotation() * ( timeStep * JPH::Vec3::sAxisX() ) );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

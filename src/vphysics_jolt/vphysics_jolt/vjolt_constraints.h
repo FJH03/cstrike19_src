@@ -42,6 +42,8 @@ public:
 private:
 	std::vector< JoltPhysicsConstraint * >	m_pConstraints;
 	constraint_groupparams_t				m_ErrorParams = {};
+	uint64 m_nPenetrationUpdate = 0;
+	unsigned int m_nPenetrationsThisUpdate = 0;
 };
 
 class JoltPhysicsConstraint final : public IPhysicsConstraint, public IJoltObjectDestroyedListener

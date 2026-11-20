@@ -107,8 +107,7 @@ static void RandomBotMusicChanged( IConVar *, const char *, float )
 }
 
 static ConVar bot_random_agents( "bot_random_agents", "1", FCVAR_RELEASE, "Give bots a random agent for each team when they join." );
-static ConVar bot_random_agents_default_chance( "bot_random_agents_default_chance", "0.35", FCVAR_RELEASE, "Chance for a new bot to use the map's default player model for each team.", true, 0.0f, true, 1.0f );
-static ConVar bot_random_cosmetics_default_chance( "bot_random_cosmetics_default_chance", "0.1", FCVAR_RELEASE, "Chance for a new bot to keep the default weapon finish, knife or MVP music.", true, 0.0f, true, 1.0f );
+static ConVar bot_random_cosmetics_default_chance( "bot_random_cosmetics_default_chance", "0.1", FCVAR_RELEASE, "Chance for a new bot to keep the map's default player model, weapon finish, knife or MVP music.", true, 0.0f, true, 1.0f );
 static ConVar bot_random_weapon_skins( "bot_random_weapon_skins", "1", FCVAR_RELEASE, "Give bots a fixed random finish per gun and team when they join." );
 static ConVar bot_random_knives( "bot_random_knives", "1", FCVAR_RELEASE, "Give bots a fixed random knife and finish for each team when they join." );
 static ConVar bot_random_music_kits( "bot_random_music_kits", "1", FCVAR_RELEASE, "Give bots a random MVP music kit when they join.", RandomBotMusicChanged );
@@ -605,7 +604,7 @@ void CCSBot::InitializeRandomCosmetics()
 				agents.AddToTail( pDefinition->GetDefinitionIndex() );
 		}
 		// An unset agent keeps the map's default player model.
-		if ( agents.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= bot_random_agents_default_chance.GetFloat() )
+		if ( agents.Count() && cosmeticRandom.RandomFloat( 0.0f, 1.0f ) >= flDefaultChance )
 			m_RandomAgentDefinitions[nTeamIndex] = agents[cosmeticRandom.RandomInt( 0, agents.Count() - 1 )];
 
 		CUtlVector<RandomWeaponPaint> knives;

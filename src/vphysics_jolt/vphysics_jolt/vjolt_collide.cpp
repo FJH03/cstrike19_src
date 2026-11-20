@@ -1,6 +1,8 @@
 
 #include "cbase.h"
 
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
+
 #include "coordsize.h"
 #include "mathlib/polyhedron.h"
 
@@ -812,29 +814,29 @@ CPhysCollide *JoltPhysicsCollision::CreateVirtualMesh( const virtualmeshparams_t
 
 	event->GetVirtualMesh( params.userData, &meshList );
 
+	// Keep the two windings on separate vertex indices so Jolt detects shared
+	// edges between neighboring triangles on each side of the displacement.
 	JPH::VertexList vertexList;
-	vertexList.resize( meshList.vertexCount );
+	vertexList.resize( meshList.vertexCount * 2 );
 	for ( int i = 0; i < meshList.vertexCount; ++i )
-		vertexList[i] = SourceToJolt::DistanceFloat3( meshList.pVerts[i] );
-
-	JPH::IndexedTriangleList indexedTriangleList;
-	indexedTriangleList.resize( meshList.triangleCount * 2 );
-
-	for ( int i = 0; i < meshList.triangleCount; ++i )
 	{
-		// Add both windings to make this two-faced.
-		// Probably doesn't matter too much but matches what used to happen.
-		indexedTriangleList[i*2+0].mIdx[0] = meshList.indices[i*3+0];
-		indexedTriangleList[i*2+0].mIdx[1] = meshList.indices[i*3+1];
-		indexedTriangleList[i*2+0].mIdx[2] = meshList.indices[i*3+2];
-
-		indexedTriangleList[i*2+1].mIdx[2] = meshList.indices[i*3+0];
-		indexedTriangleList[i*2+1].mIdx[1] = meshList.indices[i*3+1];
-		indexedTriangleList[i*2+1].mIdx[0] = meshList.indices[i*3+2];
+		const JPH::Float3 vertex = SourceToJolt::DistanceFloat3( meshList.pVerts[i] );
+		vertexList[i] = vertex;
+		vertexList[i + meshList.vertexCount] = vertex;
 	}
 
-	JPH::MeshShapeSettings settings( vertexList, indexedTriangleList );
+	JPH::IndexedTriangleList indexedTriangleList;
+	indexedTriangleList.reserve( meshList.triangleCount * 2 );
+	for ( int i = 0; i < meshList.triangleCount; ++i )
+	{
+		const int a = meshList.indices[i * 3];
+		const int b = meshList.indices[i * 3 + 1];
+		const int c = meshList.indices[i * 3 + 2];
+		indexedTriangleList.emplace_back( a, b, c, 0 );
+		indexedTriangleList.emplace_back( c + meshList.vertexCount, b + meshList.vertexCount, a + meshList.vertexCount, 0 );
+	}
 
+	JPH::MeshShapeSettings settings( std::move( vertexList ), std::move( indexedTriangleList ) );
 	return ShapeSettingsToPhysCollide( settings );
 }
 
@@ -881,9 +883,52 @@ unsigned int JoltPhysicsCollision::ReadStat( int statID )
 
 //-------------------------------------------------------------------------------------------------
 
+static float GetCollideRadiusSquared( const JPH::Shape &shape, JPH::Mat44Arg transform, float scale )
+{
+	if ( shape.GetSubType() == JPH::EShapeSubType::Scaled )
+	{
+		const auto &scaled = static_cast< const JPH::ScaledShape & >( shape );
+		const JPH::Vec3 factors = scaled.GetScale();
+		if ( factors.GetX() == factors.GetY() && factors.GetX() == factors.GetZ() )
+			return GetCollideRadiusSquared( *scaled.GetInnerShape(), transform, scale * factors.GetX() );
+	}
+
+	if ( shape.GetType() == JPH::EShapeType::Compound )
+	{
+		float radiusSquared = 0.0f;
+		const auto &compound = static_cast< const JPH::CompoundShape & >( shape );
+		for ( const JPH::CompoundShape::SubShape &child : compound.GetSubShapes() )
+		{
+			const JPH::Mat44 childTransform = JPH::Mat44::sRotationTranslation( child.GetRotation(), child.GetPositionCOM() * scale );
+			radiusSquared = Max( radiusSquared, GetCollideRadiusSquared( *child.mShape.GetPtr(), transform * childTransform, scale ) );
+		}
+		return radiusSquared;
+	}
+
+	if ( shape.GetSubType() == JPH::EShapeSubType::ConvexHull )
+	{
+		float radiusSquared = 0.0f;
+		const auto &hull = static_cast< const JPH::ConvexHullShape & >( shape );
+		for ( JPH::uint i = 0; i < hull.GetNumPoints(); ++i )
+			radiusSquared = Max( radiusSquared, ( transform * ( hull.GetPoint( i ) * scale ) ).LengthSq() );
+		return radiusSquared;
+	}
+
+	if ( shape.GetSubType() == JPH::EShapeSubType::Sphere )
+	{
+		const auto &sphere = static_cast< const JPH::SphereShape & >( shape );
+		const float radius = transform.GetTranslation().Length() + fabsf( scale ) * sphere.GetRadius();
+		return radius * radius;
+	}
+
+	const JPH::AABox bounds = shape.GetWorldSpaceBounds( transform, JPH::Vec3::sReplicate( scale ) );
+	return JPH::Vec3::sMax( bounds.mMin.Abs(), bounds.mMax.Abs() ).LengthSq();
+}
+
 float JoltPhysicsCollision::CollideGetRadius( const CPhysCollide *pCollide )
 {
-	return pCollide->ToShape()->GetInnerRadius();
+	// IVP's upper limit radius encloses the shape about its center of mass.
+	return JoltToSource::Distance( sqrtf( GetCollideRadiusSquared( *pCollide->ToShape(), JPH::Mat44::sIdentity(), 1.0f ) ) );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -69,6 +69,14 @@ public:
 		return mContactListener->OnContactValidate(inBody1, inBody2, inBaseOffset, inCollisionResult);
 	}
 
+	inline ValidateResult		ValidateCCDContactPoint(const Body &inBody1, const Body &inBody2, RVec3Arg inBaseOffset, const CollideShapeResult &inCollisionResult) const
+	{
+		if (mContactListener == nullptr)
+			return ValidateResult::AcceptAllContactsForThisBodyPair;
+
+		return mContactListener->OnCCDContactValidate(inBody1, inBody2, inBaseOffset, inCollisionResult);
+	}
+
 	/// Sets up the constraint buffer. Should be called before starting collision detection.
 	void						PrepareConstraintBuffer(PhysicsUpdateContext *inContext);
 

@@ -812,6 +812,13 @@ void JoltPhysicsEnvironment::Simulate( float deltaTime )
 		pController->OnPreSimulate( deltaTime );
 
 	const int nCollisionSubSteps = vjolt_substeps.GetInt();
+	const auto simulateUpdate = [&]( float elapsed, int subSteps )
+	{
+		m_PhysicsSystem.Update( elapsed, subSteps, tempAllocator, jobSystem );
+		++m_nSimulationUpdateIndex;
+		m_ContactListener.FlushCallbacks();
+		m_ContactListener.RecoverPenetrations( m_flStepTime );
+	};
 
 	// If we haven't already, optimize the broadphase, currently this can only happen once per-environment
 	if ( !m_bOptimizedBroadPhase )
@@ -829,23 +836,21 @@ void JoltPhysicsEnvironment::Simulate( float deltaTime )
 			int nIterCount = 0;
 			while ( m_PhysicsSystem.GetNumActiveBodies( JPH::EBodyType::RigidBody ) && nIterCount < MaxInitialIterations )
 			{
-				m_PhysicsSystem.Update( InitialIterationTimescale, InitialSubSteps, tempAllocator, jobSystem );
+				simulateUpdate( InitialIterationTimescale, InitialSubSteps );
 				nIterCount++;
 			}
 		}
 		else
 		{
 			// Move things around!
-			m_PhysicsSystem.Update( deltaTime, nCollisionSubSteps, tempAllocator, jobSystem );
+			simulateUpdate( deltaTime, nCollisionSubSteps );
 		}
 	}
 	else
 	{
 		// Move things around!
-		m_PhysicsSystem.Update( deltaTime, nCollisionSubSteps, tempAllocator, jobSystem );
+		simulateUpdate( deltaTime, nCollisionSubSteps );
 	}
-	m_ContactListener.FlushCallbacks();
-
 	const JPH::BodyID *pActiveBodies = m_PhysicsSystem.GetActiveBodiesUnsafe( JPH::EBodyType::RigidBody );
 	uint32_t uActiveBodies = m_PhysicsSystem.GetNumActiveBodies( JPH::EBodyType::RigidBody );
 	for ( uint32_t i = 0; i < uActiveBodies; i++ )
