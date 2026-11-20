@@ -1156,7 +1156,11 @@ void C_BaseViewModel::AddViewmodelWearable( C_CSPlayer *pPlayer, C_EconEntity *p
 	if ( C_ViewmodelAttachmentModel *pArm = AddViewmodelArmModel( szModel, nSkin ) )
 	{
 		pArm->SetAssociatedEconEntity( pWearable );
-		pPlayer->UpdateWearableCompositeMaterials(pItem->GetStaticData()->GetLoadoutSlot(pPlayer->GetTeamNumber()));
+		// GetViewModel can still refer to the observer target during takeover.
+		if ( pPlayer->GetViewModel( 0 ) == this )
+			pPlayer->UpdateWearableCompositeMaterials( LOADOUT_POSITION_CLOTHING_HANDS );
+		else
+			pItem->DuplicateCustomMaterialsToOther( pArm );
 	}
 }
 

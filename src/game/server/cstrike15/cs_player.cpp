@@ -18676,7 +18676,13 @@ bool CCSPlayer::TakeControlOfBot( CCSBot *pBot, bool bSkipTeamCheck )
 	pBot->State_Transition( STATE_DORMANT );
 	pBot->m_iHealth = 0;
 	pBot->m_lifeState = LIFE_DEAD;
-	pBot->RemoveAllWearables();
+	// Keep the same networked wearable and its generated materials through takeover.
+	CHandle<CEconEntity> hBotWearable;
+	hBotWearable = dynamic_cast<CEconEntity *>( pBot->GetWearable() );
+	if ( hBotWearable.Get() )
+		pBot->SetWearable( NULL );
+	else
+		pBot->RemoveAllWearables();
 	pBot->m_flVelocityModifier = 0.0f;
 
 	m_flVelocityModifier = flBotVelocityModifier;		// GET FROM BOT?!?!?
@@ -18697,7 +18703,16 @@ bool CCSPlayer::TakeControlOfBot( CCSBot *pBot, bool bSkipTeamCheck )
 
 	SetCSSpawnLocation( vecBotPosition, vecBotAngles );
 	Spawn();
-	GiveDefaultWearables();
+	if ( CEconEntity *pWearable = hBotWearable.Get() )
+	{
+		RemoveAllWearables();
+		pWearable->GiveTo( this );
+		m_EquippedLoadoutItemIDs[LOADOUT_POSITION_CLOTHING_HANDS] = pWearable->GetEconItemView()->GetItemID();
+	}
+	else
+	{
+		GiveDefaultWearables();
+	}
 	m_bHasControlledBotThisRound = true;
 	pBot->m_bHasBeenControlledByPlayerThisRound = true;
 
