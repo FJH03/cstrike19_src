@@ -51,6 +51,7 @@ IMPLEMENT_SERVERCLASS_ST(CCSPlayerResource, DT_CSPlayerResource)
 #endif
 	SendPropArray3( SENDINFO_ARRAY3(m_iBotDifficulty), SendPropInt( SENDINFO_ARRAY(m_iBotDifficulty), 32) ),
 	SendPropArray3( SENDINFO_ARRAY3(m_szClan), SendPropStringT( SENDINFO_ARRAY(m_szClan) ) ),
+	SendPropArray3( SENDINFO_ARRAY3(m_szCrosshairCodes), SendPropStringT( SENDINFO_ARRAY(m_szCrosshairCodes) ) ),
 	SendPropArray3( SENDINFO_ARRAY3(m_iTotalCashSpent), SendPropInt( SENDINFO_ARRAY(m_iTotalCashSpent), 32) ),
 	SendPropArray3( SENDINFO_ARRAY3( m_iGunGameLevel ), SendPropInt( SENDINFO_ARRAY( m_iGunGameLevel ), 32 ) ),
 	SendPropArray3( SENDINFO_ARRAY3(m_iCashSpentThisRound), SendPropInt( SENDINFO_ARRAY(m_iCashSpentThisRound), 32) ),
@@ -104,6 +105,18 @@ CCSPlayerResource::CCSPlayerResource( void )
 
 
 
+
+// Official Legacy server.dll (2023-10-10), RVA 0x497840: one code per player slot.
+bool CCSPlayerResource::SetCrosshairCode( int index, const char *code )
+{
+	if ( index < 1 || index > MAX_PLAYERS || m_szCrosshairCodes[ index ] != NULL_STRING )
+		return false;
+	if ( !code || Q_strlen( code ) >= 35 )
+		return false;
+
+	m_szCrosshairCodes.Set( index, AllocPooledString( code ) );
+	return true;
+}
 
 void CCSPlayerResource::UpdatePlayerDataRoundStart( void )
 {
@@ -256,6 +269,7 @@ void CCSPlayerResource::UpdatePlayerData( void )
 			m_bHasHelmet.Set( i, false );
 			m_iArmor.Set( i, 0 );		
 			m_szClan.Set( i, MAKE_STRING( "" ) );
+			m_szCrosshairCodes.Set( i, NULL_STRING );
 			m_nEndMatchNextMapVotes.Set( i, -1 );
 			m_nActiveCoinRank.Set( i, -1 );
 			m_nMusicID.Set( i, -1 );
@@ -482,6 +496,7 @@ void CCSPlayerResource::Spawn( void )
 		m_iCompTeammateColor.Set( i, -1 );
 		m_iBotDifficulty.Set( i, -1 );
 		m_szClan.Set( i, MAKE_STRING( "" ) );
+		m_szCrosshairCodes.Set( i, NULL_STRING );
 		m_nActiveCoinRank.Set( i, -1 );
 		m_nMusicID.Set( i, -1 );
 		m_nCharacterDefIndex.Set( i, 0 );

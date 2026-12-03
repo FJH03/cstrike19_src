@@ -65,6 +65,7 @@ struct C_CS_PlayerResourceLatchableGameState
 	int GetGunGameLevel( int iIndex );
 	int				GetCashSpentThisRound( int iIndex );
 	const char		*GetClanTag( int index );
+	const char *GetCrosshairCode( int index ) const;
 	int				GetActiveCoinRank( int iIndex );
 	int				GetMusicID( int iIndex );
 	int				GetCharacterDefIndex( int iIndex );
@@ -123,6 +124,7 @@ protected:
 
 	int		m_iBotDifficulty[MAX_PLAYERS + 1];	// Difficulty level of a bot ( -1 if not applicable )
 	char	m_szClan[MAX_PLAYERS + 1][MAX_CLAN_TAG_LENGTH];
+	char m_szCrosshairCodes[MAX_PLAYERS + 1][35];
 	int		m_iTotalCashSpent[MAX_PLAYERS + 1];
 	int     m_iGunGameLevel[MAX_PLAYERS + 1];
 	int		m_iCashSpentThisRound[MAX_PLAYERS + 1];

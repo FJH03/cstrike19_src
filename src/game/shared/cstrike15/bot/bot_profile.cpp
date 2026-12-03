@@ -255,16 +255,25 @@ void BotProfileManager::Init( const char *filename, unsigned int *checksum )
 		return;
 	}
 
-	int dataLength = filesystem->Size( filename );
-	char *dataPointer = new char[ dataLength ];
+	int dataLength = filesystem->Size( file );
+	if ( dataLength <= 0 )
+	{
+		filesystem->Close( file );
+		return;
+	}
+
+	char *dataPointer = new char[ static_cast<size_t>( dataLength ) + 1 ];
 	int dataReadLength = filesystem->Read( dataPointer, dataLength, file );
 	filesystem->Close( file );
-	if ( dataReadLength > 0 )
+	if ( dataReadLength <= 0 )
 	{
-		// NULL-terminate based on the length read in, since Read() can transform \r\n to \n and
-		// return fewer bytes than we were expecting.
-		dataPointer[ dataReadLength - 1 ] = 0;
+		delete [] dataPointer;
+		return;
 	}
+
+	// Text-mode reads can shorten CRLF to LF. Preserve the final character even
+	// when the file has no trailing newline, and terminate at the actual length.
+	dataPointer[ dataReadLength ] = 0;
 
 	const char *dataFile = dataPointer;
 

@@ -7,6 +7,7 @@
 #include "cbase.h"
 
 #include "uicomponent_gamestate.h"
+#include "uicomponent_mypersona.h"
 #include "c_cs_playerresource.h"
 #include "c_team.h"
 #include "cs_gamerules.h"
@@ -1453,6 +1454,12 @@ void CUiComponent_GameState::SubmitCommendation( char const* szXuid, const char 
 
 
 
+const char *CUiComponent_GameState::GetCrosshairCode( const char *szXuid )
+{
+	C_CS_PlayerResourceLatchableGameState *state = GetCSState();
+	return state ? state->GetCrosshairCode( GetPlayerIndex( szXuid ) ) : "";
+}
+
 char const * CUiComponent_GameState::GetPlayerClanTag( char const* szXuid )
 {
 	if ( !GetCSState() )
@@ -1546,12 +1553,16 @@ int CUiComponent_GameState::GetPlayerCompetitiveRanking( char const* szXuid )
 
 int CUiComponent_GameState::GetPlayerXpLevel( char const* szXuid )
 {
-	if ( !GetCSState() )
+	C_CS_PlayerResourceLatchableGameState *pState = GetCSState();
+	if ( !pState )
 		return -1;
 
-	int nPlayerIndex = GetPlayerIndex( szXuid );
+	const int nPlayerIndex = GetPlayerIndex( szXuid );
+	const int nLevel = pState->GetPersonaDataPublicLevel( nPlayerIndex );
+	if ( nLevel < 0 && nPlayerIndex == GetLocalPlayerIndex() && !IsDemoOrHltv() )
+		return CUiComponent_MyPersona::GetInstance()->GetCurrentLevel();
 
-	return GetCSState()->GetPersonaDataPublicLevel( nPlayerIndex );
+	return nLevel;
 }
 
 

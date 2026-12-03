@@ -76,6 +76,8 @@ private:
 		uint32 nWidth, nHeight;
 	};
 	void LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMemory = NULL );
+	int GetAvatarTeam() const;
+	void LoadDefaultAvatar( const char *pchFallbackURL );
 
 	CSteamID m_steamID;
 	panorama::IImageSource *m_pAvatarLoaded;
@@ -84,6 +86,7 @@ private:
 	bool m_bMemoryAvatarLoaded;
 	panorama::CImagePanel *m_pAvatarImage;
 	CUtlString m_defaultImageURL;
+	int m_nDefaultAvatarTeam;
 };
 
 

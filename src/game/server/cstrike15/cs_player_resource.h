@@ -26,6 +26,8 @@ public:
 
 	CCSPlayerResource();
 
+	bool SetCrosshairCode( int index, const char *code );
+
 	void UpdatePlayerDataRoundStart( void );
 
 	virtual void UpdatePlayerData( void );
@@ -78,6 +80,7 @@ protected:
 #endif
 	CNetworkArray( int, m_iBotDifficulty, MAX_PLAYERS+1 );	// Difficulty level of a bot ( -1 if not applicable )
 	CNetworkArray( string_t, m_szClan, MAX_PLAYERS+1 );
+	CNetworkArray( string_t, m_szCrosshairCodes, MAX_PLAYERS + 1 );
 	CNetworkArray( int, m_iTotalCashSpent, MAX_PLAYERS + 1 );
 	CNetworkArray( int, m_iCashSpentThisRound, MAX_PLAYERS + 1 );
 	CNetworkArray( int, m_nEndMatchNextMapVotes, MAX_PLAYERS + 1 );

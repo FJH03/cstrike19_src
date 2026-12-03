@@ -52,7 +52,7 @@ private:
 	void ShowTeamWinPanel( int iEndEvent, int nPlacement );
 	void ShowGunGameWinPanel();
 	void ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int32 nMusicKitStatTrak = 0 );
-	void ShowMusicKit( XUID xuidPlayer, const char *szPlayerNameUTF8, int32 nMusicKitStatTrak );
+	void ShowMusicKit( int nPlayerIndex, const char *szPlayerNameUTF8, int32 nMusicKitStatTrak );
 	void ShowWinPanelExtraData( void );
 	void ShowProgress( int nIdealProgressCatagory );
 	void ShowFunFact();

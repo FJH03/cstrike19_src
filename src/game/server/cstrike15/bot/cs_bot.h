@@ -1000,6 +1000,8 @@ protected:
 private:
 	friend class CCSBotManager;
 
+	void ApplyViewDrift( void );
+
 	/// @todo Get rid of these
 	friend class AttackState;
 	friend class BuyState;

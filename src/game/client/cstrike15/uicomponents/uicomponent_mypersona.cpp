@@ -395,7 +395,8 @@ const char *CUiComponent_MyPersona::GetMyOfficialTeamTag()				{ return ""; }
 const char *CUiComponent_MyPersona::GetMyOfficialTeamFlag()				{ return ""; }
 const char *CUiComponent_MyPersona::GetMyOfficialTournamentName()		{ return ""; }
 int CUiComponent_MyPersona::GetCurrentXp()								{ return 0; }
-int CUiComponent_MyPersona::GetCurrentLevel()							{ return 0; }
+// Offline accounts display the maximum XP level.
+int CUiComponent_MyPersona::GetCurrentLevel()							{ return 40; }
 bool CUiComponent_MyPersona::HasPrestige()								{ return false; }
 int CUiComponent_MyPersona::GetXpPerLevel()
 {

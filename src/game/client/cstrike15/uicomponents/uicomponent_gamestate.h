@@ -86,6 +86,7 @@ public:
 	int GetPlayerMoney( char const* szXuid );
 	int GetPlayerScore( char const* szXuid );
 	char const * GetPlayerClanTag( char const* szXuid );
+	const char *GetCrosshairCode( const char *szXuid );
 	int GetPlayerActiveCoinRank( char const* szXuid );
 	const char *GetPlayerCharacterItemID( char const *szXuid );
 	int GetActiveQuestID();

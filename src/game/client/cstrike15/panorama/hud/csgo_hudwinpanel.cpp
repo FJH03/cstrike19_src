@@ -18,6 +18,7 @@
 #include "csgo_hudteamcounter.h"
 #include "cs_player_rank_mgr.h"
 #include "achievements_cs.h"
+#include "econ_item_schema.h"
 #include <engine/IEngineSound.h>
 
 //#include "uicomponents/uicomponent_inventory.h"
@@ -105,6 +106,7 @@ CCSGO_HudWinPanel::CCSGO_HudWinPanel( panorama::CPanel2D *pParent, const char *p
 	m_pMVPMusicKitNamePanel = panorama::panel_cast< panorama::CLabel * >(RequireChildInLayoutFile( "MVPMusicKitName" ) );
 	m_pMVPMusicKitInfoPanel = panorama::panel_cast< panorama::CLabel * >(RequireChildInLayoutFile( "MVPMusicKitInfo" ) );
 	m_pMVPMusicKitIconPanel = panorama::panel_cast< panorama::CImagePanel * >(RequireChildInLayoutFile( "MVPMusicKitIcon" ) );
+	ShowMusicKit( 0, "", 0 );
 
 	m_pFunFactPanel = RequireChildInLayoutFile( "Funfact" );
 	m_pFunFactTextPanel = panorama::panel_cast<panorama::CLabel *>( RequireChildInLayoutFile( "FunFactText" ) );
@@ -568,8 +570,6 @@ void CCSGO_HudWinPanel::ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int3
 		{
 			m_pMVPPanel->RemoveClass( k_symMVPHidden );
 
-			XUID xuidPlayer = g_PR->GetXuid( pPlayer->entindex() );
-
 			//
 			// Fill "Winner Name" label
 			//
@@ -698,22 +698,61 @@ void CCSGO_HudWinPanel::ShowMVP( C_CSPlayer* pPlayer, CSMvpReason_t reason, int3
 			// Music Kit
 			//
 
-			ShowMusicKit( xuidPlayer, szPlayerNameUTF8, nMusicKitStatTrak );
+			ShowMusicKit( m_iMVP, szPlayerNameUTF8, nMusicKitStatTrak );
+			return;
 		}
 	}
 	else
 	{
 		m_pMVPPanel->AddClass( k_symMVPHidden );
 	}
+	ShowMusicKit( 0, "", 0 );
 }
 
 
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
-void CCSGO_HudWinPanel::ShowMusicKit( XUID xuidPlayer, const char *szPlayerNameUTF8, int32 nMusicKitStatTrak )
+void CCSGO_HudWinPanel::ShowMusicKit( int nPlayerIndex, const char *szPlayerNameUTF8, int32 nMusicKitStatTrak )
 {
-	/* removed for partner depot */
+	static const panorama::CPanoramaSymbol k_symMusicKitHidden( "MVP__MusicKit--Hidden" );
+	static const panorama::CPanoramaSymbol k_symMusicKitTextHidden( "MVP__MusicKitText--Hidden" );
+	static const panorama::CPanoramaSymbol k_symMusicKitScroll( "MVP__MusicKitAnim--Scroll" );
+	static const panorama::CPanoramaSymbol k_symMusicKitFadeIn( "MVP__MusicKitText--AnimFadeIn" );
+	static const panorama::CPanoramaSymbol k_symMusicKitFadeOut( "MVP__MusicKitText--AnimFadeOut" );
+
+	C_CS_PlayerResource *pResources = GetCSResources();
+	const int nMusicID = nPlayerIndex > 0 && pResources ? pResources->GetMusicID( nPlayerIndex ) : 0;
+	const CEconMusicDefinition *pMusic = nMusicID > 1 ? GetItemSchema()->GetMusicDefinition( nMusicID ) : NULL;
+	if ( !pMusic )
+	{
+		m_pMVPMusicKitPanel->AddClass( k_symMusicKitHidden );
+		return;
+	}
+
+	// The 2014 default variant has no name token in the Legacy localization.
+	const char *pszMusicName = !V_strcmp( pMusic->GetName(), "valve_csgo_02" ) ? "CS:GO (2014)" : pMusic->GetNameLocToken();
+	m_pMVPMusicKitNamePanel->SetText( pszMusicName );
+	m_pMVPMusicKitIconPanel->SetImage( CFmtStr( "file://{images_econ}/%s.png", pMusic->GetInventoryImage() ).String() );
+
+	if ( nPlayerIndex == engine->GetLocalPlayer() )
+	{
+		m_pMVPMusicKitInfoPanel->SetText( "#SFUI_WinPanel_Playing_MVP_MusicKit_Yours" );
+	}
+	else
+	{
+		m_pMVPMusicKitInfoPanel->SetDialogVariable( "s1", szPlayerNameUTF8 );
+		m_pMVPMusicKitInfoPanel->SetText( "#SFUI_WinPanel_Playing_MVP_MusicKit" );
+	}
+
+	m_pMVPMusicKitStatTrackPanel->SetHasClass( k_symMusicKitTextHidden, nMusicKitStatTrak <= 0 );
+	if ( nMusicKitStatTrak > 0 )
+		m_pMVPMusicKitStatTrackPanel->SetDialogVariable( "s1", CNumStr( nMusicKitStatTrak ).String() );
+
+	m_pMVPMusicKitPanel->RemoveClass( k_symMusicKitHidden );
+	m_pMVPMusicKitAnimPanel->TriggerClass( k_symMusicKitScroll );
+	m_pMVPMusicKitNamePanel->TriggerClass( k_symMusicKitFadeIn );
+	m_pMVPMusicKitInfoPanel->TriggerClass( k_symMusicKitFadeOut );
 }
 
 

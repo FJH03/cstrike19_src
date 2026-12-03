@@ -9,6 +9,7 @@
 #include "panorama/uijsregistration.h"
 #include "gameui_util.h"
 #include "cstrike15/player_avatar_identity.h"
+#include "cstrike15/c_cs_playerresource.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -23,6 +24,8 @@ DEFINE_PANORAMA_EVENT( ReloadAllAvatarImages );
 CCSGO_AvatarImageMgr g_AvatarImageMgr;
 
 using namespace panorama;
+
+static const int k_nNoDefaultAvatar = -1;
 
 void HideAvatarImagesChanged( IConVar *pVar, const char* pszOldValue, float flOldValue )
 {
@@ -46,6 +49,7 @@ CCSGO_AvatarImage::CCSGO_AvatarImage(panorama::CPanel2D *pParent, const char *pc
 	m_bAvatarPreloaded = false;
 	m_bNotifyAvatarLoaded = false;
 	m_bMemoryAvatarLoaded = false;
+	m_nDefaultAvatarTeam = k_nNoDefaultAvatar;
 
 	RegisterForReadyEvents(true);
 
@@ -167,9 +171,8 @@ bool CCSGO_AvatarImage::SetAccountID(uint32 unAccountID)
 
 bool CCSGO_AvatarImage::SetPlayerIndex( int playerIndex )
 {
-	if ( m_defaultImageURL.IsEmpty() )
-		m_defaultImageURL = "file://{images}/icons/ui/player.svg";
-	return SetSteamID( CSteamID( PlayerAvatar_GetDisplayXuid( playerIndex ) ) );
+	// A Bot can bind a default image to a player slot without acquiring a Steam identity.
+	return SetSteamID( CSteamID( PlayerAvatar_GetDisplayXuid( playerIndex, true ) ) );
 }
 
 void CCSGO_AvatarImage::SetDefaultImage( const char *pchImageURL )
@@ -274,7 +277,9 @@ void CCSGO_AvatarImage::JSSetAccountID( CUtlString accountID )
 
 void CCSGO_AvatarImage::Paint()
 {
-	if ( !m_pAvatarLoaded && !m_bMemoryAvatarLoaded && !BIsTransparent() && BIsVisible() )
+	if ( !BIsTransparent() && BIsVisible() &&
+		( ( !m_pAvatarLoaded && !m_bMemoryAvatarLoaded ) ||
+		  ( m_nDefaultAvatarTeam != k_nNoDefaultAvatar && m_nDefaultAvatarTeam != GetAvatarTeam() ) ) )
 		LoadAvatarInternal();
 	else if (!m_bAvatarPreloaded)
 		PreloadAvatarInSteam();
@@ -290,6 +295,7 @@ void CCSGO_AvatarImage::ClearAvatar()
 	SAFE_RELEASE( m_pAvatarLoaded );
 	m_bMemoryAvatarLoaded = false;
 	m_bAvatarPreloaded = false;
+	m_nDefaultAvatarTeam = k_nNoDefaultAvatar;
 }
 
 
@@ -411,6 +417,7 @@ void CCSGO_AvatarImage::UnloadImages()
 	m_pAvatarImage->Clear();
 	SAFE_RELEASE( m_pAvatarLoaded );
 	m_bMemoryAvatarLoaded = false;
+	m_nDefaultAvatarTeam = k_nNoDefaultAvatar;
 }
 
 bool Helper_ShouldBlockAvatar( const CSteamID& steamID )
@@ -447,6 +454,24 @@ bool Helper_ShouldBlockAvatar( const CSteamID& steamID )
 	return false;
 }
 
+int CCSGO_AvatarImage::GetAvatarTeam() const
+{
+	const int playerIndex = PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64(), true );
+	C_CS_PlayerResource *pResources = GetCSResources();
+	return playerIndex && pResources ? pResources->GetTeam( playerIndex ) : TEAM_UNASSIGNED;
+}
+
+void CCSGO_AvatarImage::LoadDefaultAvatar( const char *pchFallbackURL )
+{
+	m_nDefaultAvatarTeam = GetAvatarTeam();
+	const char *pchImageURL = m_defaultImageURL.IsEmpty() ? pchFallbackURL : m_defaultImageURL.String();
+	if ( m_nDefaultAvatarTeam == TEAM_CT )
+		pchImageURL = "file://{images}/icons/scoreboard/avatar-ct.png";
+	else if ( m_nDefaultAvatarTeam == TEAM_TERRORIST )
+		pchImageURL = "file://{images}/icons/scoreboard/avatar-terrorist.png";
+	m_pAvatarImage->SetImageJS( pchImageURL );
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: Triggers loading and displaying a friend's avatar
 //-----------------------------------------------------------------------------
@@ -456,13 +481,8 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 	m_pAvatarImage->Clear();
 	if ( Helper_ShouldBlockAvatar( m_steamID ) )
 	{
-		m_bMemoryAvatarLoaded = PlayerAvatar_IsDisplayXuid( m_steamID.ConvertToUint64() ) &&
-			PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64() ) != 0;
-		// Just use a default if we're hiding avatar images
-		if ( m_defaultImageURL.IsEmpty() )
-			m_pAvatarImage->SetImageJS( "file://{images}/icons/ui/pro_player.svg" );
-		else
-			m_pAvatarImage->SetImageJS( m_defaultImageURL );
+		m_bMemoryAvatarLoaded = PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64(), true ) != 0;
+		LoadDefaultAvatar( "file://{images}/icons/ui/pro_player.svg" );
 
 		return;
 	}
@@ -508,9 +528,7 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 	}
 
 	if ( bUseDefaultAvatarImage )
-	{
-		m_pAvatarImage->SetImageJS( m_defaultImageURL.IsEmpty() ? "file://{images}/icons/ui/player.svg" : m_defaultImageURL.String() );
-	}
+		LoadDefaultAvatar( "file://{images}/icons/ui/player.svg" );
 
 	m_bAvatarPreloaded = true;
 
@@ -518,7 +536,7 @@ void CCSGO_AvatarImage::LoadAvatarInternal( ImageDataInMemory_t *pImageDataInMem
 		pAvatarImage->AddRef();
 	SAFE_RELEASE( m_pAvatarLoaded );
 	m_pAvatarLoaded = pAvatarImage;
-	if ( !pAvatarImage && ( PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64() ) ||
+	if ( !pAvatarImage && ( PlayerAvatar_GetPlayerIndex( m_steamID.ConvertToUint64(), true ) ||
 		g_AvatarImageMgr.HasLocalImageOverride( m_steamID ) ) )
 		m_bMemoryAvatarLoaded = true;
 }

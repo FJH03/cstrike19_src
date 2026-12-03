@@ -124,22 +124,31 @@ void CCSBot::Upkeep( void )
 			}
 		}
 
-		// have view "drift" very slowly, so view looks "alive"
+		// Add the usual slow drift to non-sniper view angles.
 		if (!IsUsingSniperRifle())
 		{
-			float driftAmplitude = 2.0f;
-			if (IsBlind())
-			{
-				driftAmplitude = 5.0f;
-			}
-
-			m_lookYaw += driftAmplitude * BotCOS( 33.0f * gpGlobals->curtime );
-			m_lookPitch += driftAmplitude * BotSIN( 13.0f * gpGlobals->curtime );
+			ApplyViewDrift();
 		}
 	}
 
 	// view angles can change quickly
 	UpdateLookAngles();
+}
+
+// Keep the optional view drift at a separate entry for server plugins.
+#if defined( _MSC_VER )
+__declspec(noinline)
+#endif
+void CCSBot::ApplyViewDrift( void )
+{
+	float driftAmplitude = 2.0f;
+	if (IsBlind())
+	{
+		driftAmplitude = 5.0f;
+	}
+
+	m_lookYaw += driftAmplitude * BotCOS( 33.0f * gpGlobals->curtime );
+	m_lookPitch += driftAmplitude * BotSIN( 13.0f * gpGlobals->curtime );
 }
 
 void CCSBot::CoopUpdateChecks()

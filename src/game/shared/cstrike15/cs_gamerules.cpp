@@ -68,6 +68,7 @@
     #include "cs_simple_hostage.h"
     #include "cs_gameinterface.h"
     #include "player_resource.h"
+    #include "cs_player_resource.h"
     #include "info_view_parameters.h"
     #include "cs_bot_manager.h"
     #include "cs_bot.h"
@@ -4910,6 +4911,12 @@ ConVar closeonbuy(
 			UpdateTeamClanNames( TEAM_TERRORIST ); 
 			UpdateTeamClanNames( TEAM_CT );
         }
+		else if ( 0 == Q_strcmp( pKeyValues->GetName(), "CrosshairCode" ) )
+		{
+			const char *code = pKeyValues->GetString( "code", "" );
+			if ( code[0] && Q_strlen( code ) < 35 && CSPlayerResource() )
+				CSPlayerResource()->SetCrosshairCode( pPlayer->entindex(), code );
+		}
 		else if ( 0 == Q_strcmp( pKeyValues->GetName(), "InvalidSteamLogon" ) )
 		{
 			if ( IsWarmupPeriod() || IsFreezePeriod() || !pPlayer->IsAlive() )

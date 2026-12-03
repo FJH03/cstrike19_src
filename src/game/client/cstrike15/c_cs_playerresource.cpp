@@ -56,6 +56,7 @@ IMPLEMENT_CLIENTCLASS_DT(C_CS_PlayerResource, DT_CSPlayerResource, CCSPlayerReso
 #endif
 	RecvPropArray3( RECVINFO_ARRAY(m_iBotDifficulty), RecvPropInt( RECVINFO( m_iBotDifficulty[0] ) ) ),
 	RecvPropArray3( RECVINFO_ARRAY(m_szClan), RecvPropString( RECVINFO(m_szClan[0]))),
+	RecvPropArray3( RECVINFO_ARRAY(m_szCrosshairCodes), RecvPropString( RECVINFO(m_szCrosshairCodes[0]))),
 	RecvPropArray3( RECVINFO_ARRAY(m_iTotalCashSpent), RecvPropInt( RECVINFO(m_iTotalCashSpent[0]))),
 	RecvPropArray3( RECVINFO_ARRAY( m_iGunGameLevel ), RecvPropInt( RECVINFO( m_iGunGameLevel[ 0 ] ) ) ),
 	RecvPropArray3( RECVINFO_ARRAY(m_iCashSpentThisRound), RecvPropInt( RECVINFO(m_iCashSpentThisRound[0]))),
@@ -100,6 +101,7 @@ extern ConVar sv_show_bot_difficulty_in_name;
 C_CS_PlayerResourceLatchableGameState::C_CS_PlayerResourceLatchableGameState()
 {
 	memset( m_iMVPs, 0, sizeof( m_iMVPs ) );
+	memset( m_szCrosshairCodes, 0, sizeof( m_szCrosshairCodes ) );
 	memset( m_bHasHelmet, 0, sizeof( m_bHasHelmet ) );
 	memset( m_bHasDefuser, 0, sizeof( m_bHasDefuser ) );
 	memset( m_iArmor, 0, sizeof( m_iArmor ) );
@@ -591,6 +593,13 @@ void C_CS_PlayerResource::OnDataChanged(DataUpdateType_t updateType)
 bool C_CS_PlayerResource::EndMatchNextMapAllVoted( void )
 {
 	return m_bEndMatchNextMapAllVoted;
+}
+
+const char *C_CS_PlayerResourceLatchableGameState::GetCrosshairCode( int index ) const
+{
+	if ( index < 1 || index > MAX_PLAYERS || !m_bConnectedCopy[ index ] )
+		return "";
+	return m_szCrosshairCodes[ index ];
 }
 
 const char *C_CS_PlayerResourceLatchableGameState::GetClanTag( int iIndex )

@@ -429,7 +429,7 @@ int CUiComponent_FriendsList::GetFriendLevel( const char *szXuid )
 {
 	// Only claim a level for the local player; other players' profiles need the GC.
 	if ( szXuid && !V_stricmp( szXuid, CUiComponent_MyPersona::GetInstance()->GetXuid() ) )
-		return 1;
+		return CUiComponent_MyPersona::GetInstance()->GetCurrentLevel();
 
 	return 0;
 }
