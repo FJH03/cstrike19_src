@@ -32,6 +32,7 @@
 // this TU only needs the class declaration to dispatch it.
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_InventoryUpdated );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_NameChanged );
+DECLARE_PANORAMA_EVENT1( PanoramaComponent_FriendsList_ProfileUpdated, const char * );
 
 // Official Legacy client registrations: 106361A0 / 10636860, both zero arguments.
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_MyPersona_GameMustExitNowForAntiAddiction );
@@ -74,6 +75,16 @@ static void EnsureLocalPersonaNameWatch( void )
 	}
 }
 
+static void CL_LocalProfileLevelChanged( IConVar *pConVar, const char *, float flOldLevel )
+{
+	if ( !panorama::UIEngine() || ConVarRef( pConVar ).GetFloat() == flOldLevel )
+		return;
+
+	const char *pXuid = CUiComponent_MyPersona::GetInstance()->GetXuid();
+	if ( *pXuid )
+		panorama::DispatchEvent( PanoramaComponent_FriendsList_ProfileUpdated(), NULL, pXuid );
+}
+
 //////////////////////////////////////////////////////////////////////////
 //
 // Component instance
@@ -102,10 +113,18 @@ CUiComponent_MyPersona::CUiComponent_MyPersona()
 	// ever calls MyPersonaAPI.GetName() (playercard.js reads FriendsListAPI.GetFriendName),
 	// so the lazy install never ran and a rename never reached the player card.
 	EnsureLocalPersonaNameWatch();
+	ConVar *pLevel = g_pCVar ? g_pCVar->FindVar( "cl_profile_level" ) : NULL;
+	if ( pLevel )
+		pLevel->InstallChangeCallback( &CL_LocalProfileLevelChanged, false );
 }
 
 CUiComponent_MyPersona::~CUiComponent_MyPersona()
 {
+	if ( g_pCVar )
+	{
+		if ( ConVar *pLevel = g_pCVar->FindVar( "cl_profile_level" ) )
+			pLevel->RemoveChangeCallback( &CL_LocalProfileLevelChanged );
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -395,8 +414,11 @@ const char *CUiComponent_MyPersona::GetMyOfficialTeamTag()				{ return ""; }
 const char *CUiComponent_MyPersona::GetMyOfficialTeamFlag()				{ return ""; }
 const char *CUiComponent_MyPersona::GetMyOfficialTournamentName()		{ return ""; }
 int CUiComponent_MyPersona::GetCurrentXp()								{ return 0; }
-// Offline accounts display the maximum XP level.
-int CUiComponent_MyPersona::GetCurrentLevel()							{ return 40; }
+int CUiComponent_MyPersona::GetCurrentLevel()
+{
+	ConVarRef level( "cl_profile_level", true );
+	return level.IsValid() ? level.GetInt() : 0;
+}
 bool CUiComponent_MyPersona::HasPrestige()								{ return false; }
 int CUiComponent_MyPersona::GetXpPerLevel()
 {

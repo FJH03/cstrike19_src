@@ -14,6 +14,7 @@ namespace panorama
 {
 	class CLabel;
 	class CPanel2D;
+	class CTextEntry;
 };
 
 class CCSGO_SettingsEnum : public panorama::CPanel2D, public CCSGO_iConvarPanoramaSetter
@@ -57,6 +58,11 @@ public:
 
 private:
 	bool EventDropdownSelectionChanged( const panorama::CPanelPtr< panorama::IUIPanel > &pPanel );
+	bool EventClanTagSubmitted( const panorama::CPanelPtr< panorama::IUIPanel > &pPanel, const char *pchText );
+	bool EventClanTagFocusLost( const panorama::CPanelPtr< panorama::IUIPanel > &pPanel );
+	void SetLocalClanTag( const char *pchText );
 
 	ConVarRef	m_ConVar;
+	bool m_bLocalClanTag = false;
+	panorama::CPanelPtr< panorama::CTextEntry > m_pClanTagEntry;
 };

@@ -125,6 +125,7 @@ private:
 	bool m_foundGoalPositions;
 	bool m_bPreferencesAssigned_CT;
 	bool m_bPreferencesAssigned_T;
+	int m_nBotPersonaUserID[MAX_PLAYERS + 1];
 };
 
 inline CCSPlayerResource* CSPlayerResource()

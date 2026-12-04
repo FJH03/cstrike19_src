@@ -36,7 +36,7 @@ DECLARE_PANORAMA_EVENT0( PanoramaComponent_EmbeddedStream_VideoPlaying );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_EmbeddedStream_VideoReload );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_EmbeddedStream_VolumeChanged );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_FriendsList_NameChanged );
-DECLARE_PANORAMA_EVENT0( PanoramaComponent_FriendsList_ProfileUpdated );
+DECLARE_PANORAMA_EVENT1( PanoramaComponent_FriendsList_ProfileUpdated, const char * );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_GC_Hello );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_Inventory_PrestigeCoinResponse );
 DECLARE_PANORAMA_EVENT0( PanoramaComponent_Inventory_WeaponPreviewRequest );

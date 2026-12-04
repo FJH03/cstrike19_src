@@ -305,60 +305,84 @@ static void LocalAvatar_FileChanged( IConVar *, const char *, float )
 	EngineAvatar_UploadLocal();
 }
 
-CON_COMMAND( csgo2019_avatar, "Select a local player avatar: [image path|default|steam|reload]." )
+class CLocalPlayerAvatar : public ILocalPlayerAvatar
 {
-	char selectedPath[MAX_PATH * 4];
-	const char *pszSource = NULL;
-	if ( args.ArgC() < 2 )
+	bool PickFile( char *pPath, int nPathSize ) OVERRIDE
 	{
 		if ( GetBaseLocalClient().IsConnected() )
 		{
 			Warning( "[avatar] Return to the main menu before choosing an image, or specify an image path.\n" );
-			return;
+			return false;
 		}
 #ifdef _WIN32
-		if ( !LocalAvatar_PickFile( selectedPath, sizeof( selectedPath ) ) )
-			return;
-		pszSource = selectedPath;
+		return LocalAvatar_PickFile( pPath, nPathSize );
 #else
-		Msg( "[avatar] Usage: csgo2019_avatar <image path|default|steam|reload>\n" );
-		return;
+		return false;
 #endif
 	}
-	else
+
+	bool SetSource( const char *pszSource ) OVERRIDE
 	{
-		pszSource = args.ArgC() == 2 ? args[1] : args.ArgS();
+		if ( !pszSource || !*pszSource || !V_stricmp( pszSource, "steam" ) )
+			pszSource = "";
+		const bool bImageFile = *pszSource && V_stricmp( pszSource, "default" );
+
+#ifdef _WIN32
+		char profileRelative[MAX_PATH * 4];
+		if ( bImageFile && LocalAvatar_MakeProfileRelative( pszSource, profileRelative, sizeof( profileRelative ) ) )
+			pszSource = profileRelative;
+#endif
+		// This archived value must round-trip through a quoted command in config.cfg.
+		if ( V_strlen( pszSource ) > CCommand::MaxCommandLength() - sizeof( "cl_avatarfile \"\"" ) ||
+			strpbrk( pszSource, "\"\r\n" ) )
+		{
+			Warning( "[avatar] Image path cannot be saved in the user config.\n" );
+			return false;
+		}
+
+		if ( bImageFile )
+		{
+			CUtlVector< byte > rgb;
+			if ( !LocalAvatar_DecodeRGB( pszSource, rgb ) )
+				return false;
+		}
+
+		if ( !V_strcmp( cl_avatarfile.GetString(), pszSource ) )
+		{
+			LocalAvatar_InvalidateCache();
+			EngineAvatar_UploadLocal();
+		}
+		else
+		{
+			cl_avatarfile.SetValue( pszSource );
+		}
+		return true;
 	}
+};
+
+static CLocalPlayerAvatar s_LocalPlayerAvatar;
+EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CLocalPlayerAvatar, ILocalPlayerAvatar, LOCAL_PLAYER_AVATAR_INTERFACE_VERSION, s_LocalPlayerAvatar );
+
+CON_COMMAND( csgo2019_avatar, "Select a local player avatar: [image path|default|steam|reload]." )
+{
+	ILocalPlayerAvatar &avatar = s_LocalPlayerAvatar;
+	char selectedPath[MAX_PATH * 4];
+	const char *pszSource = args.ArgC() == 2 ? args[1] : args.ArgS();
+	if ( args.ArgC() < 2 )
+	{
+		if ( !avatar.PickFile( selectedPath, sizeof( selectedPath ) ) )
+			return;
+		pszSource = selectedPath;
+	}
+
 	if ( !V_stricmp( pszSource, "reload" ) )
 	{
 		LocalAvatar_InvalidateCache();
 		EngineAvatar_UploadLocal();
 		return;
 	}
-	if ( !V_stricmp( pszSource, "steam" ) )
-		pszSource = "";
-	else if ( V_stricmp( pszSource, "default" ) )
-	{
-		// Validate console selections before replacing an existing working source.
-		CUtlVector< byte > rgb;
-		if ( !LocalAvatar_DecodeRGB( pszSource, rgb ) )
-			return;
-	}
-#ifdef _WIN32
-	char profileRelative[MAX_PATH * 4];
-	if ( LocalAvatar_MakeProfileRelative( pszSource, profileRelative, sizeof( profileRelative ) ) )
-		pszSource = profileRelative;
-#endif
 
-	if ( !V_strcmp( cl_avatarfile.GetString(), pszSource ) )
-	{
-		LocalAvatar_InvalidateCache();
-		EngineAvatar_UploadLocal();
-	}
-	else
-	{
-		cl_avatarfile.SetValue( pszSource );
-	}
+	avatar.SetSource( pszSource );
 }
 
 #endif // !DEDICATED

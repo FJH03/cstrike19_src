@@ -6,6 +6,7 @@
 
 #include "panorama/ui_popup_manager.h"
 
+void CSGO_ShowProfileEditor( panorama::CPanel2D *pContext );
 
 //-----------------------------------------------------------------------------
 // Purpose: CSGO popup manager

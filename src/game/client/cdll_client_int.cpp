@@ -6,6 +6,7 @@
 #include "cbase.h"
 #if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
 #include "cstrike15/uicomponents/uicomponent_gameinterface.h"
+#include "engine/ilocalplayeravatar.h"
 #endif
 #include <crtmemdebug.h>
 #include "vgui_int.h"
@@ -244,6 +245,9 @@ DEFINE_LOGGING_CHANNEL_NO_TAGS( LOG_CONSOLE, "Console" );
 
 // IF YOU ADD AN INTERFACE, EXTERN IT IN THE HEADER FILE.
 IVEngineClient	*engine = NULL;
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+ILocalPlayerAvatar *g_pLocalPlayerAvatar = NULL;
+#endif
 IVModelRender *modelrender = NULL;
 IVEfx *effects = NULL;
 IVRenderView *render = NULL;
@@ -1488,6 +1492,9 @@ int CHLClient::Connect( CreateInterfaceFn appSystemFactory, CGlobalVarsBase *pGl
 
 void CHLClient::Disconnect()
 {
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+	g_pLocalPlayerAvatar = NULL;
+#endif
 	ConVar_Unregister( );
 
 	STEAMWORKS_UNREGISTERTHREAD();
@@ -1505,6 +1512,9 @@ int CHLClient::Init( CreateInterfaceFn appSystemFactory, CGlobalVarsBase *pGloba
 	// please don't collapse this into one monolithic boolean expression (impossible to debug)
 	if ( (engine = (IVEngineClient *)appSystemFactory( VENGINE_CLIENT_INTERFACE_VERSION, NULL )) == NULL )
 		return false;
+#if defined( CSTRIKE15 ) && defined( PANORAMA_ENABLE )
+	g_pLocalPlayerAvatar = static_cast< ILocalPlayerAvatar * >( appSystemFactory( LOCAL_PLAYER_AVATAR_INTERFACE_VERSION, NULL ) );
+#endif
 	if ( (modelrender = (IVModelRender *)appSystemFactory( VENGINE_HUDMODEL_INTERFACE_VERSION, NULL )) == NULL )
 		return false;
 	if ( (effects = (IVEfx *)appSystemFactory( VENGINE_EFFECTS_INTERFACE_VERSION, NULL )) == NULL )

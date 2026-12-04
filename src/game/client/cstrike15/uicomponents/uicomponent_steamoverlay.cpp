@@ -14,6 +14,7 @@
 
 #include "uicomponent_steamoverlay.h"
 #include "player_avatar_identity.h"
+#include "panorama/csgo_popup_manager.h"
 #include "panorama/csgo_panorama_script_bindings.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -45,6 +46,13 @@ static bool IsPublicSteamUniverse()
 		steamapicontext->SteamUtils()->GetConnectedUniverse() == k_EUniversePublic;
 }
 
+static const char *GetSteamCommunityDomain()
+{
+	static const bool s_bPerfectWorld = CommandLine()->FindParm( "-perfectworld" ) != 0;
+	return IsPublicSteamUniverse() ?
+		( s_bPerfectWorld ? "community.csgo.com.cn" : "steamcommunity.com" ) : "beta.steamcommunity.com";
+}
+
 static bool GetOverlayUser( const v8::FunctionCallbackInfo< v8::Value > &args, const char *szFunction, CSteamID &steamID )
 {
 	if ( args.Length() < 1 || !args[0]->IsString() )
@@ -74,11 +82,29 @@ void CUiComponent_SteamOverlay::IsEnabled( const v8::FunctionCallbackInfo< v8::V
 
 void CUiComponent_SteamOverlay::OpenURL( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	if ( args.Length() < 1 || !steamapicontext || !steamapicontext->SteamFriends() )
+	if ( args.Length() < 1 || !steamapicontext )
 		return;
 
 	v8::String::Utf8Value url( args[0] );
-	if ( *url && **url )
+	if ( !*url || !**url )
+		return;
+
+	// The official player-card pencil sends the local user's Steam edit URL.
+	if ( steamapicontext->SteamUser() )
+	{
+		const uint64 xuid = steamapicontext->SteamUser()->GetSteamID().ConvertToUint64();
+		const CFmtStr editURL( "%s/profiles/%llu/minimaledit", GetSteamCommunityDomain(), xuid );
+		if ( xuid && url.length() == V_strlen( editURL.String() ) && !V_strcmp( *url, editURL.String() ) )
+		{
+			v8::Local< v8::Context > context = args.GetIsolate()->GetCallingContext();
+			panorama::IUIPanel *pContext = context.IsEmpty() ? nullptr :
+				panorama::UIEngine()->GetPanelForJavaScriptContext( *context );
+			CSGO_ShowProfileEditor( panorama::ToPanel2D( pContext ) );
+			return;
+		}
+	}
+
+	if ( steamapicontext->SteamFriends() )
 		steamapicontext->SteamFriends()->ActivateGameOverlayToWebPage( *url );
 }
 
@@ -168,10 +194,7 @@ void CUiComponent_SteamOverlay::GetAppID( const v8::FunctionCallbackInfo< v8::Va
 
 void CUiComponent_SteamOverlay::GetSteamCommunityURL( const v8::FunctionCallbackInfo< v8::Value > &args )
 {
-	static const bool s_bPerfectWorld = CommandLine()->FindParm( "-perfectworld" ) != 0;
-	const char *szCommunity = IsPublicSteamUniverse() ?
-		( s_bPerfectWorld ? "community.csgo.com.cn" : "steamcommunity.com" ) : "beta.steamcommunity.com";
-	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), szCommunity ) );
+	args.GetReturnValue().Set( v8::String::NewFromUtf8( args.GetIsolate(), GetSteamCommunityDomain() ) );
 }
 
 void CUiComponent_SteamOverlay::GetSteamStoreURL( const v8::FunctionCallbackInfo< v8::Value > &args )

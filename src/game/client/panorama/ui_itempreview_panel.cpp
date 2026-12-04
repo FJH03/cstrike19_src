@@ -4296,6 +4296,8 @@ bool CUI_ItemPreviewPanel::RestoreLightingState()
 	return true;
 }
 
+static int PreviewSequenceFollowUp( CStudioHdr &studioHdr, int nSequence );
+
 bool CUI_ItemPreviewPanel::PlayActivity( const char *activity, bool immediate )
 {
 	// Official Legacy 0x10769B40 resolves the activity name, selects a
@@ -4347,6 +4349,17 @@ bool CUI_ItemPreviewPanel::PlayActivity( const char *activity, bool immediate )
 		else if ( immediate )
 		{
 			scene->SetSequence( sequence, true );
+			if ( !V_stricmp( activity, "ACT_CSGO_UIPLAYER_WALKUP" ) &&
+				!V_stricmp( GetManifest(), "resource/ui/econ/ItemModelPanelCharMainMenu.res" ) )
+			{
+				// The preview renderer repeats the current sequence when its queue is empty.
+				scene->ClearAnimFollowLoop();
+				int nFollowUp = PreviewSequenceFollowUp( studio, sequence );
+				if ( nFollowUp < 0 || nFollowUp == sequence )
+					nFollowUp = UI_HelperGetSequenceIdFromStudioHdr( studio, "ACT_CSGO_UIPLAYER_IDLE", m_ActivityModifiers );
+				if ( nFollowUp >= 0 && nFollowUp != sequence )
+					scene->AddSequenceFollowLoop( nFollowUp, true );
+			}
 		}
 		else
 		{

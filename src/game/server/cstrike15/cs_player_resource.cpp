@@ -17,6 +17,8 @@
 #include "cs_bot.h"
 #include "cs_team.h"
 #include "func_hostage_rescue.h"
+#include <cmath>
+#include <stdlib.h>
 
 extern bool	g_fGameOver;
 
@@ -145,6 +147,16 @@ void CCSPlayerResource::UpdatePlayerDataRoundStart( void )
 	}
 }
 
+static int GetClientProfileLevel( int nPlayerIndex )
+{
+	const char *pszLevel = engine->GetClientConVarValue( nPlayerIndex, "cl_profile_level" );
+	char *pszEnd = NULL;
+	const double dblLevel = strtod( pszLevel, &pszEnd );
+	if ( pszEnd == pszLevel || *pszEnd || !std::isfinite( dblLevel ) )
+		return -1;
+
+	return static_cast<int>( clamp( dblLevel, 1.0, 40.0 ) );
+}
 
 
 
@@ -202,6 +214,8 @@ void CCSPlayerResource::UpdatePlayerData( void )
 
 			// UpdateAssassinationTargets();
 
+			const bool bBot = pPlayer->IsBot();
+			const int nBotUserID = bBot ? pPlayer->GetUserID() : 0;
 			if ( CEconPersonaDataPublic const *pPublic = pPlayer->GetPersonaDataPublic() )
 			{
 				m_nPersonaDataPublicLevel.Set( i, pPublic->Obj().player_level() );
@@ -211,13 +225,22 @@ void CCSPlayerResource::UpdatePlayerData( void )
 			}
 			else
 			{
-				m_nPersonaDataPublicLevel.Set( i, -1 );
+				if ( !bBot )
+				{
+					m_nPersonaDataPublicLevel.Set( i, GetClientProfileLevel( i ) );
+				}
+				else if ( nBotUserID <= 0 || m_nBotPersonaUserID[i] != nBotUserID )
+				{
+					// Keep a plugin-provided Bot level until the slot gets a new occupant.
+					m_nPersonaDataPublicLevel.Set( i, -1 );
+				}
 				m_nPersonaDataPublicCommendsLeader.Set( i, -1 );
 				m_nPersonaDataPublicCommendsTeacher.Set( i, -1 );
 				m_nPersonaDataPublicCommendsFriendly.Set( i, -1 );
 			}
+			m_nBotPersonaUserID[i] = nBotUserID;
 
-			if ( pPlayer->IsBot() )
+			if ( bBot )
 			{
 				CCSBot* pBot = dynamic_cast< CCSBot* >( pPlayer );
 
@@ -276,6 +299,7 @@ void CCSPlayerResource::UpdatePlayerData( void )
 			m_nCharacterDefIndex.Set( i, 0 );
 			m_bIsAssassinationTarget.Set( i, 0 );
 
+			m_nBotPersonaUserID[i] = 0;
 			m_nPersonaDataPublicLevel.Set( i, -1 );
 			m_nPersonaDataPublicCommendsLeader.Set( i, -1 );
 			m_nPersonaDataPublicCommendsTeacher.Set( i, -1 );
@@ -505,6 +529,7 @@ void CCSPlayerResource::Spawn( void )
 		m_iLifetimeStart.Set( i, 0 );
 		m_iLifetimeEnd.Set( i, -1 );
 
+		m_nBotPersonaUserID[i] = 0;
 		m_nPersonaDataPublicLevel.Set( i, -1 );
 		m_nPersonaDataPublicCommendsLeader.Set( i, -1 );
 		m_nPersonaDataPublicCommendsTeacher.Set( i, -1 );

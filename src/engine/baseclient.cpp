@@ -512,7 +512,7 @@ void CBaseClient::Inactivate( void )
 
 void CBaseClient::SetName(const char * name)
 {
-	if ( StringHasPrefix( name, m_Name ) )
+	if ( !V_strcmp( name, m_Name ) )
 		return; // didn't change
 
 	int			i;

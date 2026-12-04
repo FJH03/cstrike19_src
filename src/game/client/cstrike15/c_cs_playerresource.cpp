@@ -875,14 +875,11 @@ const wchar_t* C_CS_PlayerResource::GetDecoratedPlayerName( int idxPlayer, wchar
 		{
 			//wchar_t wszClanTag[ MAX_PLAYER_NAME_LENGTH ];
 			char szClan[MAX_PLAYER_NAME_LENGTH];
-			if ( bShowClanName && Q_strlen( GetClanTag( idxPlayer ) ) > 1 )
+			const char *pszClanTag = bShowClanName ? GetClanTag( idxPlayer ) : "";
+			if ( pszClanTag[0] )
 			{
-				const char* optionalSpace = "";
-				if ( GetClanTag( idxPlayer )[0] == '#' )
-				{
-					optionalSpace = " ";
-				}
-				Q_snprintf( szClan, sizeof( szClan ), "%s%s ", optionalSpace, GetClanTag( idxPlayer ) );
+				const char *pszOptionalSpace = pszClanTag[0] == '#' ? " " : "";
+				Q_snprintf( szClan, sizeof( szClan ), "%s%s ", pszOptionalSpace, pszClanTag );
 			}
 			else
 			{

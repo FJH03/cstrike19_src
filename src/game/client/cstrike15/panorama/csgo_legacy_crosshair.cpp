@@ -4,6 +4,7 @@
 #include "c_cs_player.h"
 #include "cs_gamerules.h"
 #include "clientmode_csnormal.h"
+#include "popups/csgo_settings_enum.h"
 #include "panorama/ui_root.h"
 #include "tier0/memdbgon.h"
 
@@ -98,7 +99,7 @@ CCSGO_CrosshairPreviewControls::CCSGO_CrosshairPreviewControls( CPanel2D *parent
 		"cl_crosshair_drawoutline", "cl_crosshair_outlinethickness", "cl_fixedcrosshairgap",
 		"cl_crosshairgap_useweaponvalue", "cl_crosshair_dynamic_splitdist",
 		"cl_crosshair_dynamic_splitalpha_innermod", "cl_crosshair_dynamic_splitalpha_outermod",
-		"cl_crosshair_dynamic_maxdist_splitratio"
+		"cl_crosshair_dynamic_maxdist_splitratio", "cl_crosshair_recoil"
 	};
 	for ( int i = 0; i < ARRAYSIZE( settings ); ++i )
 	{
@@ -136,6 +137,11 @@ bool CCSGO_CrosshairPreviewControls::Activated( const CPanelPtr< IUIPanel > &pan
 	{
 		const bool reset = !V_strcmp( id, "Reset" );
 		FOR_EACH_VEC( m_Settings, i ) m_Settings[ i ].variable->SetValue( reset ? m_Settings[ i ].variable->GetDefault() : m_Settings[ i ].original.Get() );
+		if ( CPanel2D *pSettings = FindAncestor( "SettingsCrosshair" ) )
+		{
+			if ( CCSGO_SettingsEnumDropDown *pFollowRecoil = panel_cast< CCSGO_SettingsEnumDropDown * >( pSettings->FindChildTraverse( "XhairFollowRecoilDropdown" ) ) )
+				pFollowRecoil->RefreshDisplay();
+		}
 		return true;
 	}
 	CCSGO_Crosshair *preview = GetPreview();

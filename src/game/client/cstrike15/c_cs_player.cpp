@@ -164,6 +164,8 @@ extern ConVar	cl_spec_use_tournament_content_standards;
 extern ConVar	sv_spec_use_tournament_content_standards;
 
 ConVar cl_foot_contact_shadows( "cl_foot_contact_shadows", "1", FCVAR_CLIENTDLL | FCVAR_RELEASE, "" );
+ConVar cl_profile_level( "cl_profile_level", "40", FCVAR_CLIENTDLL | FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_RELEASE,
+	"Public XP level shown for your offline profile.", true, 1.0f, true, 40.0f );
 
 ConVar spec_freeze_cinematiclight_r( "spec_freeze_cinematiclight_r", "1.5", FCVAR_CHEAT );
 ConVar spec_freeze_cinematiclight_g( "spec_freeze_cinematiclight_g", "1.2", FCVAR_CHEAT  );

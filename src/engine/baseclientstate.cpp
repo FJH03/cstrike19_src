@@ -49,6 +49,7 @@
 #include "csgo_limits.inl"
 
 #ifndef DEDICATED
+#include "engine/ilocalplayeravatar.h"
 extern void EngineAvatar_UploadLocal();
 #include "local_avatar_client.inc"
 #if defined( PANORAMA_ENABLE )
